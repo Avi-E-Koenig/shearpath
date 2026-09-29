@@ -15,6 +15,7 @@ When a plan is revised while WIP exists, the planner decides per identified grou
 - Reassignment validates that the WIP is a valid input to the new remaining route; incompatible material needs a rework or disposition plan.
 - A route change moves no stock; a changed station destination needs a transfer.
 - **Acknowledgment:** for WIP already at a station, the report-processing role must acknowledge the changed instructions before recording more work. The acknowledgment records actor and time, emits an event, and goes stale if instructions change again. Unacknowledged groups are shown as awaiting acknowledgment.
+- Releasing the revision notifies affected stations and the warehouse immediately ([[Plan Revision Floor Notification]]).
 
 ## Related
 - [[Production Plan]]

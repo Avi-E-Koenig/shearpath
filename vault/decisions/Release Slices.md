@@ -11,7 +11,7 @@ updated: 2026-09-29
 | Release | Outcome | Exit condition |
 |---|---|---|
 | A — Private vertical slice | The full [[Two-Order Guillotine Scenario]] end to end: import, receipt, shared plan and reservation, two-sided issue, cut report, group movement, folding, finished placement, basic manager trace | Balances reconcile after every step; retries don't duplicate a movement or report |
-| B — Trust and exception | Durable event timeline, task inbox and claim, one seeded label failure and recovery, simple correction preview, validation and history | A viewer can identify who owns the exception and explain its resolution without changing history |
+| B — Trust and exception | Durable event timeline, task inbox and claim, one seeded mid-production customer change (plan revision, station notification and acknowledgment, surplus held), operator help requests, simple correction preview, validation and history | A viewer can identify who owns the exception and explain its resolution without changing history |
 | C — Shareable portfolio demo | Guided walkthrough, responsive views, prompt updates, resettable dataset, README, safe session reset | A new viewer completes the guided flow in about three minutes |
 
 - **Date:** 2026-09-29
@@ -22,4 +22,4 @@ updated: 2026-09-29
 ## Resolved conflicts
 - [[Original Draft PRD]] defined B as "Trust" (validation, idempotency, ledger, lineage, history, correction policy) and C as presentation; [[First Demo PRD]] moved idempotent retries into A and made B "Trust and exception". **Resolved 2026-09-29 in favour of the First Demo PRD.** The release table above is authoritative for where each of the original draft's trust items lands.
 - The original draft's "publish only after B and the basic safeguards in C" now refers to the B above.
-- The label-failure exception is release B's acceptance evidence, not a dependency of A's happy path. Both sources agree once B is the exception release.
+- Both sources made a label failure release B's exception. On 2026-09-29 it was replaced by the [[Mid-Production Change Story]] ([[First Exception Script]]); label outage handling moves to a later release.

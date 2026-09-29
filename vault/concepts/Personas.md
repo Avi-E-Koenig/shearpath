@@ -21,9 +21,9 @@ These map onto [[Functional Role]]s: plan production; confirm dispatch and recei
 - Personas are composites of general operational experience. No real company, person or record.
 - The primary story for the demo is the [[Mid-Production Change Story]].
 
-## Gaps this exposes in the model
-- **Operator help requests:** the model has specific operator requests (replacement material, resume, remnant pickup) but no general "I need instructions or help" request routed to a role. Candidate for the [[Task]] model.
-- **Pushing changes to the floor:** plan revisions require operator acknowledgment ([[Plan Revision With WIP]]), but nothing yet says the affected station is notified the moment a revision is released. Candidate [[Notification Rule]].
+## Gaps this exposed in the model (addressed)
+- **Operator help requests:** operators had no general way to ask for instructions or help. Addressed by [[Help Request]] ([[Operator Help Requests]]).
+- **Pushing changes to the floor:** plan revisions required acknowledgment, but nothing notified the station when a revision was released. Addressed by [[Plan Revision Floor Notification]].
 
 ## Related
 - [[Shearpath Product Premise]]

@@ -30,5 +30,5 @@ The concrete acceptance scenario for the first demo. Its balance table doubles a
 - Unused stock left at a station and its return are modeled but belong to a later scenario.
 
 ## Related
-- [[First Exception Script]] for the optional label-failure step on group B.
+- [[First Exception Script]] for release B's mid-production change to O-101.
 - [[Scrap Record Shape]]
