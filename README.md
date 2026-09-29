@@ -2,72 +2,51 @@
 
 **Trace every cut, from raw sheet to finished part.**
 
-Shearpath is a portfolio demo of production operations software for a fictional sheet-metal workshop. It follows customer orders through one shared cutting plan. Along the way it tracks the physical stock as it moves between stations and records what the operators actually produced. At the end, a manager can trace any finished unit back to the sheet it came from.
+Shearpath is a portfolio demo of production operations software for a fictional sheet-metal plant. It follows customer orders through a shared cutting plan, tracks the physical stock as it moves between stations, and records what was actually produced, so that everyone on the floor works from one current picture and any finished part can be traced back to the sheet it came from.
 
-> **Status: design phase.** No application code yet. The design lives in the [`vault/`](vault/_index.md) knowledge base as a working draft, and every decision in it is open to revision.
+> **Status:** design phase, before release A. No application code yet. The documents below are living drafts and will change as the build progresses.
 >
-> **Fictional data only.** Shearpath is a demonstration, not a production MES (manufacturing execution system). It contains no real company data and its role switching is not authentication.
+> **Fictional data only.** Shearpath is a demonstration, not a production MES (manufacturing execution system). Its role switching is not authentication.
 
-## Why it exists
+## Read first
 
-Factory data often lives in separate places. The cutting layout is in one tool, stock counts are in another and production reports are on paper. When those drift apart, nobody can say where material went or why an order is late. Shearpath explores what it looks like when orders, material, cutting plans, physical handoffs, actual output and task ownership share a single traceable record.
+| Document | What it covers |
+|---|---|
+| [Product brief](docs/product-brief.md) | The problem, the people, the demo, alternatives, scope and risks |
+| [Design overview](docs/design.md) | Architecture, the core model, how correctness is guaranteed, and the demo's deliberate simplifications |
+| [Knowledge vault](vault/_index.md) | The full model as linked notes: every concept, decision and where it came from |
 
-## The demo story
+## The demo in one paragraph
 
-A visitor switches between fictional roles and follows two orders through the workshop:
+Two orders, **O-101** (8 panels, cut then folded) and **O-102** (6 blanks, cut only), share one cutting plan on 2 aluminum sheets. The warehouse sends the sheets and the station confirms they arrived; the operator reports the cut; the panels are folded; the manager traces both orders back to the same sheets. Every step has known numbers, so the story is also the first acceptance test. In release B, the customer cuts O-101 to 6 panels mid-production, and the change reaches the folding station before it's too late.
 
-1. **Intake:** 10 aluminum sheets (1000 × 1500 × 2 mm) are received into the warehouse.
-2. **Orders:** O-101 (8 panels, 500 × 500, cut then folded) and O-102 (6 blanks, 300 × 500, cut only) are imported and accepted.
-3. **Planning:** The planner picks one shared guillotine layout that fits both orders onto 2 sheets and reserves those sheets.
-4. **Handoff:** The warehouse confirms the sheets left and the cutting station confirms they arrived. Stock in transit cannot be processed.
-5. **Cutting:** The operator reports the run: 2 sheets consumed, producing 8 A-panels, 6 B-blanks and 2 scrap strips. Each group is allocated to its own order.
-6. **Folding and completion:** The A-panels are folded and finished. The B-blanks go straight to finished goods.
-7. **Trace:** The manager sees reconciled balances, order progress and a timeline from source to finish for each order.
+## Engineering ideas
 
-Every step has fixed expected balances, so the scenario doubles as an acceptance test:
-
-| After | Warehouse | Station raw | A WIP | B WIP | A done | B done | Scrap strips |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Receipt | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Issue + receipt | 8 | 2 | 0 | 0 | 0 | 0 | 0 |
-| Cut | 8 | 0 | 8 | 6 | 0 | 0 | 2 |
-| Fold A | 8 | 0 | 0 | 6 | 8 | 0 | 2 |
-| Place B | 8 | 0 | 0 | 0 | 8 | 6 | 2 |
-
-## Engineering ideas it demonstrates
-
-- **Append-only stock ledger:** every movement is a signed ledger line. Balances are projections that can be rebuilt by replaying the ledger. A transfer never creates or consumes material.
-- **Two-sided handoffs:** dispatch and receipt are separate confirmations, so material in transit is never counted as available at the station.
-- **Reservations are claims, not movements:** reserved stock is unavailable to other orders, and the planner's approval of a layout doesn't move any material.
-- **Idempotent commands:** a retried request returns the committed result and never double-counts.
-- **Honest lineage:** individually labeled units keep a stable ID. Small pieces are tracked as counted groups, and the UI never claims per-piece history it doesn't have.
-- **Typed quantities:** sheets, pieces, scrap strips, area and mass are never added together.
-- **Durable events and tasks:** business facts emit versioned events through an outbox. Exceptions become role-scoped tasks with atomic claim and handoff.
-- **Solver boundary:** guillotine layout candidates (targeting [PackingSolver](https://github.com/fontanf/packingsolver)) are validated independently before a planner releases them.
+- **Append-only stock ledger.** Every movement is a signed ledger line; balances are projections that can be rebuilt from history.
+- **Two-sided handoffs.** Sender and receiver both confirm, so material in transit is never counted as available.
+- **Reservations are claims.** Reserved stock is set aside for an order without moving, and no other order can take it.
+- **Idempotent, concurrency-safe commands.** Retries and simultaneous actions never move stock twice.
+- **Honest lineage.** Small parts are tracked as counted groups, and the system never claims per-piece history it didn't record.
+- **Typed quantities.** Sheets, pieces, scrap strips, area and weight are never added together.
+- **Events and tasks.** Business facts are recorded as versioned events in the same transaction; exceptions become tasks that one person claims.
+- **Independent solver validation.** Cutting layouts from [PackingSolver](https://github.com/fontanf/packingsolver) are checked before a planner can release them.
 
 ## Roadmap
 
 | Release | Goal |
 | --- | --- |
-| **A: Vertical slice** | The full scenario above runs end to end and reconciles after every step. Retries are safe. |
-| **B: Trust and exceptions** | Event timeline, role task inbox with claims, and one seeded label-service failure with recovery. |
-| **C: Shareable demo** | A guided walkthrough of about 3 minutes, responsive views, a resettable dataset and a public deployment. |
+| **A — Private vertical slice** | The full two-order story runs end to end, the numbers reconcile after every step, and retries are safe. |
+| **B — Trust and exception** | Event timeline, task inbox, the mid-production customer change, operator help requests, simple report corrections. |
+| **C — Shareable demo** | A guided walkthrough of about three minutes, live updates, resettable demo data and a public deployment. |
 
-Out of scope for now: ERP sync, real label providers, machine telemetry, costing, scheduling, multi-site operation, assembly and irregular nesting.
+What's modeled but not yet scheduled, and why, is in the [release map](<vault/Release Map.md>).
 
 ## Proposed stack
 
-TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend. This isn't final: hosting, solver packaging and the realtime update transport are still to be decided and will be recorded as engineering decisions.
+TypeScript backend, PostgreSQL, Vue 3 + TypeScript frontend. Hosting, solver packaging and the live-update transport are still open; see the [design overview](docs/design.md#technical-stack-proposed).
 
-## Knowledge vault
+## Working on this repo
 
-[`vault/`](vault/_index.md) is an [Obsidian](https://obsidian.md) vault that holds the project's design as small, linked notes. Open the folder as a vault in Obsidian, or browse the Markdown here.
-
-| Start with | Contents |
-| --- | --- |
-| [Vault home](vault/_index.md) | Entry point and indexes |
-| [Concepts Index](<vault/Concepts Index.md>) | Domain terms and rules, grouped by subsystem |
-| [Decisions Index](<vault/Decisions Index.md>) | Settled and open questions, including conflicts between sources |
-| [Sources Index](<vault/Sources Index.md>) | The original design documents each note was distilled from |
-
-The original intake documents are kept unchanged in [`vault/sources/2026-09-29 Intake/`](<vault/sources/2026-09-29 Intake/README.md>).
+- Branches: work happens on short-lived branches merged into `staging`; `main` holds released versions and only changes through pull requests.
+- Versions follow [SemVer](https://semver.org) and are cut by [release-please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org). See the [changelog](CHANGELOG.md).
+- The knowledge vault opens in [Obsidian](https://obsidian.md): choose **Open folder as vault** and pick `vault/`. The original design documents are kept unchanged in [`vault/sources/`](<vault/Sources Index.md>).

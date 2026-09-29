@@ -2,6 +2,7 @@
 type: decision
 subsystem: [planning]
 status: accepted
+release: A
 sources: ["[[Original Draft PRD]]", "[[Discovery and Decisions]]", "[[Technical Specification]]"]
 updated: 2026-09-29
 ---

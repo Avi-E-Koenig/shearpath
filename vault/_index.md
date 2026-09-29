@@ -8,6 +8,7 @@ Home note for the Shearpath knowledge base. Every note in this vault is linked f
 - [[Release Slices]]
 
 ## Indexes
+- [[Release Map]]: what gets built in which release
 - [[Concepts Index]]: domain terms and rules, by subsystem
 - [[Decisions Index]]: settled and open questions
 - [[Reference Index]]: external knowledge

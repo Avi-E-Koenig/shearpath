@@ -1,6 +1,7 @@
 ---
 type: concept
 status: accepted
+release: A
 sources: ["[[Original Draft PRD]]", "[[Domain and Workflows]]", "[[Technical Specification]]"]
 updated: 2026-09-29
 ---

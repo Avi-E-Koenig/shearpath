@@ -2,6 +2,7 @@
 type: concept
 subsystem: [inventory]
 status: accepted
+release: later
 sources: ["[[Original Draft PRD]]"]
 updated: 2026-09-29
 ---

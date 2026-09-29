@@ -1,0 +1,35 @@
+---
+type: concept
+status: draft
+release: B
+sources: ["[[Persona Interview]]", "[[Original Draft PRD]]"]
+updated: 2026-09-29
+---
+# Mid-Production Change Story
+
+The classic failure, told in terms of the [[Two-Order Guillotine Scenario]]. Fictional.
+
+## Today
+Mid-morning, the customer behind **O-101** calls: they now need 6 panels, not 8. The call reaches the **planner**, who can't see from their desk how far O-101 has got. They walk to the warehouse: the two sheets left an hour ago. They walk to the guillotine: the shared run is already cut, 8 panels and O-102's 6 blanks. They walk to folding: the operator has folded 4 panels and is working on the 5th. Nobody told folding to stop, because nobody knew. The planner goes back to the office to work out what to do with the two extra panels; meanwhile folding finishes all 8.
+
+Every person acted correctly with the picture they had. The picture was the problem.
+
+## With Shearpath
+1. The customer's system sends a **revised O-101** (8 → 6 panels) through the normal [[Order Import]]. It is validated and waits for approval; the planner is alerted at once that a change is pending, so nothing is left to chance while it waits.
+2. The approve-order role accepts the revision ([[Order Approval]]). Because O-101 is already in production, acceptance creates a planning exception instead of rewriting anything.
+3. The planner opens the exception and sees O-101's live state immediately: both sheets consumed in the shared run, 8 panels at folding, 4 already folded, O-102 finished and unaffected.
+4. The planner releases a **plan revision** reducing O-101 to 6. The folding station is notified at once ([[Plan Revision Floor Notification]]), and the operator must **acknowledge** the new instructions before recording more work ([[Plan Revision With WIP]]).
+5. The panels beyond the new quantity become **surplus** held for a planner decision, never silently credited ([[Output Variance]]).
+6. The order timeline records the revised import, the approval, the revision, the acknowledgment and the disposition, so the supervisor sees who owns what and why.
+
+## What this shows
+- One shared, current picture replaces walking around.
+- Changes reach the right station immediately and are confirmed, not assumed.
+- History stays honest: nothing is rewritten, and the extra panels remain traceable.
+
+## Open questions
+- ~~How does the change enter the demo?~~ As a revised import, decided 2026-09-29 ([[First Exception Script]]).
+- ~~Should this story replace the label failure as the release B exception?~~ Yes, decided 2026-09-29 ([[First Exception Script]]).
+
+## Related
+- [[Personas]]

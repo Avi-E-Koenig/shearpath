@@ -2,6 +2,7 @@
 type: decision
 subsystem: [events]
 status: accepted
+release: B
 sources: ["[[Original Draft PRD]]", "[[Discovery and Decisions]]"]
 updated: 2026-09-29
 ---

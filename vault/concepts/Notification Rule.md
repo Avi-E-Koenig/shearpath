@@ -2,6 +2,7 @@
 type: concept
 subsystem: [events]
 status: accepted
+release: B
 sources: ["[[Original Draft PRD]]", "[[Technical Specification]]", "[[Discovery and Decisions]]"]
 updated: 2026-09-29
 ---
@@ -25,7 +26,7 @@ The maintainer chooses channel, timing (immediate, delayed, digest), escalation,
 Immediate for work-blocking damage, stock or reservation conflict, and transfer discrepancy; on state change for routine arrival and release; threshold-based for long transits and cases awaiting assessment; digest for completed activity.
 
 ## Seed policies (editable, to validate)
-Damage report → inventory investigation plus planner alert. Verified shortfall → planner update. Replacement arrival → station notice. Remnant pickup request → collection task. Surplus → planner disposition task. Label failure → resolve-labeling-incidents task. Unclaimed tasks may escalate after a threshold.
+Damage report → inventory investigation plus planner alert. Verified shortfall → planner update. Replacement arrival → station notice. Remnant pickup request → collection task. Surplus → planner disposition task. Label failure → resolve-labeling-incidents task. Plan revision released → acknowledgment task and banner at each affected station, notice to the warehouse for changed issue requests ([[Plan Revision Floor Notification]]). Help requested → task for the role mapped to its category ([[Help Request]]). Revised import for an in-production order → immediate planner alert, before approval ([[Order Import]]). Unclaimed tasks may escalate after a threshold.
 
 ## Related
 - [[Event and Notification Layer]]
