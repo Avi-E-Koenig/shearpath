@@ -1,12 +1,12 @@
 ---
 type: decision
-status: draft
+status: accepted
 sources: ["[[Original Draft PRD]]", "[[First Demo PRD]]"]
 updated: 2026-09-29
 ---
 # Release Slices
 
-- **Decision:** Proposed. Three releases, following the [[First Demo PRD]]:
+- **Decision:** Accepted by the project owner on 2026-09-29. Three releases, following the [[First Demo PRD]]:
 
 | Release | Outcome | Exit condition |
 |---|---|---|
@@ -15,11 +15,11 @@ updated: 2026-09-29
 | C — Shareable portfolio demo | Guided walkthrough, responsive views, prompt updates, resettable dataset, README, safe session reset | A new viewer completes the guided flow in about three minutes |
 
 - **Date:** 2026-09-29
-- **Rationale:** New requirements enter a release only if they improve the end-to-end story or resolve a correctness risk.
+- **Rationale:** The PRD is the newer thinking, and retry safety belongs in A because A's own exit condition requires it. The exception story gets a home (B) instead of floating outside every release. New requirements enter a release only if they improve the end-to-end story or resolve a correctness risk.
 - **Affects:** [[Functional Requirements]], [[Demo Experience]]
 - **Revisit when:** release A is complete.
 
-## Conflicts
-- [[Original Draft PRD]] defines B as "Trust": validation, idempotency, movement ledger, lot lineage, history and correction policy, and C as presentation (live update, history screen, polish, reset, walkthrough). [[First Demo PRD]] moves idempotent retries into A and redefines B as "Trust and exception" with the task inbox and label failure. Unresolved.
-- [[Original Draft PRD]] says to publish only after B and the basic safeguards in C; which B it means differs between the two sources. Unresolved.
-- [[Original Draft PRD]] calls the label-failure exception "not a dependency for the core happy path"; [[First Demo PRD]] makes it release B's acceptance evidence. These are compatible if B is the exception release, but depend on the conflict above.
+## Resolved conflicts
+- [[Original Draft PRD]] defined B as "Trust" (validation, idempotency, ledger, lineage, history, correction policy) and C as presentation; [[First Demo PRD]] moved idempotent retries into A and made B "Trust and exception". **Resolved 2026-09-29 in favour of the First Demo PRD.** The release table above is authoritative for where each of the original draft's trust items lands.
+- The original draft's "publish only after B and the basic safeguards in C" now refers to the B above.
+- The label-failure exception is release B's acceptance evidence, not a dependency of A's happy path. Both sources agree once B is the exception release.
