@@ -2,6 +2,7 @@
 type: concept
 subsystem: [production, inventory]
 status: accepted
+release: A
 sources: ["[[Original Draft PRD]]"]
 updated: 2026-09-29
 ---

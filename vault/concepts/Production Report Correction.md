@@ -2,6 +2,7 @@
 type: concept
 subsystem: [production]
 status: accepted
+release: B
 sources: ["[[Original Draft PRD]]", "[[Discovery and Decisions]]", "[[Domain and Workflows]]"]
 updated: 2026-09-29
 ---

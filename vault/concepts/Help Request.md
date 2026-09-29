@@ -2,6 +2,7 @@
 type: concept
 subsystem: [events, production]
 status: accepted
+release: B
 sources: ["[[Persona Interview]]"]
 updated: 2026-09-29
 ---

@@ -2,6 +2,7 @@
 type: decision
 subsystem: [planning, production, events]
 status: accepted
+release: B
 sources: ["[[First Demo PRD]]", "[[Original Draft PRD]]", "[[Persona Interview]]"]
 updated: 2026-09-29
 ---

@@ -2,6 +2,7 @@
 type: concept
 subsystem: [planning, production]
 status: accepted
+release: A
 sources: ["[[Original Draft PRD]]", "[[Domain and Workflows]]", "[[First Demo PRD]]"]
 updated: 2026-09-29
 ---

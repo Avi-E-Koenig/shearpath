@@ -2,6 +2,7 @@
 type: decision
 subsystem: [inventory,planning]
 status: accepted
+release: later
 sources: ["[[Original Draft PRD]]", "[[Discovery and Decisions]]"]
 updated: 2026-09-29
 ---

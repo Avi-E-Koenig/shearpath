@@ -30,12 +30,14 @@ Every note starts with:
 type: concept | decision | reference | source
 subsystem: [inventory, planning]   # zero or more; omit for cross-cutting notes
 status: draft | accepted | superseded
+release: A | B | C | later         # concepts and decisions only; omit for framing notes
 sources: ["[[First Demo PRD]]"]
 updated: 2026-09-29
 ---
 ```
 
 - `status`: `draft` unless the source states the idea as settled. `superseded` notes link to what replaced them and are never deleted.
+- `release`: the earliest release that builds the idea; `later` if modeled but not scheduled. Omit for framing notes (premise, personas, risks, alternatives). Add the note to `Release Map.md` under its release.
 - `sources`: every source that contributed. Append, never replace.
 - `updated`: the date of the latest ingest that changed the note.
 
