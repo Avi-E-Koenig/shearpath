@@ -1,0 +1,27 @@
+---
+type: concept
+status: accepted
+sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[First Demo PRD]]"]
+updated: 2026-09-29
+---
+# Verification Gates
+
+Tests the implementation must pass. Automated checks focus on concurrency, retries, conservation and reconciliation.
+
+| Gate | Example |
+|---|---|
+| Conservation | 10 received, 2 issued and consumed, 8 remain; output geometry matches two sheets; scrap count typed separately |
+| Two-sided transfer | Concurrent or retried dispatch and receipt cause one movement per side; station can't process before receipt |
+| Mixed output | One run links both orders to the same raw lot without deducting it twice |
+| Role and claim | Two competing claims yield one owner; a former owner can't act after an accepted takeover |
+| Failure isolation | Label or notification failure leaves committed stock intact, with a visible retryable incident |
+| Projection | Manager figures reconcile with ledger and reports after replay |
+| Evolution | Older import, movement and event fixtures stay readable after an additive schema change |
+
+## Rules
+- The [[Two-Order Guillotine Scenario]] balance table is the primary reconciliation test; balances must match after every step.
+- Also cover transaction rollback, unit-safe processing, and correction dependencies.
+
+## Related
+- [[Idempotent Command]]
+- [[Contract Evolution]]

@@ -18,7 +18,8 @@ Index notes sit in the vault root, next to `_index.md`.
 
 - Title Case filenames, named for the idea (`Two-Sided Transfer.md`), not the source it came from.
 - Link with `[[wikilinks]]` only. Link related notes inline where the relation is stated.
-- Source files keep their original name, prefixed with the ingest date: `2026-09-29 Production Operations PRD.md`.
+- Originals keep their filenames unchanged inside a dated folder named for the batch, so links between them keep working: `vault/sources/2026-09-29 Intake/01-first-demo-prd.md`. The source note sits in `vault/sources/`, is named for the document (`First Demo PRD.md`), and links the original by path: `[[2026-09-29 Intake/01-first-demo-prd]]`.
+- A derived note's `sources` field links the **source note**, not the original.
 
 ## Frontmatter
 
@@ -29,7 +30,7 @@ Every note starts with:
 type: concept | decision | reference | source
 subsystem: [inventory, planning]   # zero or more; omit for cross-cutting notes
 status: draft | accepted | superseded
-sources: ["[[2026-09-29 Production Operations PRD]]"]
+sources: ["[[First Demo PRD]]"]
 updated: 2026-09-29
 ---
 ```
@@ -77,7 +78,7 @@ Sits beside its original in `vault/sources/`.
 ```markdown
 # <Source Title>
 
-- **Original:** [[<original filename>]] or <URL>
+- **Original:** [[<batch folder>/<original filename>]] or <URL>
 - **Ingested:** <YYYY-MM-DD>
 - **Summary:** <two or three sentences>
 

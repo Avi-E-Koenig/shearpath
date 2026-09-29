@@ -2,7 +2,7 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
-**Layout: multi-context.** `CONTEXT-MAP.md` at the root lists each subsystem and its `CONTEXT.md`; system-wide decisions go in `docs/adr/`, subsystem decisions in that subsystem's `docs/adr/`. Until a subsystem's `CONTEXT.md` exists, `intake/03-domain-and-workflows.md` is the working source for domain vocabulary.
+**Layout: multi-context.** `CONTEXT-MAP.md` at the root lists each subsystem and its `CONTEXT.md`; system-wide decisions go in `docs/adr/`, subsystem decisions in that subsystem's `docs/adr/`. Until a subsystem's `CONTEXT.md` exists, the concept notes in `vault/concepts/` (see `vault/Concepts Index.md`) are the working source for domain vocabulary.
 
 ## Before exploring, read these
 

@@ -4,7 +4,7 @@
 
 Shearpath is a portfolio demo of production operations software for a fictional sheet-metal workshop. It follows customer orders through one shared cutting plan. Along the way it tracks the physical stock as it moves between stations and records what the operators actually produced. At the end, a manager can trace any finished unit back to the sheet it came from.
 
-> **Status: design phase.** No application code yet. The product and technical documents in [`intake/`](intake/README.md) are a working draft, and every decision in them is open to revision.
+> **Status: design phase.** No application code yet. The design lives in the [`vault/`](vault/_index.md) knowledge base as a working draft, and every decision in it is open to revision.
 >
 > **Fictional data only.** Shearpath is a demonstration, not a production MES (manufacturing execution system). It contains no real company data and its role switching is not authentication.
 
@@ -59,13 +59,15 @@ Out of scope for now: ERP sync, real label providers, machine telemetry, costing
 
 TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend. This isn't final: hosting, solver packaging and the realtime update transport are still to be decided and will be recorded as engineering decisions.
 
-## Documents
+## Knowledge vault
 
-| Document | Contents |
+[`vault/`](vault/_index.md) is an [Obsidian](https://obsidian.md) vault that holds the project's design as small, linked notes. Open the folder as a vault in Obsidian, or browse the Markdown here.
+
+| Start with | Contents |
 | --- | --- |
-| [Document set overview](intake/README.md) | Reading order and document rules |
-| [First Demo PRD](intake/01-first-demo-prd.md) | Scope, user journey, acceptance and open choices |
-| [Discovery and Decisions](intake/02-discovery-and-decisions.md) | Rationale, hypotheses and decision history |
-| [Domain and Workflows](intake/03-domain-and-workflows.md) | Vocabulary, roles and inventory rules that must always hold |
-| [Technical Specification](intake/04-technical-specification.md) | Ledger, events, solver boundary and verification gates |
-| [Original draft](intake/production-operations-prototype-prd.md) | Full working draft with edge cases |
+| [Vault home](vault/_index.md) | Entry point and indexes |
+| [Concepts Index](<vault/Concepts Index.md>) | Domain terms and rules, grouped by subsystem |
+| [Decisions Index](<vault/Decisions Index.md>) | Settled and open questions, including conflicts between sources |
+| [Sources Index](<vault/Sources Index.md>) | The original design documents each note was distilled from |
+
+The original intake documents are kept unchanged in [`vault/sources/2026-09-29 Intake/`](<vault/sources/2026-09-29 Intake/README.md>).

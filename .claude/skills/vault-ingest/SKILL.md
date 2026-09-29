@@ -23,7 +23,7 @@ Note types, frontmatter and templates live in [NOTES.md](NOTES.md). Read it befo
 4. **Distill.** Write each new idea as an atomic note in its type folder; fold ideas that match an existing note into that note. When new material contradicts a note, keep both claims: add a `## Conflicts` entry naming each source, and don't pick a winner.
    *Done when* every idea from step 3 is in exactly one note.
 
-5. **Record provenance.** Move each source file from `vault/inbox/` into `vault/sources/` (save URLs and pasted text there as files). Write one source note per source, linking to every note derived from it, and list the source in each derived note's `sources` frontmatter.
+5. **Record provenance.** Move the source files from `vault/inbox/` into a dated batch folder under `vault/sources/` (save URLs and pasted text there as files). Write one source note per source, linking to every note derived from it, and list the source in each derived note's `sources` frontmatter.
    *Done when* every derived note names its sources and every source note links to its derived notes.
 
 6. **Register.** Link each new note from its type's index note (create the index, linked from `vault/_index.md`, if missing).
