@@ -61,6 +61,7 @@ Domain terms and ideas, grouped by subsystem tag. A note tagged with several sub
 
 ## Events
 - [[Domain Event]]
+- [[Help Request]]
 - [[Notification Rule]]
 - [[Task Handoff]]
 - [[Task]]

@@ -9,12 +9,12 @@ updated: 2026-09-29
 What a visitor sees and does.
 
 ## Journey
-The opening screen says all data is fictional and offers a guided route: planning → warehouse issue → cutting → folding → manager trace → optional task exception. Each action shows its role context, the previous and next state, and a link from each metric to its source events. Guided actions include "Issue raw stock", "Cut material", "Move WIP", "Fold items" and "Reset demo".
+The opening screen says all data is fictional and offers a guided route: planning → warehouse issue → cutting → folding → manager trace → mid-production customer change ([[Mid-Production Change Story]]). Each action shows its role context, the previous and next state, and a link from each metric to its source events. Guided actions include "Issue raw stock", "Cut material", "Move WIP", "Fold items" and "Reset demo".
 
 ## Success checks (proposed, to validate with a few observers)
 1. A new viewer knows what to click within one minute.
 2. The guided story takes about three minutes without help.
-3. The viewer can answer "where are the other eight sheets?", "which raw lot made O-101?" and "why is B delayed during a label failure?" from the UI.
+3. The viewer can answer "where are the other eight sheets?", "which raw lot made O-101?" and "what happened to O-101's two extra panels?" from the UI.
 4. All balances match the [[Two-Order Guillotine Scenario]].
 
 ## Screens
