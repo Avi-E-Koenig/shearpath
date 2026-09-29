@@ -2,6 +2,7 @@
 type: concept
 subsystem: [events]
 status: accepted
+release: B
 sources: ["[[Original Draft PRD]]", "[[Technical Specification]]", "[[Discovery and Decisions]]"]
 updated: 2026-09-29
 ---

@@ -2,6 +2,7 @@
 type: decision
 subsystem: [planning]
 status: draft
+release: A
 sources: ["[[First Demo PRD]]", "[[Technical Specification]]", "[[Original Draft PRD]]"]
 updated: 2026-09-29
 ---

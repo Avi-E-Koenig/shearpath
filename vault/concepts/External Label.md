@@ -2,6 +2,7 @@
 type: concept
 subsystem: [labeling]
 status: accepted
+release: later
 sources: ["[[Original Draft PRD]]", "[[Technical Specification]]"]
 updated: 2026-09-29
 ---

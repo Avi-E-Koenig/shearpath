@@ -1,6 +1,7 @@
 ---
 type: concept
 status: draft
+release: C
 sources: ["[[First Demo PRD]]", "[[Original Draft PRD]]"]
 updated: 2026-09-29
 ---

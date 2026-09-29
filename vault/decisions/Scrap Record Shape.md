@@ -2,6 +2,7 @@
 type: decision
 subsystem: [production,inventory]
 status: draft
+release: A
 sources: ["[[First Demo PRD]]", "[[Original Draft PRD]]"]
 updated: 2026-09-29
 ---

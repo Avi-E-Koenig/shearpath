@@ -1,6 +1,7 @@
 ---
 type: concept
 status: accepted
+release: A
 sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[First Demo PRD]]"]
 updated: 2026-09-29
 ---

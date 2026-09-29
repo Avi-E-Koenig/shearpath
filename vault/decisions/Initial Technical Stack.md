@@ -1,6 +1,7 @@
 ---
 type: decision
 status: draft
+release: A
 sources: ["[[Technical Specification]]", "[[Original Draft PRD]]"]
 updated: 2026-09-29
 ---

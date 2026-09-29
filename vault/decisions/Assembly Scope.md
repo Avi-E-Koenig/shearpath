@@ -2,6 +2,7 @@
 type: decision
 subsystem: [production]
 status: draft
+release: later
 sources: ["[[Original Draft PRD]]", "[[Discovery and Decisions]]"]
 updated: 2026-09-29
 ---
