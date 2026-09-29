@@ -3,3 +3,6 @@
 # Obsidian per-machine state
 vault/.obsidian/workspace*.json
 vault/.trash/
+
+# graphify output (regenerate with: graphify update .)
+graphify-out/
