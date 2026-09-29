@@ -1,3 +1,12 @@
+## Git workflow
+
+- `main` holds released versions and only changes through pull requests. `staging` is the default branch and collects finished work. Never commit directly to either.
+- Work on a short-lived branch from `staging` named `<type>/<short-description>` (for example `feat/transfer-ledger`), then open a PR into `staging` and squash-merge it.
+- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `docs:`, `refactor:`, `perf:`, `test:`, `build:`, `ci:`, `chore:`. Mark breaking changes with `!` (`feat!:`). The squash-merge uses the PR title, so the title must follow the convention.
+- To release, open a PR from `staging` into `main` and merge it with a merge commit (not squash), so each change keeps its own message. release-please then opens a release PR on `main` that bumps `version.txt` and updates `CHANGELOG.md`; merging it tags the version (`v0.1.0`, …).
+- Versions follow SemVer. While below 1.0.0, `feat` bumps the patch version and breaking changes bump the minor version.
+- After release-please cuts `v0.1.0`, remove `"release-as"` from `release-please-config.json`.
+
 ## Knowledge vault
 
 `vault/` is an Obsidian vault for project context. Start at `vault/_index.md`. Use Title Case filenames and `[[wikilinks]]` for links between notes, and link every new note from `_index.md` or an index note. To add material, drop it in `vault/inbox/` and run `/vault-ingest`.
