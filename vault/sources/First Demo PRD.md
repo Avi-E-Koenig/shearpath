@@ -11,13 +11,14 @@ updated: 2026-09-29
 
 ## Derived notes
 - [[Cutting Job]]
-- [[Demo Experience]]
-- [[Shearpath Product Premise]]
-- [[Two-Order Guillotine Scenario]]
-- [[Verification Gates]]
 - [[Demo Audience]]
+- [[Demo Experience]]
 - [[First Exception Script]]
 - [[Live Solver Versus Precomputed Layout]]
 - [[Release Slices]]
+- [[Risks and Assumptions]]
 - [[Role Switch Presentation]]
 - [[Scrap Record Shape]]
+- [[Shearpath Product Premise]]
+- [[Two-Order Guillotine Scenario]]
+- [[Verification Gates]]

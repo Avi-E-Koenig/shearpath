@@ -33,3 +33,5 @@ ERP sync, real label providers, machine telemetry, purchasing, costing, scheduli
 ## Related
 - [[Two-Order Guillotine Scenario]]
 - [[Release Slices]]
+- [[Alternatives Landscape]]
+- [[Risks and Assumptions]]
