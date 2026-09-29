@@ -5,6 +5,9 @@ Original material and one source note per original. Originals live in dated fold
 ## 2026-09-29 Alternatives Research
 - [[Alternatives Research]]
 
+## 2026-09-29 Persona Interview
+- [[Persona Interview]]
+
 ## 2026-09-29 Intake
 - [[Discovery and Decisions]]
 - [[Domain and Workflows]]
