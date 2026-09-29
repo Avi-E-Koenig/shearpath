@@ -1,1 +1,5 @@
 .claude/settings.local.json
+
+# Obsidian per-machine state
+vault/.obsidian/workspace*.json
+vault/.trash/

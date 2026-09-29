@@ -1,3 +1,7 @@
+## Knowledge vault
+
+`vault/` is an Obsidian vault for project context. Start at `vault/_index.md`. Use Title Case filenames and `[[wikilinks]]` for links between notes, and link every new note from `_index.md` or an index note.
+
 ## Agent skills
 
 ### Issue tracker
