@@ -1,7 +1,7 @@
 # Production Operations — Technical Specification
 
 **Status:** Proposed architecture, not a frozen implementation contract · 29 September 2026  
-**Source:** [Original draft](../production-operations-prototype-prd.md), especially sections 5–8
+**Source:** [Original draft](production-operations-prototype-prd.md), especially sections 5–8
 
 ## System boundaries
 

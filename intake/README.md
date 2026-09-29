@@ -1,7 +1,7 @@
 # Production Operations — Document Set
 
 **Created:** 29 September 2026  
-**Original draft:** [production-operations-prototype-prd.md](../production-operations-prototype-prd.md) — preserved unchanged as the full working draft and historical source.
+**Original draft:** [production-operations-prototype-prd.md](production-operations-prototype-prd.md) — preserved unchanged as the full working draft and historical source.
 
 | Document | Use it for | Status |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | [Discovery and Decisions](02-discovery-and-decisions.md) | Why the project exists, hypotheses, current decision summary and complete historical decision transcript | Working record |
 | [Domain and Workflows](03-domain-and-workflows.md) | Business vocabulary, roles, inventory/production transitions and invariants | Derived specification |
 | [Technical Specification](04-technical-specification.md) | Architecture boundaries, ledger/events/solver contracts and verification gates | Proposed engineering design |
-| [Original draft](../production-operations-prototype-prd.md) | Detailed discussion, edge cases and unchanged decision history | Original working draft |
+| [Original draft](production-operations-prototype-prd.md) | Detailed discussion, edge cases and unchanged decision history | Original working draft |
 
 ## Reading order
 

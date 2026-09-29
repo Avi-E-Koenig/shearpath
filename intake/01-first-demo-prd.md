@@ -1,7 +1,7 @@
 # Production Operations — First Demo PRD
 
 **Status:** Proposed release scope · 29 September 2026  
-**Source:** [Original draft](../production-operations-prototype-prd.md), preserved unchanged  
+**Source:** [Original draft](production-operations-prototype-prd.md), preserved unchanged  
 **Audience:** Avi, product/design collaborators, and the implementation team
 
 ## Product brief

@@ -68,4 +68,4 @@ TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend. This isn't fi
 | [Discovery and Decisions](intake/02-discovery-and-decisions.md) | Rationale, hypotheses and decision history |
 | [Domain and Workflows](intake/03-domain-and-workflows.md) | Vocabulary, roles and inventory rules that must always hold |
 | [Technical Specification](intake/04-technical-specification.md) | Ledger, events, solver boundary and verification gates |
-| [Original draft](production-operations-prototype-prd.md) | Full working draft with edge cases |
+| [Original draft](intake/production-operations-prototype-prd.md) | Full working draft with edge cases |

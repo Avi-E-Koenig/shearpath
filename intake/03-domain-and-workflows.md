@@ -1,7 +1,7 @@
 # Production Operations — Domain and Workflow Specification
 
 **Status:** Derived domain model · 29 September 2026  
-**Authority:** Product rules are summarized from the [original draft](../production-operations-prototype-prd.md). Where this summary omits edge cases, consult the original; resolve contradictions before implementation.
+**Authority:** Product rules are summarized from the [original draft](production-operations-prototype-prd.md). Where this summary omits edge cases, consult the original; resolve contradictions before implementation.
 
 ## Core vocabulary
 

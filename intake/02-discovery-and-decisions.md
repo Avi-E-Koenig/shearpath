@@ -1,7 +1,7 @@
 # Production Operations — Discovery and Decision Record
 
 **Status:** Derived working record · 29 September 2026  
-**Source of historical wording:** [Original draft](../production-operations-prototype-prd.md), unchanged
+**Source of historical wording:** [Original draft](production-operations-prototype-prd.md), unchanged
 
 ## Why this product
 
