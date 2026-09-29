@@ -72,6 +72,8 @@ Domain terms and ideas, grouped by subsystem tag. A note tagged with several sub
 - [[Functional Requirements]]
 - [[Functional Role]]
 - [[Idempotent Command]]
+- [[Mid-Production Change Story]]
+- [[Personas]]
 - [[Risks and Assumptions]]
 - [[Shearpath Product Premise]]
 - [[Two-Order Guillotine Scenario]]
