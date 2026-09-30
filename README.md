@@ -14,6 +14,8 @@ Shearpath is a portfolio demo of production operations software for a fictional 
 |---|---|
 | [Product brief](docs/product-brief.md) | The problem, the people, the demo, alternatives, scope and risks |
 | [Design overview](docs/design.md) | Architecture, the core model, how correctness is guaranteed, and the demo's deliberate simplifications |
+| [Architecture decisions](docs/adr/README.md) | Seven key design decisions, why they were made and what was rejected |
+| [Context map](CONTEXT-MAP.md) | The contexts, their glossaries and how work passes between them |
 | [Knowledge vault](vault/_index.md) | The full model as linked notes: every concept, decision and where it came from |
 
 ## The demo in one paragraph

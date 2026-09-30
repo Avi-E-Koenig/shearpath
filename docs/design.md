@@ -79,9 +79,11 @@ Rules that keep it trustworthy:
 - Quantities carry their unit. Sheets, pieces, scrap strips, area and weight are never added together.
 - No location may go below zero, checked inside the transaction.
 
+Why a ledger rather than a table of quantities: [ADR 0002](adr/0002-append-only-stock-ledger.md).
+
 ### Reservations are claims, not movements
 
-A reservation sets raw material aside for a cutting job without moving it: free quantity = usable stock − holds − active reservations. A cutting job can't start until its input is reserved, and no other order can take reserved stock. A reservation can name a specific lot or claim any matching stock, in which case the actual lot is recorded when it's issued.
+A reservation sets raw material aside for a cutting job without moving it: free quantity = usable stock − holds − active reservations. A cutting job can't start until its input is reserved, and no other order can take reserved stock. A reservation can name a specific lot or claim any matching stock, in which case the actual lot is recorded when it's issued. Inventory owns reservations ([ADR 0004](adr/0004-reservations-are-claims.md)).
 
 ### A handoff has two sides
 
@@ -97,7 +99,7 @@ stateDiagram-v2
   Arrived --> [*]
 ```
 
-A short receipt makes the confirmed part usable at once, while the rest stays visibly in transit until someone resolves it.
+A short receipt makes the confirmed part usable at once, while the rest stays visibly in transit until someone resolves it ([ADR 0003](adr/0003-two-sided-transfers.md)).
 
 ### Production records what actually happened
 
@@ -130,7 +132,7 @@ sequenceDiagram
 - **All or nothing.** The ledger lines, lineage links and the event describing them commit together, or not at all.
 - **Safe retries.** Each command carries an idempotency key. Sending it again returns the original result instead of acting twice. Database uniqueness constraints back this up.
 - **Safe concurrency.** State changes use version checks, so when two people act at once, exactly one succeeds and the other sees the new state.
-- **Events after commit.** The event processor reads committed events and creates tasks and notifications. It can retry freely; a failure there never undoes a business fact.
+- **Events after commit.** The event processor reads committed events and creates tasks and notifications. It can retry freely; a failure there never undoes a business fact ([ADR 0006](adr/0006-transactional-outbox.md)).
 
 ## Change without rewriting history
 
@@ -148,7 +150,7 @@ Cutting layouts come from [PackingSolver](https://github.com/fontanf/packingsolv
 3. **Validate its answer independently:** parts inside the sheet, no overlaps, every cut a straight guillotine cut, every ordered part present.
 4. Show the candidate to the planner, who releases it or changes the inputs and runs again.
 
-The solver only proposes geometry. It never reserves or moves stock, and a failure or timeout leaves everything unchanged.
+The solver only proposes geometry. It never reserves or moves stock, and a failure or timeout leaves everything unchanged ([ADR 0005](adr/0005-solver-behind-validated-adapter.md)).
 
 ## Contracts that can evolve
 
@@ -175,7 +177,7 @@ The demo's balance table is the first integration test. Release A is done when i
 To keep the demo focused, some things are simpler than a real plant would need:
 
 - **Zero cut width and zero edge trim**, with straight cuts only. Real layouts would use a machine-specific profile.
-- **Role switching instead of logins.** Anyone can act as any fictional role; it is not security.
+- **Role switching instead of logins.** Anyone can act as any fictional role; it is not security ([ADR 0007](adr/0007-demo-role-switching.md)).
 - **One site**, one guillotine and one folding station.
 - **Exact-match stock only.** No substitution between material specifications.
 - **In-app notifications only.** No email or chat delivery.
@@ -192,6 +194,8 @@ Still to decide, each to be recorded as an architecture decision: hosting, datab
 ## Further reading
 
 - [Product brief](product-brief.md)
+- [Architecture decision records](adr/README.md)
+- [Context map](../CONTEXT-MAP.md): contexts, glossaries and how they relate
 - [Release map](<../vault/Release Map.md>): every concept and decision, by the release that builds it
 - [Decisions index](<../vault/Decisions Index.md>): what's settled, what's open, and why
 - [Risks and assumptions](<../vault/concepts/Risks and Assumptions.md>)
