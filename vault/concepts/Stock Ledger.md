@@ -23,4 +23,4 @@ Movement kinds: opening, transfer, consume, produce, scrap, correction.
 ## Related
 - [[Inventory Position]]
 - [[Idempotent Command]]
-- [[Domain Event]]
+- [[Event]]

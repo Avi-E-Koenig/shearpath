@@ -8,7 +8,7 @@ updated: 2026-09-29
 ---
 # Production Report
 
-The operator's record of **actual** work in a production run: input consumed (by source lot), good output (by item, order allocation and handling unit), rejects, scrap and remnants, against a released plan revision.
+The operator's record of **actual** work in a production run: input consumed (by source lot), good output (by item, order allocation and part group), rejects, scrap and remnants, against a released work order revision.
 
 ## Rules
 - Only received station input can be consumed. The operator picks received input and a released layout.

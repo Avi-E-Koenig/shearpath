@@ -19,11 +19,11 @@ The opening screen says all data is fictional and offers a guided route: plannin
 4. All balances match the [[Two-Order Guillotine Scenario]].
 
 ## Screens
-- **Planner:** order, material and availability, layout revision, route, yield, labeling, release; shortages and plan versus actual.
+- **Planner:** order, material and availability, layout revision, route, yield, labeling, release; shortages and planned versus actual.
 - **Reservation decision:** claims, free quantity, affected orders, consequences before confirming.
 - **Inventory control:** discrepancies, balances, transfer timeline, count entry, correction preview.
 - **Damage recovery:** quarantined stock, remaining input, shortfall, replacement status.
-- **Replacement review:** issuer candidate list, then planner selection.
+- **Replacement review:** warehouse candidate list, then planner selection.
 - **Warehouse:** issue requests, allowed lots, dispatch; in-transit and discrepancy transfers.
 - **Operator:** incoming transfers, station queue, big input/output/scrap fields; tablet-friendly.
 - **Supervisor:** four headline figures (finished this shift, WIP by stage, station queues, raw-material alerts), order progress, balances, recent movements.

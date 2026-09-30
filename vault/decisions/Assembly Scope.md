@@ -12,5 +12,5 @@ updated: 2026-09-29
 - **Original decisions:** 7
 - **Date:** 2026-09-29
 - **Rationale:** Keeps the vertical slice small.
-- **Affects:** [[Station]], [[Handling Unit]]
+- **Affects:** [[Station]], [[Part Group]]
 - **Revisit when:** after the shareable demo.

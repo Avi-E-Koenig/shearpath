@@ -2,11 +2,12 @@
 type: concept
 subsystem: [inventory]
 status: accepted
+aliases: [Material Lot]
 release: A
 sources: ["[[Original Draft PRD]]", "[[Domain and Workflows]]"]
 updated: 2026-09-29
 ---
-# Material Lot
+# Lot
 
 Homogeneous source material received together: interchangeable sheets sharing grade, dimensions, thickness, unit and provenance. A lot has a stable internal ID; its scannable label is an external alias ([[External Label]]).
 
