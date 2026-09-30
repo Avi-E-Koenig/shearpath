@@ -12,24 +12,24 @@ A station operator's way to ask for instructions or help without leaving the mac
 
 ## Raising one
 - The operator picks a **category**, adds a short message, and says whether **work is stopped**.
-- The station, current job, order and handling unit are attached automatically.
-- Raising it emits a `help.requested` [[Domain Event]].
+- The station, current job, order and part group are attached automatically.
+- Raising it emits a `help.requested` [[Event]].
 
 | Category | Routed to (seeded, editable) |
 |---|---|
-| Instructions or plan question | Plan production |
-| Material (missing, wrong, short) | Verify material availability |
-| Machine or tooling | Monitor operations |
-| Quality concern | Monitor operations |
-| Other | Monitor operations |
+| Instructions or work order question | Planner |
+| Material (missing, wrong, short) | Dispatcher |
+| Machine or tooling | Supervisor |
+| Quality concern | Supervisor |
+| Other | Supervisor |
 
 ## Rules
-- Routing is a seeded [[Notification Rule]], editable by the maintainer. Timing is always immediate.
-- **Work stopped** puts the request at the top of the responder's inbox and escalates to monitor operations if it stays unclaimed past a threshold.
+- Routing is a seeded [[Routing Rule]], editable by the maintainer. Timing is always immediate.
+- **Work stopped** puts the request at the top of the responder's inbox and escalates to the supervisor if it stays unclaimed past a threshold.
 - A responder claims it like any task, then answers in its thread and/or takes a business action.
 - The operator sees its status at the station: sent, claimed by whom, answered.
-- It resolves when the operator confirms the answer helped, or automatically when a linked business action completes (for example acknowledging a plan revision).
-- **A help request is communication, not authority.** An answer never changes stock, plans or reservations by itself; changes go through the normal business actions.
+- It resolves when the operator confirms the answer helped, or automatically when a linked business action completes (for example acknowledging a work order revision).
+- **A help request is communication, not authority.** An answer never changes stock, work orders or reservations by itself; changes go through the normal business actions.
 - The supervisor view lists open help requests by station and waiting time.
 - Specific requests that already have their own flow (replacement material, resume approval, remnant pickup) keep it; a help request can link to one.
 

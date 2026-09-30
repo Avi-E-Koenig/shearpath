@@ -12,7 +12,7 @@ One physical handoff with two confirmations on **one** transfer record: dispatch
 
 | State | Trigger | Stock is at | Who acts next |
 |---|---|---|---|
-| Requested | Released plan requests material | Source | Dispatcher |
+| Requested | Released work order requests material | Source | Dispatcher |
 | Left | Dispatcher confirms departure | In transit | Receiver |
 | In transit | Continuing state until receipt | Transit location; never free | Receiver or custodian |
 | Arrived | Receiver confirms quantity | Destination (e.g. station input) | Operator |
@@ -25,7 +25,7 @@ One physical handoff with two confirmations on **one** transfer record: dispatch
 - Partial receipts are allowed as long as their total never exceeds dispatched quantity. The unconfirmed remainder stays in transit until the inventory controller records its disposition ([[Inventory Correction]]).
 - Each side uses an idempotency key and a uniqueness constraint per transfer and side; a conditional version update allows at most one movement per side ([[Idempotent Command]]).
 - If receipt arrives before dispatch commits, keep a pending receipt or return a retryable state; never create station stock twice.
-- Each confirmation needs its own [[Functional Role]] and records its actor.
+- Each confirmation needs its own [[Role]] and records its actor.
 
 ## Related
 - [[Location]]

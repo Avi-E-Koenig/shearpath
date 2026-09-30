@@ -15,5 +15,5 @@ updated: 2026-09-29
 - [[Mid-Production Change Story]]
 - [[Operator Help Requests]]
 - [[Personas]]
-- [[Plan Revision Floor Notification]]
+- [[Revision Floor Notification]]
 - [[Shearpath Product Premise]]

@@ -8,7 +8,7 @@ updated: 2026-09-29
 ---
 # Damage Case
 
-Damage found in the warehouse, in transit, at station input or in WIP. The finder reports lot or handling unit, item, quantity, location, condition and affected order when known.
+Damage found in the warehouse, in transit, at station input or in WIP. The finder reports lot or part group, item, quantity, location, condition and affected order when known.
 
 States: reported → quarantined → assessed → resolved.
 
@@ -23,4 +23,4 @@ States: reported → quarantined → assessed → resolved.
 
 ## Related
 - [[Inventory Correction]]
-- [[Notification Rule]]
+- [[Routing Rule]]

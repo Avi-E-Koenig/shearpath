@@ -11,8 +11,8 @@ The numbered requirements from the original draft, with the release that deliver
 | ID | Priority | Release | Requirement | Done when |
 |---|---|---|---|---|
 | P1 | Must | A | List active orders with target, completed, remaining, station, status | Operator finds the seeded order quickly |
-| P1a | Must | A | Create and release a versioned plan (spec, route, layout, labeling) | Warehouse and station views show only released instructions |
-| P1b | Must | A | Plan a shared cutting job for at least two order lines | One reservation and run yields separately allocated, traceable groups |
+| P1a | Must | A | Create and release a versioned work order (spec, route, layout, labeling) | Warehouse and station views show only released instructions |
+| P1b | Must | A | Plan a shared cutting job for at least two order items | One reservation and run yields separately allocated, traceable groups |
 | P2 | Must | A | Typed locations; create raw lots natively | Each opening balance is attributable to lot, spec, location and receipt event |
 | P3 | Must | A | Transfer a lot from warehouse to station input, including partial | Source and destination change equally |
 | P3a | Must | A | Dispatch and receipt confirmations on one transfer | Concurrent or retried confirmations can't move stock twice |

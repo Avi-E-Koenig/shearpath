@@ -18,5 +18,5 @@ Every state-changing request carries a client idempotency key. Repeating a comma
 
 ## Related
 - [[Two-Sided Transfer]]
-- [[Domain Event]]
+- [[Event]]
 - [[Verification Gates]]

@@ -16,9 +16,9 @@ Every person acted correctly with the picture they had. The picture was the prob
 
 ## With Shearpath
 1. The customer's system sends a **revised O-101** (8 → 6 panels) through the normal [[Order Import]]. It is validated and waits for approval; the planner is alerted at once that a change is pending, so nothing is left to chance while it waits.
-2. The approve-order role accepts the revision ([[Order Approval]]). Because O-101 is already in production, acceptance creates a planning exception instead of rewriting anything.
+2. The order approver accepts the revision ([[Order Approval]]). Because O-101 is already in production, acceptance creates a exception instead of rewriting anything.
 3. The planner opens the exception and sees O-101's live state immediately: both sheets consumed in the shared run, 8 panels at folding, 4 already folded, O-102 finished and unaffected.
-4. The planner releases a **plan revision** reducing O-101 to 6. The folding station is notified at once ([[Plan Revision Floor Notification]]), and the operator must **acknowledge** the new instructions before recording more work ([[Plan Revision With WIP]]).
+4. The planner releases a **work order revision** reducing O-101 to 6. The folding station is notified at once ([[Revision Floor Notification]]), and the operator must **acknowledge** the new instructions before recording more work ([[Work Order Revision]]).
 5. The panels beyond the new quantity become **surplus** held for a planner decision, never silently credited ([[Output Variance]]).
 6. The order timeline records the revised import, the approval, the revision, the acknowledgment and the disposition, so the supervisor sees who owns what and why.
 

@@ -12,7 +12,7 @@ The inventory controller investigates discrepancies and posts reasoned adjustmen
 
 ## Rules
 - Corrections post compensating [[Stock Ledger]] entries; original confirmations stay visible.
-- A count adjustment cannot silently free or reassign reserved stock. If a correction makes a [[Reservation]] infeasible, the affected order becomes a planning exception.
+- A count adjustment cannot silently free or reassign reserved stock. If a correction makes a [[Reservation]] infeasible, the affected order becomes a exception.
 - Approval thresholds for high-impact corrections are open: [[Inventory Loss Approval Thresholds]].
 
 ## Related

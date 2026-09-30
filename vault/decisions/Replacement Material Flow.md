@@ -8,7 +8,7 @@ updated: 2026-09-29
 ---
 # Replacement Material Flow
 
-- **Decision:** The processor may request replacement immediately. The issuer first identifies physically usable candidate lots; the planner then chooses the source, possibly across multiple lots with a transfer each. Final allocation rechecks availability atomically. Replacing a pinned lot requires a plan revision; neither party may draw another order's reserved stock.
+- **Decision:** The operator may request replacement immediately. The warehouse first identifies physically usable candidate lots; the planner then chooses the source, possibly across multiple lots with a transfer each. Final allocation rechecks availability atomically. Replacing a pinned lot requires a work order revision; neither party may draw another order's reserved stock.
 - **Original decisions:** 16, 18, 19, 20
 - **Date:** 2026-09-29
 - **Rationale:** Decisions differ by responsibility, not by access to facts.

@@ -15,7 +15,7 @@ Four people at a large, busy fictional fabrication plant. None of them lacks ski
 | **Supervisor** | Responsible for the whole floor | Often blind to what's happening across a large floor | One view of progress, queues, blockages and who owns each exception |
 | **Station operator** | Runs a machine against a queue of work | No quick way to ask for instructions or help; waits, or walks away from the machine | A fast channel to raise a problem and get an answer without leaving the station |
 
-These map onto [[Functional Role]]s: plan production; confirm dispatch and receipt (warehouse); monitor operations (supervisor); report processing (operator).
+These map onto [[Role]]s: Planner; Dispatcher, Receiver and Intake clerk (warehouse lead); Supervisor; Operator.
 
 ## Rules
 - Personas are composites of general operational experience. No real company, person or record.
@@ -23,7 +23,7 @@ These map onto [[Functional Role]]s: plan production; confirm dispatch and recei
 
 ## Gaps this exposed in the model (addressed)
 - **Operator help requests:** operators had no general way to ask for instructions or help. Addressed by [[Help Request]] ([[Operator Help Requests]]).
-- **Pushing changes to the floor:** plan revisions required acknowledgment, but nothing notified the station when a revision was released. Addressed by [[Plan Revision Floor Notification]].
+- **Pushing changes to the floor:** work order revisions required acknowledgment, but nothing notified the station when a revision was released. Addressed by [[Revision Floor Notification]].
 
 ## Related
 - [[Shearpath Product Premise]]
