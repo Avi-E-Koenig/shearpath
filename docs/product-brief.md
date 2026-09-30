@@ -28,12 +28,12 @@ Everyone acted correctly with the picture they had. The picture was the problem.
 Shearpath keeps one record of the work, from the order to the finished part, and makes it visible to every role as it changes:
 
 - **Orders** arrive from an upstream system, are validated, and are approved before anyone plans them.
-- **Cutting plans** can combine parts from several orders on the same sheets, to waste less material.
+- **Cutting jobs** combine parts from several orders on the same sheets, to waste less material.
 - **Stock** is tracked by location and state. Stock claimed for an order is set aside without moving, and material that has left the warehouse but not reached the station is shown as in transit, not as available.
 - **Production** is recorded as it actually happened, not as planned. Differences from the plan are visible and never silently absorbed.
 - **Changes reach the floor.** When a plan changes, the affected stations are told at once and must confirm before they continue.
 - **Operators can ask for help** from the station, and the request goes straight to the person who can answer.
-- **Every finished part can be traced** back through its run and cutting plan to the sheets it came from, without claiming more detail than was actually recorded.
+- **Every finished part can be traced** back through its run and cutting job to the sheets it came from, without claiming more detail than was actually recorded.
 
 ## The demo
 
@@ -71,7 +71,7 @@ In release B the demo adds the failure above: the customer's system sends a revi
 | Today's options | Good at | Where Shearpath focuses |
 |---|---|---|
 | Spreadsheets and paper | Free and flexible | One shared record instead of copies that drift apart |
-| Small-business MRP/ERP (e.g. MRPeasy, Katana, Odoo) | Orders, purchasing, lot tracking | The cutting plan and the physical flow as one model |
+| Small-business MRP/ERP (e.g. MRPeasy, Katana, Odoo) | Orders, purchasing, lot tracking | The cutting job and the physical flow as one model |
 | Job-shop ERP (e.g. JobBOSS², ProShop) | Quoting, costing, scheduling, time capture | Material lineage from sheet to finished part |
 | Nesting software (e.g. SigmaNEST, Lantek, ProNest) | Optimized layouts, remnant stock | What happens after the layout: handoffs, actual output, order trace |
 | Configurable MES platforms (e.g. Tulip) | Operator apps you build yourself | A ready-made model for this domain |
@@ -82,7 +82,7 @@ Shearpath is not a competitor to these products. In a real plant, the gap it dem
 
 | Release | What it delivers | Done when |
 |---|---|---|
-| **A — Private vertical slice** | The full two-order story: import and approval, receipt, shared cutting plan and reservation, two-sided handoff, cut report, folding, finished goods, basic trace | Every balance in the table matches after each step, and retrying any action changes nothing |
+| **A — Private vertical slice** | The full two-order story: import and approval, receipt, shared cutting job and reservation, two-sided handoff, cut report, folding, finished goods, basic trace | Every balance in the table matches after each step, and retrying any action changes nothing |
 | **B — Trust and exception** | Event timeline, task inbox, the mid-production change, operator help requests, simple report corrections, output history | A visitor can see who owns the exception and how it was resolved, without history being rewritten |
 | **C — Shareable demo** | Guided walkthrough, responsive screens, live updates, resettable demo data, safe separation between visitors | A new visitor finishes the guided story in about three minutes |
 

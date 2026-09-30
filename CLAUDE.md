@@ -22,7 +22,7 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 ### Domain docs
 
-Multi-context: `CONTEXT-MAP.md` at the root points to one `CONTEXT.md` per subsystem; system-wide ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+Multi-context: `CONTEXT-MAP.md` at the root links one glossary per context (in `docs/contexts/` until code exists); system-wide ADRs in `docs/adr/`. See `docs/agents/domain.md`.
 
 ## graphify
 

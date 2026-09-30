@@ -1,6 +1,6 @@
 # Shearpath — Design Overview
 
-**Status:** living draft, updated 29 September 2026 · **Stage:** design, before release A · Subsystem boundaries are provisional until domain modeling is done.
+**Status:** living draft, updated 30 September 2026 · **Stage:** design, before release A
 
 This document explains how Shearpath is meant to work and why. For what it does and who it's for, see the [product brief](product-brief.md). Every rule here has a detailed, linked note in the [knowledge vault](../vault/_index.md).
 
@@ -29,15 +29,18 @@ flowchart LR
 
 The server owns every quantity, validation and timestamp. The browser never computes stock; it shows what the server committed.
 
-## Subsystems (provisional)
+## Contexts
 
-| Subsystem | Responsibility | Key ideas | First release |
+Shearpath is split into contexts, each with its own vocabulary. The [context map](../CONTEXT-MAP.md) lists them with their glossaries and how they hand work to each other.
+
+| Context | Responsibility | Key ideas | First release |
 |---|---|---|---|
 | **Ordering** | Import, validate and approve orders from the upstream system | One import pipeline for file and API; unique order items; revisions, never edits | A |
-| **Planning** | Turn approved demand into released cutting plans | Shared cutting jobs across orders; versioned cutting profiles; solver candidates; reservations | A |
-| **Inventory** | Know what physical stock is where, in what state, and who has claimed it | Append-only ledger; typed locations; two-sided transfers | A |
-| **Production** | Record what was actually made, from what, for whom | Production reports; handling units; lineage; output variance | A |
-| **Events and tasks** | Turn business facts into work for the right person | Durable events; notification rules; task inbox; help requests | B |
+| **Planning** | Turn approved demand into released work orders and cutting jobs | Work orders and routes; cutting jobs shared across orders; layouts from the solver; versioned cutting profiles | A |
+| **Inventory** | Raw material: what the warehouse holds and what is already claimed | Lots; intake; reservations; free quantity | A |
+| **Production** | Cut parts, and what was actually made, from what, for whom | Runs and production reports; part groups; lineage; shortfall and surplus; corrections | A |
+| **Coordination** | Get the right person to act next | Events; tasks, alerts and exceptions; help requests; escalation | B |
+| **Stock Ledger** (shared kernel) | Where physical stock is, how much, and how it moved, for both raw material and cut parts | Append-only ledger; typed locations; two-sided transfers | A |
 | **Labeling** | Map external scannable labels to internal IDs | Labels are aliases; internal IDs never change | Later |
 
 ```mermaid
@@ -46,11 +49,15 @@ flowchart LR
   planning --> inventory["Inventory"]
   inventory --> production["Production"]
   production --> inventory
-  ordering --> events["Events and tasks"]
-  planning --> events
-  inventory --> events
-  production --> events
+  ordering --> coordination["Coordination"]
+  planning --> coordination
+  inventory --> coordination
+  production --> coordination
+  inventory --- ledger[("Stock Ledger<br/>(shared)")]
+  production --- ledger
 ```
+
+Inventory and Production own different stock (raw material and cut parts) but share one ledger, so every "where is it?" question has one answer ([ADR 0001](adr/0001-shared-stock-ledger-kernel.md)).
 
 ## Core model
 
@@ -74,7 +81,7 @@ Rules that keep it trustworthy:
 
 ### Reservations are claims, not movements
 
-A reservation sets stock aside for an order without moving it: free quantity = usable stock − holds − active reservations. A plan can't start until its input is reserved, and no other order can take reserved stock. A reservation can name a specific lot or claim any matching stock, in which case the actual lot is recorded when it's issued.
+A reservation sets raw material aside for a cutting job without moving it: free quantity = usable stock − holds − active reservations. A cutting job can't start until its input is reserved, and no other order can take reserved stock. A reservation can name a specific lot or claim any matching stock, in which case the actual lot is recorded when it's issued.
 
 ### A handoff has two sides
 
@@ -94,11 +101,11 @@ A short receipt makes the confirmed part usable at once, while the rest stays vi
 
 ### Production records what actually happened
 
-A production report records the input actually consumed and the output actually made, against a released plan. One cutting run can serve several orders: its input is consumed once, and each order gets its own output group. Output that differs from the plan is recorded as it is. A shortfall alerts the planner immediately; extra parts are held for a decision rather than counted toward an order.
+A production report records the input actually consumed and the output actually made, against a released work order or cutting job. One run of a cutting job can serve several orders: its input is consumed once, and each order gets its own part group. Output that differs from the work order is recorded as it is. A shortfall alerts the planner immediately; surplus parts are held for a decision rather than counted toward an order.
 
 ### Honest lineage
 
-Large parts can carry their own identity. Small parts travel as counted groups, and the system never pretends to know which sheet a loose piece came from if nobody recorded it. Every output links to its run and the input lots behind it, so the question "which sheets made O-101?" always has an answer at the level of detail actually captured.
+Large parts can carry their own identity. Small parts travel as part groups, and the system never pretends to know which sheet a loose piece came from if nobody recorded it. Every output links to its run and the input lots behind it, so the question "which sheets made O-101?" always has an answer at the level of detail actually captured.
 
 ## How a change is made
 
@@ -127,8 +134,8 @@ sequenceDiagram
 
 ## Change without rewriting history
 
-- **Revisions, not edits.** Released plans, layouts, cutting profiles and order items are frozen snapshots. A change creates a new revision; work already done keeps pointing at the revision it used.
-- **Changes reach the floor.** Releasing a plan revision notifies every affected station immediately, and the station must acknowledge it before recording more work.
+- **Revisions, not edits.** Released work orders, layouts, cutting profiles and order items are frozen snapshots. A change creates a new revision; work already done keeps pointing at the revision it used.
+- **Changes reach the floor.** Releasing a work order revision notifies every affected station immediately, and the station must acknowledge it before recording more work.
 - **Corrections compensate.** A wrong production report is fixed by a linked correction showing old and new values. Once output has moved on, a correction needs approval, with a preview of everything it would affect.
 - **Tasks are claimed.** Exceptions become tasks for a role; one person claims a task before acting, so two people can't resolve the same problem twice.
 
