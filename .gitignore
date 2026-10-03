@@ -6,3 +6,4 @@ vault/.trash/
 
 # graphify output (regenerate with: graphify update .)
 graphify-out/
+outbox/
