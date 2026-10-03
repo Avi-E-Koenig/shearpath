@@ -15,5 +15,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Accepted |
 | [0010](0010-solver-workers-with-postgres-queue.md) | Solves run in solver worker containers fed by a PostgreSQL job queue | Accepted |
 | [0011](0011-serializable-stock-commands.md) | Commands that change stock run at SERIALIZABLE isolation, with automatic retry | Accepted |
+| [0012](0012-rest-json-api-with-openapi.md) | The API is versioned REST/JSON, with schemas defined once in TypeScript and published as OpenAPI | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
