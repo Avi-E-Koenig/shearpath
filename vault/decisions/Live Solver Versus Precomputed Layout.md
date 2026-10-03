@@ -3,8 +3,8 @@ type: decision
 subsystem: [planning]
 status: draft
 release: A
-sources: ["[[First Demo PRD]]", "[[Technical Specification]]", "[[Original Draft PRD]]"]
-updated: 2026-09-29
+sources: ["[[First Demo PRD]]", "[[Technical Specification]]", "[[Original Draft PRD]]", "[[Solver Packaging Spike]]"]
+updated: 2026-10-03
 ---
 # Live Solver Versus Precomputed Layout
 
@@ -12,7 +12,13 @@ updated: 2026-09-29
 - **Date:** 2026-09-29
 - **Rationale:** Packaging and running a native binary in the hosting environment is unverified.
 - **Affects:** [[Release Slices]], [[Solver Integration]]
-- **Revisit when:** after a spike verifies the binary runs in the planned environment and produces a certificate for the two-order example.
+- **Revisit when:** the spike's hosting step (issue #26) shows whether the planned host runs the container. The earlier trigger, a certificate for the two-order example, is met.
+
+## Evidence so far ([[Solver Packaging Spike]])
+- The guillotine solver runs as a separate process in a small container. On the two-order example it finds a valid layout in about half a second, including container start.
+- Its layout differs from the scenario's hand layout: one scrap strip instead of two, and two different sheets instead of one repeated. The same scrap area changes the balance table, so release A either pins the scenario layout or adopts the solver's.
+- Real-sized jobs vary from milliseconds to minutes. A live call needs the [[Quiet-Period Stop]], a background job and a host that allows a long-running child process.
+- Leaning: show a precomputed, independently validated candidate for the scripted demo, labeled as such. Offer an optional "re-solve" that runs live as a background job.
 
 ## Conflicts
 - [[Original Draft PRD]] (decision 51) and [[First Demo PRD]] state that the app generates candidate layouts live in the first demo; [[Technical Specification]] treats live inclusion in release A as open until the spike passes. Unresolved.

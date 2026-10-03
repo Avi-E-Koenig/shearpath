@@ -1,6 +1,9 @@
 # Sources Index
 
-Original material and one source note per original. Originals live in dated folders under `sources/`.
+Original material and one source note per original. Originals live in dated folders under `sources/`, except in-repo material such as spike READMEs, which the source note links to directly.
+
+## 2026-10-03 In-repo spikes
+- [[Solver Packaging Spike]]
 
 ## 2026-09-29 Alternatives Research
 - [[Alternatives Research]]
