@@ -38,6 +38,7 @@ Whoever requests a solve can override the run settings per request. The data-bac
 - **Mode:** `interactive` returns the first good result quickly, then keeps improving in the background and offers the better layout. `background` runs the full budget with no one waiting, which is where large-job minimums pay off.
 - **Search extras:** whether to fall back to unlimited stages, and whether to try fixed sheet-count mixes.
 - **Value hint:** an optional material price or priority, so `auto` can lengthen the budget when the expected saving is worth the wait.
+- **Resources:** the solver container is started on demand per request. Optional flags set its memory and CPU allotment, with reasonable defaults sized from measured peak memory.
 
 Every request records the settings it actually used, as part of the persisted input snapshot. Cut constraints (stages, first-cut direction, kerf, trims) still come from the [[Cutting Profile]], not from per-request overrides.
 
