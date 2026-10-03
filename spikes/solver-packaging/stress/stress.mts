@@ -1,6 +1,6 @@
 // Spike (issue #26, step 4): stress-test PackingSolver's guillotine solver on public benchmarks.
 // node stress.mts --set 3nhr|vsbpp|real --run NAME [--sample N | --ids a,b] [--limit S]
-//                 [--early W,k] [--concurrency 5] [--memory 512m] [--hard-timeout S]
+//                 [--early W,k] [--concurrency 5] [--memory 512m] [--hard-timeout S] [--mem-sample] [--image TAG]
 // Results append to results/NAME.jsonl (resumable). Run benchmarks/public/fetch.sh first.
 import { spawn } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rm, copyFile } from "node:fs/promises";
@@ -34,6 +34,8 @@ const { values: opt } = parseArgs({ options: {
   "hard-timeout": { type: "string" },
   // Poll docker stats once a second and record each run's peak memory (adds a little overhead).
   "mem-sample": { type: "boolean", default: false },
+  // Solver image to run; build another PackingSolver commit under its own tag to compare (see the Dockerfile).
+  image: { type: "string", default: "shearpath-solver-spike" },
 } });
 const set = SETS[opt.set as keyof typeof SETS];
 if (!set || !opt.run) throw new Error("--set 3nhr|vsbpp|real and --run NAME are required");
@@ -59,7 +61,7 @@ const IMPROVEMENT = /^\s*(\d+\.\d+)\s+(\d[\d.e+]*)\s/;
 function solve(container: string, work: string, args: string[]) {
   return new Promise<{ log: string; stop: string; exit: number | null; peakMiB: number | null }>((done) => {
     const child = spawn("docker", ["run", "--rm", "--name", container, `--memory=${opt.memory}`,
-      `--memory-swap=${opt.memory}`, "--cpus=1", "-v", `${resolve(work)}:/work`, "shearpath-solver-spike", ...args]);
+      `--memory-swap=${opt.memory}`, "--cpus=1", "-v", `${resolve(work)}:/work`, opt.image!, ...args]);
     let log = "", pending = "", stop = "solver-finished", lastWall: number | null = null, lastT = 0;
     const kill = (why: string) => { if (stop === "solver-finished") { stop = why; spawn("docker", ["kill", container]); } };
     const onData = (chunk: Buffer) => {
