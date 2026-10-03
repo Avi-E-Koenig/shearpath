@@ -10,7 +10,8 @@ Every table that holds business data carries a `workspace_id`, and every command
 - **Every business table** has `workspace_id` as part of its key or with an index. Foreign keys stay within one workspace.
 - **Scoping is enforced in the data layer, not by convention.** Each request resolves its workspace once, and repository and query code can't run without it. PostgreSQL row-level security on `workspace_id` is the backstop.
 - **Ledger, outbox events, solve jobs and WebSocket topics** all carry the workspace. A subscriber only receives its workspace's events ([ADR 0013](0013-websocket-live-updates.md)).
-- **Reset** deletes and reseeds one workspace, in one transaction, and only where seeding is allowed (staging).
+- **Reset replaces, never deletes.** Resetting the demo creates a freshly seeded workspace, marked `fictional`, and points the demo at it, only where seeding is allowed (staging). The old workspace's sessions are invalidated, and connected browsers are told the workspace was replaced and reload. Its solves and event consumers are left to finish, cancelled, or fenced: they still act only on the old workspace, which nothing reads any more. Then it is marked retired (`retired_at`).
+- **Purging** a retired workspace is a staging maintenance job, the only exception to the ledger's no-deletion rule ([ADR 0002](0002-append-only-stock-ledger.md)). It removes a whole workspace, never single rows, and requires staging, `fictional` and `retired_at`. It is unavailable in prod.
 - **Demo roles** ([ADR 0007](0007-demo-role-switching.md)) act inside the current workspace.
 
 ## Considered options
@@ -22,5 +23,5 @@ Every table that holds business data carries a `workspace_id`, and every command
 ## Consequences
 
 - Tests run each scenario in its own workspace, so tests can run in parallel without colliding.
-- Sandboxes later only need workspace creation, seeding and idle cleanup: no schema change.
+- Sandboxes later only need workspace creation, seeding and idle cleanup: no schema change. Idle cleanup retires a sandbox and then purges it under the same rules as a replaced demo.
 - Every query plan includes `workspace_id`, which indexes must lead with or include.

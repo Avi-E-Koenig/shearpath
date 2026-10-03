@@ -53,9 +53,9 @@ Every step has known numbers, so the story doubles as an acceptance test:
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Receipt | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Issue and receipt | 8 | 2 | 0 | 0 | 0 | 0 | 0 |
-| Cut | 8 | 0 | 8 | 6 | 0 | 0 | 2 |
-| Fold panels | 8 | 0 | 0 | 6 | 8 | 0 | 2 |
-| Place blanks | 8 | 0 | 0 | 0 | 8 | 6 | 2 |
+| Cut | 8 | 0 | 8 | 6 | 0 | 0 | 1 |
+| Fold panels | 8 | 0 | 0 | 6 | 8 | 0 | 1 |
+| Place blanks | 8 | 0 | 0 | 0 | 8 | 6 | 1 |
 
 In release B the demo adds the failure above: the customer's system sends a revised O-101 (8 → 6), the planner is alerted before it's even approved, the folding station is told and confirms, and the two extra panels are held for a decision instead of being quietly counted.
 

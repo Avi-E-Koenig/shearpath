@@ -7,9 +7,10 @@ Every command that changes stock (ledger entries, reservations, transfers, produ
 
 ## Rules
 
-- **Command boundary.** The command handler opens the transaction, retries on `40001`, and fails with a clear error after the retry limit. Business code never sees a retry.
+- **Command boundary.** The outermost command handler opens the transaction as a unit of work, retries on `40001`, and fails with a clear error after the retry limit. A command that calls another context's command, such as Inventory's issue against a reservation calling the Stock Ledger's dispatch, passes its unit of work along. The joined handler writes only its own context's tables and never retries on its own: a serialization failure aborts the whole transaction, so only the whole unit can be retried. Business code never sees a retry.
+- **Authoritative reads.** Stock checks read balances and reservations written in the same kind of serializable transaction, never an asynchronous projection. Two commands that both read a projection and both append ledger lines give the database no conflict to detect.
 - **Idempotency.** Commands are idempotent ([Idempotent Command](<../../vault/concepts/Idempotent Command.md>)), so a retried transaction or a resent request can't double-apply.
-- **Constraints as a second line.** Check constraints (no negative on-hand or reserved quantity) and unique keys still apply. They catch bugs, not concurrency.
+- **Constraints as a second line.** Check constraints (no negative on-hand or reserved quantity) and unique keys still apply. They work because stock commands update the balance in their own transaction. They catch bugs, not concurrency.
 - **Outbox.** Outbox rows are written in the same serializable transaction ([ADR 0006](0006-transactional-outbox.md)), so an event exists only if its change committed.
 - **Solve-job claims** use `READ COMMITTED` with `SELECT … FOR UPDATE SKIP LOCKED` ([ADR 0010](0010-solver-workers-with-postgres-queue.md)). That is what SKIP LOCKED is designed for, and the queue isn't stock. Saving a solve's result touches no stock.
 - **Short transactions.** No solver calls, HTTP calls or user waits inside a transaction.

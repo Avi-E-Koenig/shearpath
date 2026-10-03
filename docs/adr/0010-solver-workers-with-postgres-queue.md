@@ -8,7 +8,8 @@ The API never runs the solver. It inserts a solve job into a queue table in Post
 ## How it works
 
 - **Claiming a job.** A worker takes the oldest queued job with `SELECT … FOR UPDATE SKIP LOCKED`, so each job goes to exactly one worker without workers blocking each other.
-- **Crash recovery.** The worker marks the job running with a lease, and renews the lease while the solve runs. A job whose lease expires, because its worker crashed, is returned to the queue. Retries are capped, and a job that keeps failing is marked failed.
+- **Crash recovery.** The worker marks the job running with a lease, and renews the lease while the solve runs. A job whose lease expires, because its worker crashed or lost its connection, is returned to the queue. Retries are capped, and a job that keeps failing is marked failed.
+- **Attempt ownership.** Every claim issues a new attempt token. Renewing the lease and saving the result are conditional updates that match the current token, so a worker whose lease expired, and whose job another worker has since claimed, can neither renew nor publish. The candidate, the job's completion and the outbox event commit in one transaction, or not at all.
 - **Parallel solves.**
   - Each worker runs up to `SOLVER_CONCURRENCY` solves at once, defaulting to the number of physical cores it is given.
   - More capacity comes from more replicas (`docker compose up --scale solver-worker=N`), sized so that total solves don't exceed physical cores. Above that, each solve slows by about 2× ([packaging spike](../../spikes/solver-packaging/README.md), E3).
