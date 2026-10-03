@@ -98,3 +98,38 @@ One `vsbpp` instance (`gcut3d`), with each failure forced:
 | Quiet-period stop (W = 3 s, k = 0) | solved | kept: +0.47% | no |
 
 A killed or crashed run keeps its last certificate when the certificate passes the independent check, and the result records why the run ended. Before this change, a timeout discarded valid work.
+
+## E5: scaling the stop with job size
+
+**Question:** the quiet-period stop is tuned to minimize *relative* loss, but the same relative gain is far more material on a large job. Should large jobs get more time?
+
+**Late gains by size.** These are E1 timelines, grouped by expected sheets (total item area ÷ largest sheet area), counting what each instance gained after its first 60 s:
+
+| Size (expected sheets) | Instances | Improved after 60 s | Total gained after 60 s |
+|---|---|---|---|
+| Small (≤ 5) | 38 | 0 | 0 |
+| Medium (6–46) | 62 | 0 | 0 |
+| Large (113–682) | 12 | 5 | about 1 sheet-equivalent (0.82 of it on `gcut3d`) |
+
+- The one late improvement on a medium job (`Class_03.2bp_80_1`, 17 → 16 sheets) came at 51 s, inside a 60 s window. No small job had a quiet gap over 30 s before improving.
+- Caveat: size and problem type are tangled here. All the large instances are the mixed-size set, and all the small and medium ones have one sheet size.
+
+**Large jobs: a longer window or a minimum run time?** This is the 12 large instances with W = 180 s, k = 1 and a 900 s cap (E5), against E2 (W = 60 s) and E1 (fixed 300 s):
+
+| Rule | Total cost vs E2 | Solver time | Gain over E2 |
+|---|---|---|---|
+| W = 60 s (E2) | — | 1,100 s | — |
+| W = 180 s (E5) | −0.001% | 2,668 s | 0.06 sheet-equivalent (`gcut5d` only) |
+| Fixed 300 s (E1) | about −0.005% | 3,610 s | about 1 sheet-equivalent |
+
+The late gains came after **185–266 s with no improvement** (`gcut3d` at 233 s, `gcut5d` at 196 s, `gcut2d` at 242 s, `gcut10d` at 274 s). A longer quiet window stops just before them. Only a minimum run time catches them.
+
+**Conclusion:**
+
+| Size | Rule |
+|---|---|
+| Small (≤ 5 expected sheets) | quiet stop, W = 30 s, k = 1, cap 120 s |
+| Medium (6–50) | quiet stop, W = 60 s, k = 1, cap 300 s |
+| Large (> 50) | run at least 300 s, then quiet stop W = 60 s, k = 1, cap 900 s |
+
+For large jobs this costs about 3× the solver time (about 4 extra minutes per job here) for about 1 sheet-equivalent across 12 jobs. Whether that pays depends on material price, so the minimum should be a setting.

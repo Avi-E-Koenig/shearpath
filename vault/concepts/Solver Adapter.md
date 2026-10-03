@@ -23,7 +23,7 @@ Pipeline: canonical input snapshot → solver input → bounded native process w
 
 ## Running the solver (from the packaging spike)
 - Settings: either first-cut direction, three-stage cuts, area-as-cost objective. If a three-stage run can't place everything on a reasonable number of sheets, retry once with unlimited stages.
-- Stopping: a [[Quiet-Period Stop]] (W = 60 s, k = 1, tuned on public benchmarks) with a generous hard cap, instead of a fixed short limit. Proposed: scale W and the cap with job size, because a small relative gain on a large job is real material (see the note).
+- Stopping: a [[Quiet-Period Stop]] (W = 60 s, k = 1, tuned on public benchmarks) with a generous hard cap, instead of a fixed short limit. Scale it with job size: a shorter window for small jobs, and a minimum run time for large ones, whose rare late gains come after minutes with no improvement (see the note).
 - A killed run (timeout, out of memory, quiet-period stop) keeps its last certificate. If it passes validation, return it as the best layout found, with the reason the run ended. Only "no valid layout" is a failure.
 - Report "no layout before the cap" as a timeout, distinct from "infeasible". Report an out-of-memory kill with no layout as its own retryable outcome. A container that can't start at all is an infrastructure error.
 - Treat one solver per physical core as a ceiling, not a target: even then each run is slower than alone (about 1.9× at 6 on 6 cores), and the time limit is wall-clock time. Leave memory headroom above a short run's footprint.
