@@ -12,6 +12,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0006](0006-transactional-outbox.md) | Events are written in the same transaction and processed after commit | Accepted |
 | [0007](0007-demo-role-switching.md) | The demo uses role switching instead of authentication | Accepted |
 | [0008](0008-self-hosted-solver-containers.md) | The solver runs in on-demand containers on a self-hosted Linux VM | Proposed |
-| [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Proposed |
+| [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).

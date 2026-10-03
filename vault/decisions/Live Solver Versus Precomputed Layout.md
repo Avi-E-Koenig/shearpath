@@ -1,14 +1,14 @@
 ---
 type: decision
 subsystem: [planning]
-status: draft
+status: accepted
 release: A
 sources: ["[[First Demo PRD]]", "[[Technical Specification]]", "[[Original Draft PRD]]", "[[Solver Packaging Spike]]"]
 updated: 2026-10-03
 ---
 # Live Solver Versus Precomputed Layout
 
-- **Decision:** Proposed in [ADR 0009](../../docs/adr/0009-precomputed-demo-layout-with-live-resolve.md): show a precomputed, validated layout in the scripted demo, labeled as such, with an optional live re-solve in the background. Previously open. In release A, is [[PackingSolver]] invoked live through the [[Solver Adapter]], or is a precomputed, independently validated candidate shown through the same interface (labeled as such in the UI)? A precomputed candidate would not support a claim of live optimization.
+- **Decision:** Accepted in [ADR 0009](../../docs/adr/0009-precomputed-demo-layout-with-live-resolve.md) (2026-10-03). The scripted demo shows a precomputed, validated layout, labeled as such, with an optional live re-solve in the background. The pinned layout is the solver's own result, so the [[Two-Order Guillotine Scenario]] now has 1 scrap strip. The original question: In release A, is [[PackingSolver]] invoked live through the [[Solver Adapter]], or is a precomputed, independently validated candidate shown through the same interface (labeled as such in the UI)? A precomputed candidate would not support a claim of live optimization.
 - **Date:** 2026-09-29
 - **Rationale:** Packaging and running a native binary in the hosting environment is unverified.
 - **Affects:** [[Release Slices]], [[Solver Integration]]
