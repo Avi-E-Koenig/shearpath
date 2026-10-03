@@ -16,5 +16,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0010](0010-solver-workers-with-postgres-queue.md) | Solves run in solver worker containers fed by a PostgreSQL job queue | Accepted |
 | [0011](0011-serializable-stock-commands.md) | Commands that change stock run at SERIALIZABLE isolation, with automatic retry | Accepted |
 | [0012](0012-rest-json-api-with-openapi.md) | The API is versioned REST/JSON, with schemas defined once in TypeScript and published as OpenAPI | Accepted |
+| [0013](0013-websocket-live-updates.md) | Live updates reach the browser over WebSockets, fed by the outbox | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
