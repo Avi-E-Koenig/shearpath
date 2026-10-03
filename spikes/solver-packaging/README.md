@@ -31,7 +31,7 @@ Measured on WSL2 with Docker Desktop (12 CPUs, 10 GB VM), PackingSolver at commi
 `stress/` runs PackingSolver's own public rectangle benchmarks, fetched at the pinned commit, through the same container. It validates every layout independently and measures the gap to each instance's published best known value. Full write-up: [stress/results/summary.md](stress/results/summary.md).
 
 ```shell
-spikes/solver-packaging/stress/fetch-benchmarks.sh
+benchmarks/public/fetch.sh
 node spikes/solver-packaging/stress/stress.mts --set 3nhr --run demo --sample 20 --limit 300 --early 60,1
 ```
 
@@ -44,7 +44,7 @@ Both rows use the quiet-period stop (W = 60 s, k = 1, 300 s cap) at 5 in paralle
 
 ## Real cases (step 5, 3 October 2026)
 
-`real-cases/` holds 20 anonymized real jobs from one plant: sizes and quantities only, new ids, picked evenly across job size. It compares them with the plans the plant made with Smart2DCutting (Rasterweq's commercial panel optimizer), on the same demand and sheet sizes. Constraints the original runs may have used (grain, trims, offcut reuse, operator edits) are unknown and not modelled. Details: [real-cases/README.md](real-cases/README.md).
+[`benchmarks/real-cases/`](../../benchmarks/real-cases/README.md) holds 20 anonymized real jobs from one plant: sizes and quantities only, new ids, picked evenly across job size. It compares them with the plans the plant made with Smart2DCutting (Rasterweq's commercial panel optimizer), on the same demand and sheet sizes. Constraints the original runs may have used (grain, trims, offcut reuse, operator edits) are unknown and not modelled. Details: [benchmarks/real-cases/README.md](../../benchmarks/real-cases/README.md).
 
 | | Jobs | Matched or beat the original plan | Area vs the original plans |
 |---|---|---|---|

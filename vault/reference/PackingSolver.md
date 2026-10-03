@@ -22,7 +22,7 @@ updated: 2026-10-03
 - **Objective:** `variable-sized-bin-packing` with each sheet's cost set to its area minimises raw material when sheet sizes differ.
 - **First-cut direction:** first-stage cuts are vertical by default. `--first-stage-orientation any` lets the solver choose per sheet. That can only find the same or less waste.
 - **Stages:** three-stage is the sensible default. `--number-of-stages-unlimited` rescues the rare instance that needs more, but finds less in the same time and uses more memory.
-- **Benchmarks:** the repository ships its own public instance sets with published best known values (`data/rectangle/*.csv`, for example `data_bin_packing_3nhr.csv` and `data_variable_sized_bin_packing_2nhr_cintra2008.csv`). `spikes/solver-packaging/stress/` fetches them at the pinned commit and runs them the way upstream's `scripts/run_benchmarks.py` does.
+- **Benchmarks:** the repository ships its own public instance sets with published best known values (`data/rectangle/*.csv`, for example `data_bin_packing_3nhr.csv` and `data_variable_sized_bin_packing_2nhr_cintra2008.csv`). `benchmarks/public/fetch.sh` fetches them at the pinned commit, and `spikes/solver-packaging/stress/` runs them and runs them the way upstream's `scripts/run_benchmarks.py` does.
 - **Quality on public benchmarks:** with the [[Quiet-Period Stop]], it matched the published best known value on 95% of 500 one-sheet-size instances (the rest were one sheet over). On 12 mixed-size instances its mean gap was 0.05%. With a fixed 300 s it improved one published best known value.
 - **Anytime search:** easy one-sheet-size instances often prove optimal and stop by themselves. With several sheet sizes, the lower bound rarely closes and it runs to its limit, though most instances reach their final layout early. The certificate is rewritten on every improvement, which makes a [[Quiet-Period Stop]] safe.
 - **Time to first layout:** with many distinct item sizes and several sheet sizes, the first complete layout can take minutes. A short limit then returns nothing at all, which is a timeout, not infeasibility.
@@ -36,3 +36,4 @@ updated: 2026-10-03
 - [[Live Solver Versus Precomputed Layout]]
 - [[Quiet-Period Stop]]
 - [[Solver Packaging Spike]]
+- [[Real-Case Benchmark]]

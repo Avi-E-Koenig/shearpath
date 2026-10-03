@@ -1,4 +1,3 @@
-# Benchmark data and raw run output; only summaries are committed.
-.data/
+# Raw run output; only summaries are committed. Benchmark data lives in benchmarks/.
 results/*.jsonl
 results/*.log

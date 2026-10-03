@@ -1,7 +1,7 @@
 // Spike (issue #26, step 4): stress-test PackingSolver's guillotine solver on public benchmarks.
 // node stress.mts --set 3nhr|vsbpp|real --run NAME [--sample N | --ids a,b] [--limit S]
 //                 [--early W,k] [--concurrency 5] [--memory 512m] [--hard-timeout S]
-// Results append to results/NAME.jsonl (resumable). Run ./fetch-benchmarks.sh first.
+// Results append to results/NAME.jsonl (resumable). Run benchmarks/public/fetch.sh first.
 import { spawn } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rm, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +9,9 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const HERE = dirname(new URL(import.meta.url).pathname);
-const BENCH = join(HERE, ".data/packingsolver/data/rectangle");
+// Benchmark data lives outside the throwaway spike, in benchmarks/ at the repo root.
+const BENCHMARKS = resolve(HERE, "../../../benchmarks");
+const BENCH = join(BENCHMARKS, "public/.data/packingsolver/data/rectangle");
 
 // The two public benchmark sets closest to Shearpath's problem, run the way upstream's run_benchmarks.py
 // runs them, plus the anonymized real-case sample compared with the plans its original optimizer made.
@@ -18,9 +20,9 @@ const SETS = {
   "3nhr": { dir: BENCH, csv: "data_bin_packing_3nhr.csv", objective: "bin-packing", settings: ["--predefined", "3NHR"] },
   // Several sheet sizes with costs, two-stage, rotation allowed. Value: total sheet cost.
   "vsbpp": { dir: BENCH, csv: "data_variable_sized_bin_packing_2nhr_cintra2008.csv", objective: "variable-sized-bin-packing", settings: ["--predefined", "2NHR"] },
-  // Real cases (../real-cases/sample): three stages, either first-cut direction, rotation allowed, cost = area.
+  // Real cases (benchmarks/real-cases/sample): three stages, either first-cut direction, rotation allowed, cost = area.
   // Value: sheet area in mm²; the reference is the area the original plans used.
-  "real": { dir: join(HERE, "../real-cases/sample"), csv: "index.csv", objective: "variable-sized-bin-packing",
+  "real": { dir: join(BENCHMARKS, "real-cases/sample"), csv: "index.csv", objective: "variable-sized-bin-packing",
     settings: ["--number-of-stages", "3", "--first-stage-orientation", "any"] },
 } as const;
 

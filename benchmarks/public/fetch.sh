@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Spike (issue #26, step 4): fetch PackingSolver's public rectangle benchmarks at the pinned commit.
+# Fetch PackingSolver's public rectangle benchmarks at the pinned commit (used since issue #26, step 4).
 # Only data/rectangle is checked out; it lands in .data/ next to this script (git-ignored).
 set -euo pipefail
 COMMIT=43e3071eb34a06451f9823452b581f77d537359e

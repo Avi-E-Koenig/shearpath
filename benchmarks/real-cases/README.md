@@ -1,6 +1,6 @@
-# Real cases (issue #26, step 5)
+# Real cases
 
-How does PackingSolver do on real production jobs? We compared it with the cut plans a real plant made with **Smart2DCutting**, Rasterweq's commercial panel-cutting optimizer.
+Created for issue #26, step 5. How does PackingSolver do on real production jobs? We compared it with the cut plans a real plant made with **Smart2DCutting**, Rasterweq's commercial panel-cutting optimizer.
 
 ## The sample
 
@@ -17,6 +17,8 @@ Run it:
 ```shell
 node spikes/solver-packaging/stress/stress.mts --set real --run mine --limit 300 --early 60,1
 ```
+
+The runner is spike code. When the real solver adapter exists, these jobs become its regression fixtures: a change must not use more area than the results below.
 
 The settings are three-stage guillotine cuts, either first-cut direction, rotation allowed, and the `variable-sized-bin-packing` objective with cost equal to area. The quiet-period stop is W = 60 s, k = 1, with a 300 s cap.
 

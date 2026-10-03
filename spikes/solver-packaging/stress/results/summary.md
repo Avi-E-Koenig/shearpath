@@ -1,6 +1,6 @@
 # Stress test on public benchmarks (issue #26, step 4)
 
-All data here is PackingSolver's public rectangle benchmarks at commit `43e3071`, fetched by `../fetch-benchmarks.sh`. Gaps are measured against each set's published best known solution value. Raw results (`*.jsonl`) are git-ignored; this file and the `*-summary.txt` files are the record.
+All data here is PackingSolver's public rectangle benchmarks at commit `43e3071`, fetched by [`benchmarks/public/fetch.sh`](../../../../benchmarks/public/fetch.sh). Gaps are measured against each set's published best known solution value. Raw results (`*.jsonl`) are git-ignored; this file and the `*-summary.txt` files are the record.
 
 Machine: WSL2 on a 6-core / 12-thread laptop CPU, Docker Desktop, 10 GB VM. Each solver runs in its own container with 1 CPU and 512 MB memory unless stated otherwise.
 
@@ -142,7 +142,7 @@ Peak container memory per run, sampled once a second from `docker stats`. Runs t
 |---|---|---|---|---|
 | `vsbpp` all 12, fixed 300 s (up to 2,751 items) | 12 | 45 MiB | 49 MiB | 60 MiB |
 | `3nhr` sample of 39, quiet stop W = 60 s | 9 | 39 MiB | 85 MiB | 180 MiB |
-| Real-case sample of 20 (`../real-cases`), quiet stop W = 60 s | 11 | 50 MiB | 157 MiB | **358 MiB** |
+| Real-case sample of 20 ([`benchmarks/real-cases`](../../../../benchmarks/real-cases/README.md)), quiet stop W = 60 s | 11 | 50 MiB | 157 MiB | **358 MiB** |
 
 - Memory grows with **search time** more than with instance size. The highest peaks came from small instances (20 items, 17 parts) that kept searching through the 60 s quiet window. The 2,751-item instance peaked at 43 MiB.
 - Earlier, longer runs on similar real jobs exceeded 512 MiB at a fixed 300 s, and above 1 GiB with unlimited stages.
