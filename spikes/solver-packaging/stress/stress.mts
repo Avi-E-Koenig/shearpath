@@ -1,5 +1,5 @@
 // Spike (issue #26, step 4): stress-test PackingSolver's guillotine solver on public benchmarks.
-// node stress.mts --set 3nhr|vsbpp --run NAME [--sample N | --ids a,b] [--limit S]
+// node stress.mts --set 3nhr|vsbpp|real --run NAME [--sample N | --ids a,b] [--limit S]
 //                 [--early W,k] [--concurrency 5] [--memory 512m] [--hard-timeout S]
 // Results append to results/NAME.jsonl (resumable). Run ./fetch-benchmarks.sh first.
 import { spawn } from "node:child_process";
@@ -9,14 +9,19 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const HERE = dirname(new URL(import.meta.url).pathname);
-const DATA = join(HERE, ".data/packingsolver/data/rectangle");
+const BENCH = join(HERE, ".data/packingsolver/data/rectangle");
 
-// The two benchmark sets closest to Shearpath's problem, run the way upstream's run_benchmarks.py runs them.
+// The two public benchmark sets closest to Shearpath's problem, run the way upstream's run_benchmarks.py
+// runs them, plus the anonymized real-case sample compared with the plans its original optimizer made.
 const SETS = {
   // One sheet size, three-stage non-exact cuts, rotation allowed. Value: number of sheets.
-  "3nhr": { csv: "data_bin_packing_3nhr.csv", objective: "bin-packing", predefined: "3NHR" },
+  "3nhr": { dir: BENCH, csv: "data_bin_packing_3nhr.csv", objective: "bin-packing", settings: ["--predefined", "3NHR"] },
   // Several sheet sizes with costs, two-stage, rotation allowed. Value: total sheet cost.
-  "vsbpp": { csv: "data_variable_sized_bin_packing_2nhr_cintra2008.csv", objective: "variable-sized-bin-packing", predefined: "2NHR" },
+  "vsbpp": { dir: BENCH, csv: "data_variable_sized_bin_packing_2nhr_cintra2008.csv", objective: "variable-sized-bin-packing", settings: ["--predefined", "2NHR"] },
+  // Real cases (../real-cases/sample): three stages, either first-cut direction, rotation allowed, cost = area.
+  // Value: sheet area in mm²; the reference is the area the original plans used.
+  "real": { dir: join(HERE, "../real-cases/sample"), csv: "index.csv", objective: "variable-sized-bin-packing",
+    settings: ["--number-of-stages", "3", "--first-stage-orientation", "any"] },
 } as const;
 
 const { values: opt } = parseArgs({ options: {
@@ -25,9 +30,12 @@ const { values: opt } = parseArgs({ options: {
   concurrency: { type: "string", default: "5" }, memory: { type: "string", default: "512m" },
   // Seconds before the safety net kills the process; defaults to 30 s past the solver limit. Lower it to test the kill path.
   "hard-timeout": { type: "string" },
+  // Poll docker stats once a second and record each run's peak memory (adds a little overhead).
+  "mem-sample": { type: "boolean", default: false },
 } });
 const set = SETS[opt.set as keyof typeof SETS];
-if (!set || !opt.run) throw new Error("--set 3nhr|vsbpp and --run NAME are required");
+if (!set || !opt.run) throw new Error("--set 3nhr|vsbpp|real and --run NAME are required");
+const DATA = set.dir;
 const LIMIT_S = Number(opt.limit);
 const [W, K] = opt.early ? opt.early.split(",").map(Number) : [null, null];
 const RESULTS = join(HERE, "results", `${opt.run}.jsonl`);
@@ -47,7 +55,7 @@ const IMPROVEMENT = /^\s*(\d+\.\d+)\s+(\d[\d.e+]*)\s/;
 // Run the container, streaming its log. With --early, stop once nothing better has appeared
 // for max(W, k × time of the last improvement); the certificate on disk is always the best so far.
 function solve(container: string, work: string, args: string[]) {
-  return new Promise<{ log: string; stop: string; exit: number | null }>((done) => {
+  return new Promise<{ log: string; stop: string; exit: number | null; peakMiB: number | null }>((done) => {
     const child = spawn("docker", ["run", "--rm", "--name", container, `--memory=${opt.memory}`,
       `--memory-swap=${opt.memory}`, "--cpus=1", "-v", `${resolve(work)}:/work`, "shearpath-solver-spike", ...args]);
     let log = "", pending = "", stop = "solver-finished", lastWall: number | null = null, lastT = 0;
@@ -58,12 +66,21 @@ function solve(container: string, work: string, args: string[]) {
       for (const m of lines.map((l) => l.match(IMPROVEMENT)).filter(Boolean)) { lastWall = performance.now(); lastT = +m![1]; }
     };
     child.stdout.on("data", onData); child.stderr.on("data", onData);
+    let peakMiB: number | null = null;
+    const toMiB = (v: string) => { const m = v.match(/([\d.]+)\s*([KMG]i?B|B)/); if (!m) return 0;
+      return +m[1] * ({ B: 1 / 1048576, KiB: 1 / 1024, KB: 1 / 1024, MiB: 1, MB: 1, GiB: 1024, GB: 1024 } as Record<string, number>)[m[2]]; };
+    const sampler = opt["mem-sample"] ? setInterval(() => {
+      const st = spawn("docker", ["stats", "--no-stream", "--format", "{{.MemUsage}}", container]);
+      let out = ""; st.stdout.on("data", (c: Buffer) => { out += c; });
+      st.on("close", () => { const v = toMiB(out.split("/")[0]); if (v > 0) peakMiB = Math.max(peakMiB ?? 0, v); });
+    }, 1000) : null;
     const watch = setInterval(() => {
       if (W !== null && lastWall !== null && (performance.now() - lastWall) / 1000 > Math.max(W, K! * lastT)) kill("quiet-period");
     }, 250);
     // Safety net above the solver's own limit: a hung process is killed, container included.
     const hard = setTimeout(() => kill("process-timeout"), Number(opt["hard-timeout"] ?? LIMIT_S + 30) * 1000);
-    child.on("close", (exit) => { clearInterval(watch); clearTimeout(hard); done({ log, stop, exit }); });
+    child.on("close", (exit) => { clearInterval(watch); clearTimeout(hard); if (sampler) clearInterval(sampler);
+      done({ log, stop, exit, peakMiB: peakMiB === null ? null : +(peakMiB as number).toFixed(1) }); });
   });
 }
 
@@ -97,17 +114,18 @@ function check(cert: string, items: Rect[], bins: Rect[]) {
 }
 
 async function runOne(path: string, bks: number) {
-  const base = { id: path, set: opt.set, limitS: LIMIT_S, early: opt.early ?? null, concurrency: Number(opt.concurrency), bks };
+  const base0 = { id: path, set: opt.set, limitS: LIMIT_S, early: opt.early ?? null, concurrency: Number(opt.concurrency), bks };
   const work = await mkdtemp(join(tmpdir(), "stress-"));
   await copyFile(join(DATA, `${path}_items.csv`), join(work, "items.csv"));
   await copyFile(join(DATA, `${path}_bins.csv`), join(work, "bins.csv"));
   const items = await readRects(join(work, "items.csv")), bins = await readRects(join(work, "bins.csv"));
   const args = ["--items", "/work/items.csv", "--bins", "/work/bins.csv", "--bin-infinite-copies",
-    "--objective", set.objective, "--predefined", set.predefined, "--time-limit", String(LIMIT_S),
+    "--objective", set.objective, ...set.settings, "--time-limit", String(LIMIT_S),
     "--certificate", "/work/solution.csv", "--verbosity-level", "1", "--linear-programming-solver", "highs"];
   const started = performance.now();
-  const { log, stop, exit } = await solve(`stress-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, work, args);
+  const { log, stop, exit, peakMiB } = await solve(`stress-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, work, args);
   const ms = Math.round(performance.now() - started);
+  const base = { ...base0, peakMiB };
   const improvements = [...log.matchAll(new RegExp(IMPROVEMENT, "gm"))].map((m) => [+m[1], +m[2]]);
   const cert = await readFile(join(work, "solution.csv"), "utf8").catch(() => "");
   await rm(work, { recursive: true, force: true });

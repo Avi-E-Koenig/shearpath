@@ -133,3 +133,25 @@ The late gains came after **185–266 s with no improvement** (`gcut3d` at 233 s
 | Large (> 50) | run at least 300 s, then quiet stop W = 60 s, k = 1, cap 900 s |
 
 For large jobs this costs about 3× the solver time (about 4 extra minutes per job here) for about 1 sheet-equivalent across 12 jobs. Whether that pays depends on material price, so the minimum should be a setting.
+
+## E6: peak memory
+
+Peak container memory per run, sampled once a second from `docker stats`. Runs that finish in under a second aren't sampled.
+
+| Runs | Sampled | Median | p90 | Max |
+|---|---|---|---|---|
+| `vsbpp` all 12, fixed 300 s (up to 2,751 items) | 12 | 45 MiB | 49 MiB | 60 MiB |
+| `3nhr` sample of 39, quiet stop W = 60 s | 9 | 39 MiB | 85 MiB | 180 MiB |
+| Real-case sample of 20 (`../real-cases`), quiet stop W = 60 s | 11 | 50 MiB | 157 MiB | **358 MiB** |
+
+- Memory grows with **search time** more than with instance size. The highest peaks came from small instances (20 items, 17 parts) that kept searching through the 60 s quiet window. The 2,751-item instance peaked at 43 MiB.
+- Earlier, longer runs on similar real jobs exceeded 512 MiB at a fixed 300 s, and above 1 GiB with unlimited stages.
+
+**Proposed container defaults for the on-demand solver:**
+
+| Setting | Default | Why |
+|---|---|---|
+| Memory | **1 GiB** | About 3× the largest peak seen with the quiet stop. A run that hits the limit keeps its best layout (E4). |
+| Memory for unlimited stages or long background runs | 2 GiB | Unlimited stages exceeded 1 GiB on one real job. |
+| CPU | 1 | The solver is single-threaded. |
+| Solves at once per host | ≤ physical cores | E3: about 2× slower per solve above that, and about 1.9× already at one per core. |
