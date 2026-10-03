@@ -17,6 +17,8 @@ updated: 2026-10-03
 ## Evidence so far ([[Solver Packaging Spike]])
 - The guillotine solver runs as a separate process in a small container. On the two-order example it finds a valid layout in about half a second, including container start.
 - Its layout differs from the scenario's hand layout: one scrap strip instead of two, and two different sheets instead of one repeated. The same scrap area changes the balance table, so release A either pins the scenario layout or adopts the solver's.
+- Quality is not the obstacle. On PackingSolver's public benchmarks, it matched the published best known value on 95% of 500 one-sheet-size instances. On mixed-size instances it came within 0.05% on average.
+- Repeated runs on the demo instance gave the identical layout, so a pinned, precomputed candidate is reproducible.
 - Real-sized jobs vary from milliseconds to minutes. A live call needs the [[Quiet-Period Stop]], a background job and a host that allows a long-running child process.
 - Leaning: show a precomputed, independently validated candidate for the scripted demo, labeled as such. Offer an optional "re-solve" that runs live as a background job.
 
