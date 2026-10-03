@@ -8,7 +8,7 @@ updated: 2026-10-03
 ---
 # Live Solver Versus Precomputed Layout
 
-- **Decision:** Open. In release A, is [[PackingSolver]] invoked live through the [[Solver Adapter]], or is a precomputed, independently validated candidate shown through the same interface (labeled as such in the UI)? A precomputed candidate would not support a claim of live optimization.
+- **Decision:** Proposed in [ADR 0009](../../docs/adr/0009-precomputed-demo-layout-with-live-resolve.md): show a precomputed, validated layout in the scripted demo, labeled as such, with an optional live re-solve in the background. Previously open. In release A, is [[PackingSolver]] invoked live through the [[Solver Adapter]], or is a precomputed, independently validated candidate shown through the same interface (labeled as such in the UI)? A precomputed candidate would not support a claim of live optimization.
 - **Date:** 2026-09-29
 - **Rationale:** Packaging and running a native binary in the hosting environment is unverified.
 - **Affects:** [[Release Slices]], [[Solver Integration]]
