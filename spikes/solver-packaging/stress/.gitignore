@@ -1,0 +1,3 @@
+# Benchmark data and raw run output; only summaries are committed.
+.data/
+results/*.jsonl
