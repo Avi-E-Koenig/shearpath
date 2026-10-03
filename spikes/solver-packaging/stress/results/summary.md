@@ -74,7 +74,17 @@ The results are identical, because these instances settle in under a second and 
 
 ## E3b: contention on hard instances
 
-_Queued after E2: 10 `vsbpp` instances, fixed 60 s, one at a time against 10 at once._
+10 `vsbpp` instances (`gcut1d`–`gcut10d`), fixed 60 s, one at a time against 10 at once.
+
+| Parallel | Mean gap | First layout (median) | Last improvement (median) | Solved |
+|---|---|---|---|---|
+| 1 | 0.052% | 0.91 s | 15.2 s | 10 |
+| 10 | 0.053% | 1.80 s | 24.8 s | 10 |
+
+- Every instance reached its first layout later at 10 in parallel, typically **1.5–2× later**, for example `gcut4d` at 4.2 s against 7.6 s.
+- With 60 s to spare this barely shows in the result: total cost is +0.001%, with 2 instances slightly worse and 8 the same.
+
+**Contention overall (E3 + E3b):** running more solvers than physical cores slows each solver by about 2× on this machine, and at 6 solvers (one per core) it is already about 1.9× slower than alone (shared caches, turbo limits). The slowdown costs quality only when the time limit is close to the time an instance needs. A generous cap with a [quiet-period stop](#tuning-the-quiet-period-stop) absorbs it. A tight fixed limit doesn't.
 
 ## E4: kill paths
 

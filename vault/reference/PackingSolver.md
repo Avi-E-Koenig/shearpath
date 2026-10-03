@@ -22,10 +22,11 @@ updated: 2026-10-03
 - **Objective:** `variable-sized-bin-packing` with each sheet's cost set to its area minimises raw material when sheet sizes differ.
 - **First-cut direction:** first-stage cuts are vertical by default. `--first-stage-orientation any` lets the solver choose per sheet. That can only find the same or less waste.
 - **Stages:** three-stage is the sensible default. `--number-of-stages-unlimited` rescues the rare instance that needs more, but finds less in the same time and uses more memory.
-- **Anytime search:** it keeps improving until the time limit, and its lower bound rarely closes, so it seldom stops on its own. Most instances reach their final layout early. The certificate is rewritten on every improvement, which makes a [[Quiet-Period Stop]] safe.
+- **Quality on public benchmarks:** with the [[Quiet-Period Stop]], it matched the published best known value on 95% of 500 one-sheet-size instances (the rest were one sheet over). On 12 mixed-size instances its mean gap was 0.05%. With a fixed 300 s it improved one published best known value.
+- **Anytime search:** easy one-sheet-size instances often prove optimal and stop by themselves. With several sheet sizes, the lower bound rarely closes and it runs to its limit, though most instances reach their final layout early. The certificate is rewritten on every improvement, which makes a [[Quiet-Period Stop]] safe.
 - **Time to first layout:** with many distinct item sizes and several sheet sizes, the first complete layout can take minutes. A short limit then returns nothing at all, which is a timeout, not infeasibility.
 - **Memory:** usage grows with run time. Very many sheet types, each offered in many copies, can exhaust memory within seconds.
-- **Concurrency:** a run is single-threaded and wall-clock limited. Running more solvers than physical cores slows each one with no visible host spike.
+- **Concurrency:** a run is single-threaded and wall-clock limited. On a 6-core / 12-thread machine, 10 solvers reached their first layout about 2× later than one alone, and even 6 were about 1.9× slower, with no visible host spike. That costs quality only when the limit is tight, so keep the cap generous.
 - **Sheet mix:** with several sheet sizes it sometimes picks a worse combination of sheet counts. Re-solving with fixed counts near its own choice, kept only if the total area is lower, can recover a better layout.
 
 ## Related

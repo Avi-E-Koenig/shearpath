@@ -26,6 +26,22 @@ Measured on WSL2 with Docker Desktop (12 CPUs, 10 GB VM), PackingSolver at commi
 | Deterministic? | Yes: five runs gave the identical layout |
 | Independent check | Passes: 8 panels, 6 blanks, 2 sheets, no overlaps |
 
+## Stress test on public benchmarks (step 4, 3 October 2026)
+
+`stress/` runs PackingSolver's own public rectangle benchmarks, fetched at the pinned commit, through the same container. It validates every layout independently and measures the gap to each instance's published best known value. Full write-up: [stress/results/summary.md](stress/results/summary.md).
+
+```shell
+spikes/solver-packaging/stress/fetch-benchmarks.sh
+node spikes/solver-packaging/stress/stress.mts --set 3nhr --run demo --sample 20 --limit 300 --early 60,1
+```
+
+| Set | Instances | At best known | Mean gap | Not solved | Time vs a fixed 300 s |
+|---|---|---|---|---|---|
+| One sheet size, three-stage (`3nhr`) | 500 | 474 (95%), the rest one sheet over | 0.29% | 0 | 22% |
+| Several sheet sizes, two-stage (`cintra2008`) | 12 | 3 within 0.005%, none worse than 0.14% | 0.05% | 0 | 31% |
+
+Both rows use the quiet-period stop (W = 60 s, k = 1, 300 s cap) at 5 in parallel. With a fixed 300 s, one mixed-size instance (`gcut3d`) beat its published best known value by 0.16%, still above the published lower bound. Forced timeouts and out-of-memory kills left no containers behind and kept the best layout found.
+
 ## Findings
 
 1. **Bound the build's parallelism.** A bare `cmake --build --parallel` runs unlimited `make` jobs. On 1 October that exhausted the 10 GB WSL2 VM (Docker Desktop shares it) and took WSL down. The Dockerfile now takes `ARG BUILD_JOBS=2`. Any CI or host build must set a job limit too.
@@ -40,15 +56,17 @@ General properties of PackingSolver's guillotine solver (`variable-sized-bin-pac
 
 1. **Let the solver choose the first cut direction.** By default every first-stage cut is vertical. `--first-stage-orientation any` lets it choose per sheet. That can only find the same or less waste, and some instances fit on fewer sheets only with the other direction.
 2. **Default to three-stage cuts, with unlimited stages as a fallback.** A few instances fit on fewer sheets only with more than three stages, so retry those with `--number-of-stages-unlimited`. Unlimited stages is not a better default: at the same time limit it finds less, and it uses more memory.
-3. **The solver keeps improving until its time limit, and the time limit is all it stops on.** Its lower bound rarely meets the best solution, so it almost never proves an optimum and stops early. Most instances reach their final layout early and spend the rest of the limit unchanged; a few improve late.
-4. **Stop on a quiet period instead of a fixed limit.** The solver rewrites the certificate on every improvement, so stopping it keeps the best layout found. Stop once nothing better has appeared for `max(W, k × time of the last improvement)`, with a generous hard cap. Tuning W and k is part of the stress test on the public benchmarks.
+3. **On hard instances, the solver runs until its time limit.** On easy instances with one sheet size, it often proves optimality and stops by itself (389 of 500 public `3nhr` instances). With several sheet sizes, its lower bound rarely meets the best solution, so it runs the full limit. Most instances reach their final layout early: on the public mixed-size set, the median last improvement came at 55 s of 300 s. A few improve late, as late as 274 s.
+4. **Stop on a quiet period instead of a fixed limit.** The solver rewrites the certificate on every improvement, so stopping it keeps the best layout found. Stop once nothing better has appeared for `max(W, k × time of the last improvement)`, with a generous hard cap. Replaying the public benchmarks' improvement timelines gives **W = 60 s, k = 1**: on all 512 instances, it costs nothing on the one-sheet-size set and 0.005% of total cost on the mixed-size set, for 22–31% of the solver time. W does nearly all the work, and a larger k mostly adds time. What it gives up is the rare improvement that comes after more than 60 s of nothing.
 5. **Allow minutes to the first layout.** With many distinct item sizes and several sheet sizes, the first complete layout can take minutes. A short fixed limit then returns no layout at all, which is a timeout, not an infeasible instance. The hard cap must allow for it; the quiet-period rule keeps that cheap for everyone else.
 6. **Memory grows with run time.** Long runs grow well beyond a short run's footprint and can hit a container memory cap. Quiet-period stopping avoids most of it. The host still needs headroom, or the adapter must treat an out-of-memory kill as "retry with a smaller budget".
-7. **Run at most one solver per physical core.** Each run is single-threaded and wall-clock limited. On hyper-threaded cores, running more solvers than physical cores slows each one enough to miss its first-layout deadline, without any visible CPU or memory spike on the host.
+7. **Run at most one solver per physical core, and expect contention anyway.** Each run is single-threaded and its limit is wall-clock time. On the public benchmarks (6 cores, 12 threads), 10 solvers at once reached their first layout about 2× later than one alone. Even 6 solvers, one per core, were about 1.9× slower. There is no visible CPU or memory spike on the host. The slowdown costs quality only when the limit is close to what an instance needs: with 60 s to spare, the mixed-size set lost 0.001%. So keep the hard cap generous, and treat solvers per physical core as a ceiling, not a target.
 8. **The sheet-size mix can be suboptimal.** With several sheet sizes, the solver sometimes picks a worse combination of sheet counts even for easy instances. Re-solving with fixed counts near its own choice, restricted to mixes with less total area, can recover a better layout.
+9. **A killed run keeps its layout.** A timeout, out-of-memory kill or quiet-period stop leaves the last certificate on disk. If it passes the independent check, the adapter should return it as the best layout found, with the reason the run ended, not discard it. Forced kills on the public benchmarks left no containers behind.
 
 ## Not done here
 
 - Guillotine-cut validation (needs the cut tree, not just placements).
-- Step 4 of the issue: the stress test on PackingSolver's public benchmark sets, including tuning the quiet-period stop (finding 4).
+- A quiet-period window that scales with instance size, for the case where an instant but crude first layout gets only the fixed W.
+- Step 5 of the issue: real-life cases. Optional now that step 4 covers quality on public data.
 - Step 6 of the issue: deploying to candidate hosts. That needs accounts, so it waits for the hosting shortlist.
