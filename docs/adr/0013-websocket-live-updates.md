@@ -7,7 +7,7 @@ The browser holds one WebSocket connection to a gateway in the API. It subscribe
 
 ## How it works
 
-- **Source of truth.** Events come only from the transactional outbox ([ADR 0006](0006-transactional-outbox.md)), so a client never sees a change that didn't commit. Each event carries its publication number (`publication_seq`), assigned by the dispatcher after commit, so the numbers have no gaps a late commit could fall into.
+- **Source of truth.** Events come only from the transactional outbox ([ADR 0006](0006-transactional-outbox.md)), so a client never sees a change that didn't commit. Each event carries its publication number (`publication_seq`), assigned by the dispatcher after commit, so no event can appear behind a number a client has already seen.
 - **Resume after a drop.** On reconnect, the client sends the last publication number it saw for each topic, and the gateway replays everything newer before switching to live. A dropped connection loses nothing. If the gap is too old to replay, the client is told to re-query.
 - **Getting events to the gateway.** Each API replica's gateway is woken by PostgreSQL `LISTEN/NOTIFY` when events are published, and reads them from the outbox table in publication order. No message broker is needed, which keeps the host deferred ([ADR 0008](0008-docker-everywhere-host-deferred.md)).
 - **Message protocol.** A small typed envelope, `{ topic, seq, type, payload }` (`seq` is the publication number), with schemas defined in TypeScript like the REST API.
