@@ -1,6 +1,6 @@
 // Spike (issue #26, step 4): stress-test PackingSolver's guillotine solver on public benchmarks.
 // node stress.mts --set 3nhr|vsbpp --run NAME [--sample N | --ids a,b] [--limit S]
-//                 [--early W,k] [--concurrency 5] [--memory 512m]
+//                 [--early W,k] [--concurrency 5] [--memory 512m] [--hard-timeout S]
 // Results append to results/NAME.jsonl (resumable). Run ./fetch-benchmarks.sh first.
 import { spawn } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rm, copyFile } from "node:fs/promises";
@@ -23,6 +23,8 @@ const { values: opt } = parseArgs({ options: {
   set: { type: "string" }, run: { type: "string" }, sample: { type: "string" }, ids: { type: "string" },
   limit: { type: "string", default: "60" }, early: { type: "string" },
   concurrency: { type: "string", default: "5" }, memory: { type: "string", default: "512m" },
+  // Seconds before the safety net kills the process; defaults to 30 s past the solver limit. Lower it to test the kill path.
+  "hard-timeout": { type: "string" },
 } });
 const set = SETS[opt.set as keyof typeof SETS];
 if (!set || !opt.run) throw new Error("--set 3nhr|vsbpp and --run NAME are required");
@@ -60,7 +62,7 @@ function solve(container: string, work: string, args: string[]) {
       if (W !== null && lastWall !== null && (performance.now() - lastWall) / 1000 > Math.max(W, K! * lastT)) kill("quiet-period");
     }, 250);
     // Safety net above the solver's own limit: a hung process is killed, container included.
-    const hard = setTimeout(() => kill("process-timeout"), (LIMIT_S + 30) * 1000);
+    const hard = setTimeout(() => kill("process-timeout"), Number(opt["hard-timeout"] ?? LIMIT_S + 30) * 1000);
     child.on("close", (exit) => { clearInterval(watch); clearTimeout(hard); done({ log, stop, exit }); });
   });
 }
@@ -109,13 +111,19 @@ async function runOne(path: string, bks: number) {
   const improvements = [...log.matchAll(new RegExp(IMPROVEMENT, "gm"))].map((m) => [+m[1], +m[2]]);
   const cert = await readFile(join(work, "solution.csv"), "utf8").catch(() => "");
   await rm(work, { recursive: true, force: true });
-  const failed = stop === "process-timeout" ? "timeout" : stop === "solver-finished" && exit === 137 ? "oom"
+  // A killed or crashed run may still have left its best layout on disk. Keep it if it passes the
+  // check, and record why the run ended; without a valid layout, the reason is the outcome.
+  const interrupted = stop === "process-timeout" ? "timeout" : stop === "solver-finished" && exit === 137 ? "oom"
     : stop === "solver-finished" && exit !== 0 ? "error" : null;
-  if (failed || !cert) return { ...base, outcome: failed ?? "no-certificate", ms, stop, improvements, items: items.length };
-  const { problems, sheetCount, cost } = check(cert, items, bins);
+  const checked = cert ? check(cert, items, bins) : null;
+  if (!checked || checked.problems.length) {
+    return { ...base, outcome: interrupted ?? (checked ? "check-failed" : "no-certificate"), interrupted, ms, stop,
+      problems: checked?.problems ?? [], improvements, items: items.length };
+  }
+  const { sheetCount, cost } = checked;
   const value = set.objective === "bin-packing" ? sheetCount : cost;
-  return { ...base, outcome: problems.length ? "check-failed" : "solved", ms, stop, value, sheetCount,
-    gap: +((value - bks) / bks).toFixed(6), problems, improvements, items: items.reduce((n, i) => n + i.copies, 0) };
+  return { ...base, outcome: "solved", interrupted, ms, stop, value, sheetCount,
+    gap: +((value - bks) / bks).toFixed(6), problems: [], improvements, items: items.reduce((n, i) => n + i.copies, 0) };
 }
 
 const rows = (await readFile(join(DATA, set.csv), "utf8")).trim().split("\n").slice(1).map((r) => r.split(","));
