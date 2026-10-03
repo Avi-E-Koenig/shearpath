@@ -19,5 +19,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0013](0013-websocket-live-updates.md) | Live updates reach the browser over WebSockets, fed by the outbox | Accepted |
 | [0014](0014-staging-and-prod-environments.md) | Two environments: staging serves the demo, prod holds real data | Accepted |
 | [0015](0015-workspace-scoped-data.md) | All data is scoped by workspace from day one | Accepted |
+| [0016](0016-pnpm-turborepo-monorepo.md) | The code is one TypeScript monorepo, managed with pnpm workspaces and Turborepo | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
