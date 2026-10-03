@@ -31,6 +31,16 @@ Pipeline: canonical input snapshot → solver input → bounded native process w
 - Offer each sheet type only in the number of copies the demand could use, so a long list of sheet or remnant types can't exhaust memory.
 - With several sheet sizes, optionally try fixed sheet-count mixes near the solver's own choice, and keep a result only if its total area is lower.
 
+## Requester options (design requirement)
+Whoever requests a solve can override the run settings per request. The data-backed values are only defaults:
+- **Time budget:** hard cap, plus a minimum run time before any early stop. Default: by job size (see [[Quiet-Period Stop]]).
+- **Stop method:** `auto` (size-scaled quiet period, the default), `quiet` with an explicit W and k, or `fixed` (run to the cap).
+- **Mode:** `interactive` returns the first good result quickly, then keeps improving in the background and offers the better layout. `background` runs the full budget with no one waiting, which is where large-job minimums pay off.
+- **Search extras:** whether to fall back to unlimited stages, and whether to try fixed sheet-count mixes.
+- **Value hint:** an optional material price or priority, so `auto` can lengthen the budget when the expected saving is worth the wait.
+
+Every request records the settings it actually used, as part of the persisted input snapshot. Cut constraints (stages, first-cut direction, kerf, trims) still come from the [[Cutting Profile]], not from per-request overrides.
+
 ## Related
 - [[Cutting Profile]]
 - [[Solver Integration]]
