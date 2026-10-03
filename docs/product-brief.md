@@ -53,9 +53,9 @@ Every step has known numbers, so the story doubles as an acceptance test:
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Receipt | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Issue and receipt | 8 | 2 | 0 | 0 | 0 | 0 | 0 |
-| Cut | 8 | 0 | 8 | 6 | 0 | 0 | 2 |
-| Fold panels | 8 | 0 | 0 | 6 | 8 | 0 | 2 |
-| Place blanks | 8 | 0 | 0 | 0 | 8 | 6 | 2 |
+| Cut | 8 | 0 | 8 | 6 | 0 | 0 | 1 |
+| Fold panels | 8 | 0 | 0 | 6 | 8 | 0 | 1 |
+| Place blanks | 8 | 0 | 0 | 0 | 8 | 6 | 1 |
 
 In release B the demo adds the failure above: the customer's system sends a revised O-101 (8 → 6), the planner is alerted before it's even approved, the folding station is told and confirms, and the two extra panels are held for a decision instead of being quietly counted.
 
@@ -93,16 +93,15 @@ Shearpath is not a competitor to these products. In a real plant, the gap it dem
 ## Risks and open questions
 
 **Top risks**
-1. **The layout solver may not run where the demo is hosted.** It's a native program. The [packaging spike](../spikes/solver-packaging/README.md) showed it runs in a small container with good results. The demo shows a precomputed, clearly labeled layout and offers a live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Deploying to the host is still to be checked.
+1. **The layout solver may not run where the demo is hosted.** It's a native program. The [packaging spike](../spikes/solver-packaging/README.md) showed it runs in a small container with good results. The demo shows a precomputed, clearly labeled layout and offers a live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). The hosting choice is deferred, and everything runs in Docker ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)).
 2. **Scope creep.** The model covers far more than release A. Every idea is tagged with the release that builds it, and anything else waits.
 3. **Numbers that don't reconcile.** The balance table is the first automated test; nothing ships until it passes.
-4. **Visitors interfering with each other** once the demo is public. Separate sessions or periodic resets are required before release C.
+4. **Visitors interfering with each other** once the demo is public. The demo runs on staging, separate from prod, and all data is scoped by workspace ([ADR 0014](adr/0014-staging-and-prod-environments.md), [ADR 0015](adr/0015-workspace-scoped-data.md)). Per-visitor sandboxes are needed before release C.
 
 **Open decisions**
 - The exact shape of the scrap record.
-- How visitor sessions are separated and reset.
 - Canonical measurement precision for dimensions and cut width.
-- Hosting: proposed as a self-hosted Linux VM with on-demand solver containers ([ADR 0008](adr/0008-self-hosted-solver-containers.md)), pending a deployment check. The rest of the technical stack is still open.
+- Hosting: deferred until the project goes commercial; everything runs in Docker meanwhile ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). The rest of the technical stack is being settled in the release A high-level design.
 
 ## Learn more
 

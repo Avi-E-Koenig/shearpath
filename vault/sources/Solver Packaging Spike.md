@@ -14,7 +14,8 @@ updated: 2026-10-03
   - contention: about 2× slower above the core count
   - kill paths: no leftover containers, and the best layout kept.
 - **Step 5:** 20 anonymized real jobs (`benchmarks/real-cases/`, see [[Real-Case Benchmark]]), compared with the plans the plant made with Smart2DCutting, a commercial panel optimizer, on the same demand and sheet sizes. Results: −2.6% area on the published sample, −4.3% on the full private run of complete jobs, and −4.5% on partly placed jobs. Peak memory up to 358 MiB, so the container default is 1 GiB.
-- **Still open:** deploying to the chosen host (step 6; direction: a self-hosted Linux VM with Docker), and guillotine cut-tree validation in the adapter.
+- **Hosting:** deferred. Everything runs in Docker under Compose ([ADR 0008](../../docs/adr/0008-docker-everywhere-host-deferred.md)), so step 6 shrinks to "runs under Compose", which the walking skeleton checks.
+- **Still open:** guillotine cut-tree validation in the adapter.
 
 ## Derived notes
 - [[PackingSolver]]
