@@ -9,6 +9,10 @@ The official vocabulary lives in the glossaries listed in [CONTEXT-MAP.md](../CO
 - [[Shearpath Product Premise]]
 - [[Two-Order Guillotine Scenario]]
 
+## Engineering
+- [Architecture (release A)](../docs/architecture.md): services, code layout, schema, API, solve flow and testing
+- [Architecture decision records](../docs/adr/README.md)
+
 ## Indexes
 - [[Release Map]]: what gets built in which release
 - [[Concepts Index]]: domain terms and rules, by subsystem
