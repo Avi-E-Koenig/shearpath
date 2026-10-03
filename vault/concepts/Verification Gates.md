@@ -15,7 +15,7 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
 | Two-sided transfer | Concurrent or retried dispatch and receipt cause one movement per side; station can't process before receipt |
 | Mixed output | One run links both orders to the same raw lot without deducting it twice |
 | Role and claim | Two competing claims yield one owner; a former owner can't act after an accepted takeover |
-| Failure isolation | Label or notification failure leaves committed stock intact, with a visible retryable incident |
+| Failure isolation | Label or notification failure leaves committed stock intact, with a visible retryable exception |
 | Projection | Manager figures reconcile with ledger and reports after replay |
 | Evolution | Older import, movement and event fixtures stay readable after an additive schema change |
 

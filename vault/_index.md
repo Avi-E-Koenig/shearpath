@@ -2,10 +2,12 @@
 
 Home note for the Shearpath knowledge base. Every note in this vault is linked from here, directly or through an index note.
 
+The official vocabulary lives in the glossaries listed in [CONTEXT-MAP.md](../CONTEXT-MAP.md) at the repo root. Notes here explain the rules and reasons behind those terms; renamed notes keep their old names as aliases, so searching an old term still finds them.
+
 ## Start here
+- [[Release Slices]]
 - [[Shearpath Product Premise]]
 - [[Two-Order Guillotine Scenario]]
-- [[Release Slices]]
 
 ## Indexes
 - [[Release Map]]: what gets built in which release

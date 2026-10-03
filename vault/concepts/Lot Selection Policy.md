@@ -8,7 +8,7 @@ updated: 2026-09-29
 ---
 # Lot Selection Policy
 
-Part of every plan: which lots the warehouse may draw from.
+Part of every work order: which lots the warehouse may draw from.
 
 | Policy | Worker may select | Validation at issue |
 |---|---|---|
@@ -17,7 +17,7 @@ Part of every plan: which lots the warehouse may draw from.
 | Pinned lot | Only the named lot | Substitution rejected even if another lot matches; a shortage becomes a planner exception |
 
 ## Rules
-- The system never silently substitutes a lot when the plan requires a specific one.
+- The system never silently substitutes a lot when the work order requires a specific one.
 - Warehouse and operator see why a lot is eligible or unavailable.
 - The chosen lot and the policy are recorded with each issue and production run.
 

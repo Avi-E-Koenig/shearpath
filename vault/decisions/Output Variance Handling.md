@@ -12,5 +12,5 @@ updated: 2026-09-29
 - **Original decisions:** 36, 37, 38, 39, 40, 41
 - **Date:** 2026-09-29
 - **Rationale:** The planner learns about variance as soon as it happens; no silent allocation.
-- **Affects:** [[Output Variance]], [[Batch Pause and Resume]]
+- **Affects:** [[Output Variance]], [[Work Order Pause and Resume]]
 - **Revisit when:** evaluating combined revise-and-resume UI actions.

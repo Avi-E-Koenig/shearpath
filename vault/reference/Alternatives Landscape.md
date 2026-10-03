@@ -17,7 +17,7 @@ How small and mid-sized fabricators handle this work today, and where [[Shearpat
 | Frontline ops / composable MES | Tulip | No-code operator apps, data collection, configurable traceability | A platform to build on; the domain model is yours to design |
 
 ## Positioning
-Shearpath is a demo, not a competitor to these products. It focuses on the **seam between the cutting plan and the physical flow**: one sheet feeding several orders ([[Cutting Job]]), stock that is claimed but not moved ([[Reservation]]), material that has left but not arrived ([[Two-Sided Transfer]]), what was actually cut versus planned ([[Production Report]]), and a trace that is honest about what was observed ([[Traceability Granularity]]). In a real plant this seam usually spans a nesting tool and an ERP; Shearpath shows it as one coherent model.
+Shearpath is a demo, not a competitor to these products. It focuses on the **seam between the cutting job and the physical flow**: one sheet feeding several orders ([[Cutting Job]]), stock that is claimed but not moved ([[Reservation]]), material that has left but not arrived ([[Two-Sided Transfer]]), what was actually cut versus planned ([[Production Report]]), and a trace that is honest about what was observed ([[Traceability Granularity]]). In a real plant this seam usually spans a nesting tool and an ERP; Shearpath shows it as one coherent model.
 
 In a stack, Shearpath would sit where an MES does: between the ERP (orders, purchasing, costing) and the machines (nesting output, cutting).
 

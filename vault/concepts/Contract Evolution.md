@@ -11,7 +11,7 @@ New fields, station types, routes, rules and integrations should normally arrive
 
 ## Rules
 - Internal IDs are opaque, stable and never reused. Source-system IDs and label IDs live in mapping tables.
-- Released plans, layouts, profiles, item revisions and solver inputs are immutable snapshots; actual work points to the revision executed.
+- Released work orders, layouts, profiles, item revisions and solver inputs are immutable snapshots; actual work points to the revision executed.
 - Ledger entries and reports are append-only; corrections compensate.
 - Use explicit foreign keys, typed units, recorded decimal precision, and separate fields for observed, planned, estimated and derived values. No overloaded fields such as `lot_id_or_pool_id`; no lifecycle state in free text. Null and unknown have documented meanings.
 - Core stock, geometry, allocation and lineage stay typed and queryable; genuinely variable attributes may use validated namespaced extensions.
@@ -22,4 +22,4 @@ New fields, station types, routes, rules and integrations should normally arrive
 
 ## Related
 - [[Conceptual Data Model]]
-- [[Domain Event]]
+- [[Event]]

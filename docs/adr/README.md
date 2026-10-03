@@ -1,0 +1,17 @@
+# Architecture decision records
+
+Decisions that are hard to reverse, would surprise a new reader, and came from a real trade-off. Each record says what was decided and why, and which alternatives were rejected.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-shared-stock-ledger-kernel.md) | Inventory and Production share a stock ledger kernel | Accepted |
+| [0002](0002-append-only-stock-ledger.md) | Stock is an append-only ledger with rebuildable balances | Accepted |
+| [0003](0003-two-sided-transfers.md) | A transfer needs two confirmations, and in transit is a real location | Accepted |
+| [0004](0004-reservations-are-claims.md) | Reservations are claims on stock, owned by Inventory | Accepted |
+| [0005](0005-solver-behind-validated-adapter.md) | The layout solver runs behind an adapter, and its output is validated independently | Accepted |
+| [0006](0006-transactional-outbox.md) | Events are written in the same transaction and processed after commit | Accepted |
+| [0007](0007-demo-role-switching.md) | The demo uses role switching instead of authentication | Accepted |
+| [0008](0008-self-hosted-solver-containers.md) | The solver runs in on-demand containers on a self-hosted Linux VM | Proposed |
+| [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Accepted |
+
+Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).

@@ -8,7 +8,7 @@ updated: 2026-09-29
 ---
 # Task
 
-An action someone must take, created by a [[Notification Rule]] from a [[Domain Event]]. Task state is separate from event history and from notification delivery.
+An action someone must take, created by a [[Routing Rule]] from a [[Event]]. Task state is separate from event history and from notification delivery.
 
 States: open, claimed, released, takeover requested / accepted / declined / withdrawn, resolved, dismissed.
 
@@ -22,7 +22,7 @@ A role-scoped in-app inbox lists tasks actionable by the viewer's roles or addre
 - Handoff between people: [[Task Handoff]].
 - Operators raise their own tasks through [[Help Request]]s.
 - **Visibility:** every signed-in user can view task activity and ownership history through the related case. Each append-only activity record has actor, time, old and new status or owner, and reason.
-- Global discovery of all open and claimed tasks needs the read-only `view all tasks` role ([[Functional Role]]). Visibility never grants action rights.
+- Global discovery of all open and claimed tasks needs the read-only `view all tasks` role ([[Role]]). Visibility never grants action rights.
 - The demo seeds fictional users and shows open, claimed and resolved tasks.
 
 ## Related

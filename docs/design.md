@@ -1,6 +1,6 @@
 # Shearpath — Design Overview
 
-**Status:** living draft, updated 29 September 2026 · **Stage:** design, before release A · Subsystem boundaries are provisional until domain modeling is done.
+**Status:** living draft, updated 30 September 2026 · **Stage:** design, before release A
 
 This document explains how Shearpath is meant to work and why. For what it does and who it's for, see the [product brief](product-brief.md). Every rule here has a detailed, linked note in the [knowledge vault](../vault/_index.md).
 
@@ -29,15 +29,18 @@ flowchart LR
 
 The server owns every quantity, validation and timestamp. The browser never computes stock; it shows what the server committed.
 
-## Subsystems (provisional)
+## Contexts
 
-| Subsystem | Responsibility | Key ideas | First release |
+Shearpath is split into contexts, each with its own vocabulary. The [context map](../CONTEXT-MAP.md) lists them with their glossaries and how they hand work to each other.
+
+| Context | Responsibility | Key ideas | First release |
 |---|---|---|---|
 | **Ordering** | Import, validate and approve orders from the upstream system | One import pipeline for file and API; unique order items; revisions, never edits | A |
-| **Planning** | Turn approved demand into released cutting plans | Shared cutting jobs across orders; versioned cutting profiles; solver candidates; reservations | A |
-| **Inventory** | Know what physical stock is where, in what state, and who has claimed it | Append-only ledger; typed locations; two-sided transfers | A |
-| **Production** | Record what was actually made, from what, for whom | Production reports; handling units; lineage; output variance | A |
-| **Events and tasks** | Turn business facts into work for the right person | Durable events; notification rules; task inbox; help requests | B |
+| **Planning** | Turn approved demand into released work orders and cutting jobs | Work orders and routes; cutting jobs shared across orders; layouts from the solver; versioned cutting profiles | A |
+| **Inventory** | Raw material: what the warehouse holds and what is already claimed | Lots; intake; reservations; free quantity | A |
+| **Production** | Cut parts, and what was actually made, from what, for whom | Runs and production reports; part groups; lineage; shortfall and surplus; corrections | A |
+| **Coordination** | Get the right person to act next | Events; tasks, alerts and exceptions; help requests; escalation | B |
+| **Stock Ledger** (shared kernel) | Where physical stock is, how much, and how it moved, for both raw material and cut parts | Append-only ledger; typed locations; two-sided transfers | A |
 | **Labeling** | Map external scannable labels to internal IDs | Labels are aliases; internal IDs never change | Later |
 
 ```mermaid
@@ -46,11 +49,15 @@ flowchart LR
   planning --> inventory["Inventory"]
   inventory --> production["Production"]
   production --> inventory
-  ordering --> events["Events and tasks"]
-  planning --> events
-  inventory --> events
-  production --> events
+  ordering --> coordination["Coordination"]
+  planning --> coordination
+  inventory --> coordination
+  production --> coordination
+  inventory --- ledger[("Stock Ledger<br/>(shared)")]
+  production --- ledger
 ```
+
+Inventory and Production own different stock (raw material and cut parts) but share one ledger, so every "where is it?" question has one answer ([ADR 0001](adr/0001-shared-stock-ledger-kernel.md)).
 
 ## Core model
 
@@ -63,7 +70,7 @@ Physical stock is an append-only list of signed movement lines, grouped by busin
 | Receive lot | +10 sheets at warehouse |
 | Dispatch to guillotine | −2 sheets at warehouse, +2 sheets in transit |
 | Receive at guillotine | −2 sheets in transit, +2 sheets at guillotine input |
-| Report cut | −2 sheets at guillotine input (consumed); +8 panels and +6 blanks at guillotine output; +2 scrap strips at scrap |
+| Report cut | −2 sheets at guillotine input (consumed); +8 panels and +6 blanks at guillotine output; +1 scrap strip at scrap |
 
 Rules that keep it trustworthy:
 
@@ -72,9 +79,11 @@ Rules that keep it trustworthy:
 - Quantities carry their unit. Sheets, pieces, scrap strips, area and weight are never added together.
 - No location may go below zero, checked inside the transaction.
 
+Why a ledger rather than a table of quantities: [ADR 0002](adr/0002-append-only-stock-ledger.md).
+
 ### Reservations are claims, not movements
 
-A reservation sets stock aside for an order without moving it: free quantity = usable stock − holds − active reservations. A plan can't start until its input is reserved, and no other order can take reserved stock. A reservation can name a specific lot or claim any matching stock, in which case the actual lot is recorded when it's issued.
+A reservation sets raw material aside for a cutting job without moving it: free quantity = usable stock − holds − active reservations. A cutting job can't start until its input is reserved, and no other order can take reserved stock. A reservation can name a specific lot or claim any matching stock, in which case the actual lot is recorded when it's issued. Inventory owns reservations ([ADR 0004](adr/0004-reservations-are-claims.md)).
 
 ### A handoff has two sides
 
@@ -90,15 +99,15 @@ stateDiagram-v2
   Arrived --> [*]
 ```
 
-A short receipt makes the confirmed part usable at once, while the rest stays visibly in transit until someone resolves it.
+A short receipt makes the confirmed part usable at once, while the rest stays visibly in transit until someone resolves it ([ADR 0003](adr/0003-two-sided-transfers.md)).
 
 ### Production records what actually happened
 
-A production report records the input actually consumed and the output actually made, against a released plan. One cutting run can serve several orders: its input is consumed once, and each order gets its own output group. Output that differs from the plan is recorded as it is. A shortfall alerts the planner immediately; extra parts are held for a decision rather than counted toward an order.
+A production report records the input actually consumed and the output actually made, against a released work order or cutting job. One run of a cutting job can serve several orders: its input is consumed once, and each order gets its own part group. Output that differs from the work order is recorded as it is. A shortfall alerts the planner immediately; surplus parts are held for a decision rather than counted toward an order.
 
 ### Honest lineage
 
-Large parts can carry their own identity. Small parts travel as counted groups, and the system never pretends to know which sheet a loose piece came from if nobody recorded it. Every output links to its run and the input lots behind it, so the question "which sheets made O-101?" always has an answer at the level of detail actually captured.
+Large parts can carry their own identity. Small parts travel as part groups, and the system never pretends to know which sheet a loose piece came from if nobody recorded it. Every output links to its run and the input lots behind it, so the question "which sheets made O-101?" always has an answer at the level of detail actually captured.
 
 ## How a change is made
 
@@ -123,12 +132,12 @@ sequenceDiagram
 - **All or nothing.** The ledger lines, lineage links and the event describing them commit together, or not at all.
 - **Safe retries.** Each command carries an idempotency key. Sending it again returns the original result instead of acting twice. Database uniqueness constraints back this up.
 - **Safe concurrency.** State changes use version checks, so when two people act at once, exactly one succeeds and the other sees the new state.
-- **Events after commit.** The event processor reads committed events and creates tasks and notifications. It can retry freely; a failure there never undoes a business fact.
+- **Events after commit.** The event processor reads committed events and creates tasks and notifications. It can retry freely; a failure there never undoes a business fact ([ADR 0006](adr/0006-transactional-outbox.md)).
 
 ## Change without rewriting history
 
-- **Revisions, not edits.** Released plans, layouts, cutting profiles and order items are frozen snapshots. A change creates a new revision; work already done keeps pointing at the revision it used.
-- **Changes reach the floor.** Releasing a plan revision notifies every affected station immediately, and the station must acknowledge it before recording more work.
+- **Revisions, not edits.** Released work orders, layouts, cutting profiles and order items are frozen snapshots. A change creates a new revision; work already done keeps pointing at the revision it used.
+- **Changes reach the floor.** Releasing a work order revision notifies every affected station immediately, and the station must acknowledge it before recording more work.
 - **Corrections compensate.** A wrong production report is fixed by a linked correction showing old and new values. Once output has moved on, a correction needs approval, with a preview of everything it would affect.
 - **Tasks are claimed.** Exceptions become tasks for a role; one person claims a task before acting, so two people can't resolve the same problem twice.
 
@@ -141,7 +150,7 @@ Cutting layouts come from [PackingSolver](https://github.com/fontanf/packingsolv
 3. **Validate its answer independently:** parts inside the sheet, no overlaps, every cut a straight guillotine cut, every ordered part present.
 4. Show the candidate to the planner, who releases it or changes the inputs and runs again.
 
-The solver only proposes geometry. It never reserves or moves stock, and a failure or timeout leaves everything unchanged.
+The solver only proposes geometry. It never reserves or moves stock, and a failure or timeout leaves everything unchanged ([ADR 0005](adr/0005-solver-behind-validated-adapter.md)).
 
 ## Contracts that can evolve
 
@@ -168,7 +177,7 @@ The demo's balance table is the first integration test. Release A is done when i
 To keep the demo focused, some things are simpler than a real plant would need:
 
 - **Zero cut width and zero edge trim**, with straight cuts only. Real layouts would use a machine-specific profile.
-- **Role switching instead of logins.** Anyone can act as any fictional role; it is not security.
+- **Role switching instead of logins.** Anyone can act as any fictional role; it is not security ([ADR 0007](adr/0007-demo-role-switching.md)).
 - **One site**, one guillotine and one folding station.
 - **Exact-match stock only.** No substitution between material specifications.
 - **In-app notifications only.** No email or chat delivery.
@@ -180,11 +189,13 @@ The model reserves room for each of these, but none is built until a release nee
 
 TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend, with server-sent events or short polling for live updates.
 
-Still to decide, each to be recorded as an architecture decision: hosting, database isolation level, how visitor sessions are separated and reset, API transport details, live-update transport, and how the solver is packaged.
+Solver packaging and hosting are proposed in [ADR 0008](adr/0008-self-hosted-solver-containers.md): solver containers started on demand on a self-hosted Linux VM. Release A shows a precomputed, validated layout with an optional live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Still to decide, each to be recorded as an architecture decision: database isolation level, how visitor sessions are separated and reset, API transport details, and live-update transport.
 
 ## Further reading
 
 - [Product brief](product-brief.md)
+- [Architecture decision records](adr/README.md)
+- [Context map](../CONTEXT-MAP.md): contexts, glossaries and how they relate
 - [Release map](<../vault/Release Map.md>): every concept and decision, by the release that builds it
 - [Decisions index](<../vault/Decisions Index.md>): what's settled, what's open, and why
 - [Risks and assumptions](<../vault/concepts/Risks and Assumptions.md>)

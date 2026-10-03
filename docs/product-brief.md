@@ -28,12 +28,12 @@ Everyone acted correctly with the picture they had. The picture was the problem.
 Shearpath keeps one record of the work, from the order to the finished part, and makes it visible to every role as it changes:
 
 - **Orders** arrive from an upstream system, are validated, and are approved before anyone plans them.
-- **Cutting plans** can combine parts from several orders on the same sheets, to waste less material.
+- **Cutting jobs** combine parts from several orders on the same sheets, to waste less material.
 - **Stock** is tracked by location and state. Stock claimed for an order is set aside without moving, and material that has left the warehouse but not reached the station is shown as in transit, not as available.
 - **Production** is recorded as it actually happened, not as planned. Differences from the plan are visible and never silently absorbed.
 - **Changes reach the floor.** When a plan changes, the affected stations are told at once and must confirm before they continue.
 - **Operators can ask for help** from the station, and the request goes straight to the person who can answer.
-- **Every finished part can be traced** back through its run and cutting plan to the sheets it came from, without claiming more detail than was actually recorded.
+- **Every finished part can be traced** back through its run and cutting job to the sheets it came from, without claiming more detail than was actually recorded.
 
 ## The demo
 
@@ -43,7 +43,7 @@ A visitor switches between fictional roles and follows two orders through the pl
 2. Two orders are imported and approved: **O-101**, 8 panels of 500 × 500 mm, cut then folded; and **O-102**, 6 blanks of 300 × 500 mm, cut only.
 3. The planner chooses one cutting layout that fits both orders onto 2 sheets, and reserves those 2 sheets.
 4. The warehouse confirms the sheets left; the cutting station confirms they arrived.
-5. The operator reports the cut: 2 sheets used, 8 panels, 6 blanks and 2 scrap strips, each group assigned to its own order.
+5. The operator reports the cut: 2 sheets used, 8 panels, 6 blanks and 1 scrap strip, each group assigned to its own order.
 6. The panels are folded and finished; the blanks go straight to finished goods.
 7. The manager sees where everything is and traces each order back to the sheets it came from.
 
@@ -71,7 +71,7 @@ In release B the demo adds the failure above: the customer's system sends a revi
 | Today's options | Good at | Where Shearpath focuses |
 |---|---|---|
 | Spreadsheets and paper | Free and flexible | One shared record instead of copies that drift apart |
-| Small-business MRP/ERP (e.g. MRPeasy, Katana, Odoo) | Orders, purchasing, lot tracking | The cutting plan and the physical flow as one model |
+| Small-business MRP/ERP (e.g. MRPeasy, Katana, Odoo) | Orders, purchasing, lot tracking | The cutting job and the physical flow as one model |
 | Job-shop ERP (e.g. JobBOSS², ProShop) | Quoting, costing, scheduling, time capture | Material lineage from sheet to finished part |
 | Nesting software (e.g. SigmaNEST, Lantek, ProNest) | Optimized layouts, remnant stock | What happens after the layout: handoffs, actual output, order trace |
 | Configurable MES platforms (e.g. Tulip) | Operator apps you build yourself | A ready-made model for this domain |
@@ -82,7 +82,7 @@ Shearpath is not a competitor to these products. In a real plant, the gap it dem
 
 | Release | What it delivers | Done when |
 |---|---|---|
-| **A — Private vertical slice** | The full two-order story: import and approval, receipt, shared cutting plan and reservation, two-sided handoff, cut report, folding, finished goods, basic trace | Every balance in the table matches after each step, and retrying any action changes nothing |
+| **A — Private vertical slice** | The full two-order story: import and approval, receipt, shared cutting job and reservation, two-sided handoff, cut report, folding, finished goods, basic trace | Every balance in the table matches after each step, and retrying any action changes nothing |
 | **B — Trust and exception** | Event timeline, task inbox, the mid-production change, operator help requests, simple report corrections, output history | A visitor can see who owns the exception and how it was resolved, without history being rewritten |
 | **C — Shareable demo** | Guided walkthrough, responsive screens, live updates, resettable demo data, safe separation between visitors | A new visitor finishes the guided story in about three minutes |
 
@@ -93,17 +93,16 @@ Shearpath is not a competitor to these products. In a real plant, the gap it dem
 ## Risks and open questions
 
 **Top risks**
-1. **The layout solver may not run where the demo is hosted.** It's a native program; I'll test packaging first and fall back to a precomputed, clearly labeled layout if needed.
+1. **The layout solver may not run where the demo is hosted.** It's a native program. The [packaging spike](../spikes/solver-packaging/README.md) showed it runs in a small container with good results. The demo shows a precomputed, clearly labeled layout and offers a live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Deploying to the host is still to be checked.
 2. **Scope creep.** The model covers far more than release A. Every idea is tagged with the release that builds it, and anything else waits.
 3. **Numbers that don't reconcile.** The balance table is the first automated test; nothing ships until it passes.
 4. **Visitors interfering with each other** once the demo is public. Separate sessions or periodic resets are required before release C.
 
 **Open decisions**
-- Live solver or precomputed layout in release A.
 - The exact shape of the scrap record.
 - How visitor sessions are separated and reset.
 - Canonical measurement precision for dimensions and cut width.
-- Hosting and the rest of the technical stack.
+- Hosting: proposed as a self-hosted Linux VM with on-demand solver containers ([ADR 0008](adr/0008-self-hosted-solver-containers.md)), pending a deployment check. The rest of the technical stack is still open.
 
 ## Learn more
 

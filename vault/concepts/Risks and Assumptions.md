@@ -12,7 +12,7 @@ One register for risks that were spread across the intake documents, plus those 
 
 | # | Risk | Likelihood | Impact | Mitigation | Watch for |
 |---|---|---|---|---|---|
-| R1 | The native [[PackingSolver]] binary can't be packaged or run on the chosen host | Medium | High | Spike before committing release A; fall back to a precomputed, validated layout labeled as such ([[Live Solver Versus Precomputed Layout]]) | Spike fails or hosting forbids native binaries |
+| R1 | The native [[PackingSolver]] binary can't be packaged or run on the chosen host | Low (packaging verified by the [[Solver Packaging Spike]]; host still untested) | High | Spike before committing release A; fall back to a precomputed, validated layout labeled as such ([[Live Solver Versus Precomputed Layout]]) | Hosting step of the spike fails, or the host forbids containers or child processes |
 | R2 | Scope creep: the model defines far more than release A needs | High | High | Tag every note with its release; new requirements enter a release only if they improve the story or fix a correctness risk ([[Release Slices]]) | A release A task touches remnants, consolidation, takeover or rule editing |
 | R3 | Ledger or transfer bugs make balances disagree with the scenario | Medium | High | Build the [[Verification Gates]] first; the [[Two-Order Guillotine Scenario]] table is the first integration test | Any balance mismatch or duplicate movement in tests |
 | R4 | Public visitors collide or abuse the shared demo (reset storms, junk data, cost spikes) | High once public | Medium | Isolated sessions or periodic reset; rate limiting ([[Role Switch Presentation]]) | Before release C goes public |

@@ -2,7 +2,7 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
-**Layout: multi-context.** `CONTEXT-MAP.md` at the root lists each subsystem and its `CONTEXT.md`; system-wide decisions go in `docs/adr/`, subsystem decisions in that subsystem's `docs/adr/`. Until a subsystem's `CONTEXT.md` exists, the concept notes in `vault/concepts/` (see `vault/Concepts Index.md`) are the working source for domain vocabulary.
+**Layout: multi-context.** `CONTEXT-MAP.md` at the root lists each context and links its glossary. Until code exists, glossaries live in `docs/contexts/<context>/CONTEXT.md`; they move next to their code once it exists. The Stock Ledger is a shared kernel used by Inventory and Production. System-wide decisions go in `docs/adr/`. The vault (`vault/`) holds the detailed rules and rationale behind each term; `CONTEXT.md` files are the authority on vocabulary.
 
 ## Before exploring, read these
 

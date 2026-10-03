@@ -6,7 +6,7 @@ updated: 2026-09-29
 ---
 # Shearpath Product Premise
 
-Small and mid-sized manufacturers record production and stock movements in separate places, so nobody can say where material is or whether an order is on track. Shearpath follows one chain from imported order to cutting plan, physical stock movement, actual production and a manager's trace, all in one record.
+Small and mid-sized manufacturers record production and stock movements in separate places, so nobody can say where material is or whether an order is on track. Shearpath follows one chain from imported order to cutting job, physical stock movement, actual production and a manager's trace, all in one record.
 
 At a large, busy plant the planner, warehouse lead, supervisor and station operator each see only their own corner and sync by walking up to each other, often too late ([[Personas]]). The classic failure is a customer changing an order mid-production ([[Mid-Production Change Story]]).
 
@@ -14,7 +14,7 @@ It is a **portfolio demo** for hiring managers and prospective customers, built 
 
 ## Rules
 - All data is fictional and visibly labeled as demo data. No real employer names, schemas, customers or records.
-- Role switching in the demo is a presentation device, not security. See [[Functional Role]].
+- Role switching in the demo is a presentation device, not security. See [[Role]].
 - Market demand, buyer budget and fit are unvalidated. Treat commercial value as a hypothesis. See [[Product Market Validation]].
 
 ## Hypotheses to test with the demo

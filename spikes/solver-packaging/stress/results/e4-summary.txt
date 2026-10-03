@@ -1,0 +1,4 @@
+e4-nostart   outcome error    interrupted error    stop solver-finished  ms    494 gap -
+e4-oom       outcome solved   interrupted oom      stop solver-finished  ms  16105 gap 0.001099
+e4-quiet     outcome solved   interrupted null     stop quiet-period     ms   7374 gap 0.004685
+e4-timeout   outcome solved   interrupted timeout  stop process-timeout  ms   5323 gap 0.004685

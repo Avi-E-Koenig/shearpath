@@ -2,7 +2,7 @@
 
 **Trace every cut, from raw sheet to finished part.**
 
-Shearpath is a portfolio demo of production operations software for a fictional sheet-metal plant. It follows customer orders through a shared cutting plan, tracks the physical stock as it moves between stations, and records what was actually produced, so that everyone on the floor works from one current picture and any finished part can be traced back to the sheet it came from.
+Shearpath is a portfolio demo of production operations software for a fictional sheet-metal plant. It follows customer orders through a shared cutting job, tracks the physical stock as it moves between stations, and records what was actually produced, so that everyone on the floor works from one current picture and any finished part can be traced back to the sheet it came from.
 
 > **Status:** design phase, before release A. No application code yet. The documents below are living drafts and will change as the build progresses.
 >
@@ -14,11 +14,13 @@ Shearpath is a portfolio demo of production operations software for a fictional 
 |---|---|
 | [Product brief](docs/product-brief.md) | The problem, the people, the demo, alternatives, scope and risks |
 | [Design overview](docs/design.md) | Architecture, the core model, how correctness is guaranteed, and the demo's deliberate simplifications |
+| [Architecture decisions](docs/adr/README.md) | Seven key design decisions, why they were made and what was rejected |
+| [Context map](CONTEXT-MAP.md) | The contexts, their glossaries and how work passes between them |
 | [Knowledge vault](vault/_index.md) | The full model as linked notes: every concept, decision and where it came from |
 
 ## The demo in one paragraph
 
-Two orders, **O-101** (8 panels, cut then folded) and **O-102** (6 blanks, cut only), share one cutting plan on 2 aluminum sheets. The warehouse sends the sheets and the station confirms they arrived; the operator reports the cut; the panels are folded; the manager traces both orders back to the same sheets. Every step has known numbers, so the story is also the first acceptance test. In release B, the customer cuts O-101 to 6 panels mid-production, and the change reaches the folding station before it's too late.
+Two orders, **O-101** (8 panels, cut then folded) and **O-102** (6 blanks, cut only), share one cutting job on 2 aluminum sheets. The warehouse sends the sheets and the station confirms they arrived; the operator reports the cut; the panels are folded; the manager traces both orders back to the same sheets. Every step has known numbers, so the story is also the first acceptance test. In release B, the customer cuts O-101 to 6 panels mid-production, and the change reaches the folding station before it's too late.
 
 ## Engineering ideas
 
@@ -26,7 +28,7 @@ Two orders, **O-101** (8 panels, cut then folded) and **O-102** (6 blanks, cut o
 - **Two-sided handoffs.** Sender and receiver both confirm, so material in transit is never counted as available.
 - **Reservations are claims.** Reserved stock is set aside for an order without moving, and no other order can take it.
 - **Idempotent, concurrency-safe commands.** Retries and simultaneous actions never move stock twice.
-- **Honest lineage.** Small parts are tracked as counted groups, and the system never claims per-piece history it didn't record.
+- **Honest lineage.** Small parts are tracked as part groups, and the system never claims per-piece history it didn't record.
 - **Typed quantities.** Sheets, pieces, scrap strips, area and weight are never added together.
 - **Events and tasks.** Business facts are recorded as versioned events in the same transaction; exceptions become tasks that one person claims.
 - **Independent solver validation.** Cutting layouts from [PackingSolver](https://github.com/fontanf/packingsolver) are checked before a planner can release them.

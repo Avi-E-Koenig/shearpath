@@ -8,7 +8,7 @@ updated: 2026-09-29
 ---
 # Order Approval
 
-The approve-order role reviews technically valid imports in a minimal internal queue and accepts or rejects the whole order or selected lines, with a short note.
+The order approver reviews technically valid imports in a minimal internal queue and accepts or rejects the whole order or selected lines, with a short note.
 
 ## Rules
 - Only accepted item revisions become plannable demand.
@@ -18,4 +18,4 @@ The approve-order role reviews technically valid imports in a minimal internal q
 
 ## Related
 - [[Order Import]]
-- [[Functional Role]]
+- [[Role]]

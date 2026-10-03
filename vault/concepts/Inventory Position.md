@@ -20,5 +20,5 @@ Inventory is a **quantity of a defined item or lot at a typed [[Location]] in a 
 - The manager view keeps warehouse, station input, WIP output, scrap and finished goods separate and never combines them into one "available" figure.
 
 ## Related
-- [[Material Lot]]
+- [[Lot]]
 - [[Operational Metrics]]

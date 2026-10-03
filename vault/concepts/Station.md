@@ -17,4 +17,4 @@ A machine or work area capable of an operation (Guillotine 1, Laser 1, Folding 1
 
 ## Related
 - [[Production Report]]
-- [[Handling Unit]]
+- [[Part Group]]
