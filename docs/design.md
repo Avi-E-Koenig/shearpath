@@ -70,7 +70,7 @@ Physical stock is an append-only list of signed movement lines, grouped by busin
 | Receive lot | +10 sheets at warehouse |
 | Dispatch to guillotine | −2 sheets at warehouse, +2 sheets in transit |
 | Receive at guillotine | −2 sheets in transit, +2 sheets at guillotine input |
-| Report cut | −2 sheets at guillotine input (consumed); +8 panels and +6 blanks at guillotine output; +2 scrap strips at scrap |
+| Report cut | −2 sheets at guillotine input (consumed); +8 panels and +6 blanks at guillotine output; +1 scrap strip at scrap |
 
 Rules that keep it trustworthy:
 
@@ -189,7 +189,7 @@ The model reserves room for each of these, but none is built until a release nee
 
 TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend, with server-sent events or short polling for live updates.
 
-Still to decide, each to be recorded as an architecture decision: hosting, database isolation level, how visitor sessions are separated and reset, API transport details, live-update transport, and how the solver is packaged.
+Solver packaging and hosting are proposed in [ADR 0008](adr/0008-self-hosted-solver-containers.md): solver containers started on demand on a self-hosted Linux VM. Release A shows a precomputed, validated layout with an optional live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Still to decide, each to be recorded as an architecture decision: database isolation level, how visitor sessions are separated and reset, API transport details, and live-update transport.
 
 ## Further reading
 
