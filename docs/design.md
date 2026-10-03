@@ -189,7 +189,7 @@ The model reserves room for each of these, but none is built until a release nee
 
 TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend, with server-sent events or short polling for live updates.
 
-The whole stack runs in Docker under one Compose file, and the hosting choice is deferred ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). Solves run in solver worker containers fed by a PostgreSQL job queue, several at a time and scaled by adding workers ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)). Release A shows a precomputed, validated layout with an optional live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Still to decide, each to be recorded as an architecture decision: database isolation level, how visitor sessions are separated and reset, API transport details, and live-update transport.
+The whole stack runs in Docker under one Compose file, and the hosting choice is deferred ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). Solves run in solver worker containers fed by a PostgreSQL job queue, several at a time and scaled by adding workers ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)). Release A shows a precomputed, validated layout with an optional live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Commands that change stock run at SERIALIZABLE isolation with automatic retry ([ADR 0011](adr/0011-serializable-stock-commands.md)). Still to decide, each to be recorded as an architecture decision: how visitor sessions are separated and reset, API transport details, and live-update transport.
 
 ## Further reading
 

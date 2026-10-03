@@ -14,5 +14,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0008](0008-docker-everywhere-host-deferred.md) | The whole stack runs in Docker, and the hosting choice is deferred | Accepted |
 | [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Accepted |
 | [0010](0010-solver-workers-with-postgres-queue.md) | Solves run in solver worker containers fed by a PostgreSQL job queue | Accepted |
+| [0011](0011-serializable-stock-commands.md) | Commands that change stock run at SERIALIZABLE isolation, with automatic retry | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
