@@ -3,7 +3,7 @@ type: reference
 subsystem: [planning]
 status: draft
 sources: ["[[Original Draft PRD]]", "[[Technical Specification]]", "[[Solver Packaging Spike]]"]
-updated: 2026-10-03
+updated: 2026-10-04
 ---
 # PackingSolver
 
@@ -16,6 +16,8 @@ updated: 2026-10-03
 - Don't claim a generated arrangement is machine-ready without real manufacturing constraints and a human release step.
 
 ## Verified in the packaging spike
+All findings are for commit `43e3071`, which Shearpath pins ([[Solver Version Pin]]).
+
 - **Packaging:** builds in a multi-stage Debian container into a small image whose runtime needs only the C/C++ standard libraries. Bound the build's parallelism: an unbounded parallel build exhausted a 10 GB WSL VM.
 - **LP solver:** build without CLP (`-DPACKINGSOLVER_USE_CLP=OFF`) and pass `--linear-programming-solver highs` at run time, or it fails with "no linear programming solver found".
 - **Certificate:** each sheet's root node (depth 0) carries the sheet type in `TYPE`; parts are deeper nodes with `TYPE >= 0`.
@@ -37,3 +39,4 @@ updated: 2026-10-03
 - [[Quiet-Period Stop]]
 - [[Solver Packaging Spike]]
 - [[Real-Case Benchmark]]
+- [[Solver Version Pin]]

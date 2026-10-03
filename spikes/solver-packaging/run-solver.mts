@@ -28,6 +28,8 @@ const SOLVER_TIME_LIMIT_S = 5;
 const PROCESS_TIMEOUT_MS = (SOLVER_TIME_LIMIT_S + 10) * 1000;
 // Container memory cap; the demo instance was also run at 16m.
 const SOLVER_MEMORY = process.env.SOLVER_MEMORY ?? "64m";
+// Solver image; set it to compare another PackingSolver commit (see the Dockerfile).
+const SOLVER_IMAGE = process.env.SOLVER_IMAGE ?? "shearpath-solver-spike";
 
 async function solve(direct: boolean): Promise<{ layout: Layout; ms: number }> {
   const dir = await mkdtemp(join(tmpdir(), "solver-"));
@@ -47,7 +49,7 @@ async function solve(direct: boolean): Promise<{ layout: Layout; ms: number }> {
   const [cmd, args] = direct
     ? ["packingsolver_rectangleguillotine", solverArgs]
     : ["docker", ["run", "--rm", "--name", container, `--memory=${SOLVER_MEMORY}`, `--memory-swap=${SOLVER_MEMORY}`,
-        "-v", `${dir}:/work`, "shearpath-solver-spike", ...solverArgs]];
+        "-v", `${dir}:/work`, SOLVER_IMAGE, ...solverArgs]];
 
   const started = performance.now();
   try {
