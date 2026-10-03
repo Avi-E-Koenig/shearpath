@@ -36,7 +36,29 @@ Stop once nothing better has appeared for `max(W, k × time of the last improvem
 
 ## E2: all instances with the tuned stop
 
-_Running. Results to follow._
+Every instance with W = 60 s, k = 1, a 300 s cap, 5 in parallel.
+
+**`3nhr`, all 500:**
+
+| At best known | Better | One sheet over | More | Mean gap | Max gap | Not solved | Interrupted |
+|---|---|---|---|---|---|---|---|
+| 474 (94.8%) | 0 | 26 | 0 | 0.29% | 12.5% (one sheet on a small instance) | 0 | 0 |
+
+- Of the 500, 389 ended on their own (proven or the solver's own stop) and 111 by the quiet period.
+- Solver time was 7,516 s, against about 33,986 s if every instance that didn't prove itself early ran the full 300 s: **22%**.
+- On the 100 instances shared with E1 (120 s fixed), the results are identical: none better and none worse.
+
+**`vsbpp`, all 12:**
+
+| At best known | Better | Worse | Mean gap | Max gap | Not solved | Interrupted |
+|---|---|---|---|---|---|---|
+| 3 (within 0.005%) | 0 | 9 | 0.05% | 0.14% | 0 | 0 |
+
+- All 12 ended by the quiet period, after 67–161 s.
+- Solver time was 1,100 s against 3,600 s at a fixed 300 s: **31%**.
+- Against E1's fixed 300 s on the same instances, total cost is +0.005%: 8 identical and 4 slightly worse. The largest loss is `gcut3d`, which loses its 0.16% improvement on the published value: E1 found it at 233 s, after the quiet period here had already ended the run.
+
+**Verdict on W = 60 s, k = 1:** on the one-sheet-size set it costs nothing for 22% of the time. On the hard variable-sized set it costs 0.005% of total cost for 31% of the time. The price is giving up rare late improvements that come after more than 60 s of nothing.
 
 ## E3: contention
 
