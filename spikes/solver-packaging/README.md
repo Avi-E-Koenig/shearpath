@@ -9,6 +9,22 @@ docker build -t shearpath-solver-spike spikes/solver-packaging   # ~5 min, 2 com
 node spikes/solver-packaging/run-solver.mts                       # Node 24 runs TypeScript directly
 ```
 
+### PackingSolver version
+
+The Dockerfile pins PackingSolver to commit `43e3071`, and every result here is tied to it. [`benchmarks/public/fetch.sh`](../../benchmarks/public/fetch.sh) pins the same commit for the benchmark data. The image records its commit in a label.
+
+```shell
+# Which commit does an image hold?
+docker inspect -f '{{ index .Config.Labels "packingsolver.commit" }}' shearpath-solver-spike
+
+# Try another commit under its own tag, so the pinned image stays
+docker build --build-arg PACKINGSOLVER_COMMIT=<sha> -t shearpath-solver-spike:<short-sha> spikes/solver-packaging
+SOLVER_IMAGE=shearpath-solver-spike:<short-sha> node spikes/solver-packaging/run-solver.mts
+node spikes/solver-packaging/stress/stress.mts --image shearpath-solver-spike:<short-sha> --set 3nhr --run try-<short-sha> --sample 100 --limit 120
+```
+
+To adopt a new commit, change the default in the Dockerfile and `COMMIT` in `fetch.sh` together. Then rebuild, rerun the benchmarks and the real cases, and compare with [the recorded results](stress/results/summary.md) before switching. The build needs the commit to still exist upstream, so for production keep a fork or a saved image.
+
 `run-solver.mts` writes the demo instance as CSV and runs the solver in `docker run` with a solver time limit, a memory cap (`SOLVER_MEMORY`, default `64m`) and a process timeout that also kills the container. It then parses the certificate and checks the layout independently: every piece is an ordered item at its ordered size (either orientation), fits the sheet and overlaps nothing; every ordered item is present; no more sheets are used than reserved. That covers [ADR 0005](../../docs/adr/0005-solver-behind-validated-adapter.md)'s check except the guillotine-cut rule (see *Not done here*).
 
 ## Results (local, 1 October 2026)

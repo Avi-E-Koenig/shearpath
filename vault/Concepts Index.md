@@ -19,6 +19,7 @@ Domain terms and ideas, grouped by subsystem tag. A note tagged with several sub
 - [[Replacement Request]]
 - [[Reservation]]
 - [[Solver Adapter]]
+- [[Solver Version Pin]]
 - [[Work Order Pause and Resume]]
 - [[Work Order Revision]]
 - [[Work Order]]
