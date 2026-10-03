@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.2](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.1...v0.1.2) (2026-10-03)
+
+
+### Features
+
+* add start-issue skill for issue plus linked branch ([#25](https://github.com/Avi-E-Koenig/shearpath/issues/25)) ([b45a5be](https://github.com/Avi-E-Koenig/shearpath/commit/b45a5befd54ba1f38606d2f984c03672d97b66d3)), closes [#24](https://github.com/Avi-E-Koenig/shearpath/issues/24)
+
+
+### Documentation
+
+* add ADRs 0002-0007 and an ADR index ([#23](https://github.com/Avi-E-Koenig/shearpath/issues/23)) ([4a84756](https://github.com/Avi-E-Koenig/shearpath/commit/4a847568c27c33e318d525e47f865165530d3749))
+* add context map, glossaries and ADR 0001 (shared stock ledger) ([#21](https://github.com/Avi-E-Koenig/shearpath/issues/21)) ([0f24e0a](https://github.com/Avi-E-Koenig/shearpath/commit/0f24e0a4298d99078d3054ad00a27216a943ddb7))
+* sync vault vocabulary with the domain glossaries ([#22](https://github.com/Avi-E-Koenig/shearpath/issues/22)) ([9a2ba78](https://github.com/Avi-E-Koenig/shearpath/commit/9a2ba785143453e1f82bd50b2468625325bfe671))
+
 ## [0.1.1](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.0...v0.1.1) (2026-09-29)
 
 
