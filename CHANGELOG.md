@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.2...v0.1.3) (2026-10-03)
+
+
+### Documentation
+
+* explain the PackingSolver commit pin and how to try another ([#30](https://github.com/Avi-E-Koenig/shearpath/issues/30)) ([c978302](https://github.com/Avi-E-Koenig/shearpath/commit/c97830272aa1259981fe07d289e4d2aa11e92edb))
+
 ## [0.1.2](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.1...v0.1.2) (2026-10-03)
 
 
