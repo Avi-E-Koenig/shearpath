@@ -189,7 +189,7 @@ The model reserves room for each of these, but none is built until a release nee
 
 TypeScript backend, PostgreSQL, and a Vue 3 + TypeScript frontend, with server-sent events or short polling for live updates.
 
-Solver packaging and hosting are proposed in [ADR 0008](adr/0008-self-hosted-solver-containers.md): solver containers started on demand on a self-hosted Linux VM. Release A shows a precomputed, validated layout with an optional live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Still to decide, each to be recorded as an architecture decision: database isolation level, how visitor sessions are separated and reset, API transport details, and live-update transport.
+The whole stack runs in Docker under one Compose file, and the hosting choice is deferred ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). Solves run in a solver worker container, as proposed there and settled in the HLD. Release A shows a precomputed, validated layout with an optional live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). Still to decide, each to be recorded as an architecture decision: database isolation level, how visitor sessions are separated and reset, API transport details, and live-update transport.
 
 ## Further reading
 
