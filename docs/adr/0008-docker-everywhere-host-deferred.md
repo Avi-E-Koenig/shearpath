@@ -13,15 +13,9 @@ The [packaging spike](../../spikes/solver-packaging/README.md) showed the solver
 - No host-specific services: no managed queues, object storage or identity. Anything like that runs as a container or is skipped.
 - `docker compose up` brings up a working stack on a fresh machine.
 
-## How solves run (proposed, settled in the HLD, [#33](https://github.com/Avi-E-Koenig/shearpath/issues/33))
+## How solves run
 
-Starting one container per solve would need the Docker socket inside the stack, which grants root-level control of the host and isn't allowed on every host. The proposed alternative is **a solver worker container**:
-
-- It holds the PackingSolver binary, takes solve jobs from a queue in PostgreSQL, and runs each solve as a child process.
-- Each solve gets its own memory limit, time limit and quiet-period stop.
-- Default per solve: 1 GiB memory, or 2 GiB for unlimited stages and long background runs.
-- The worker's own container limits cap the total.
-- It runs no more solves at once than the host has physical cores, and queues the rest. Above that, each solve slows by about 2× (spike, E3).
+Starting one container per solve would need the Docker socket inside the stack, which grants root-level control of the host and isn't allowed on every host. Instead, solver worker containers take jobs from a PostgreSQL queue and run each solve as a child process with its own limits, several at a time, scaled by adding workers ([ADR 0010](0010-solver-workers-with-postgres-queue.md)).
 
 ## Considered options
 

@@ -13,5 +13,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0007](0007-demo-role-switching.md) | The demo uses role switching instead of authentication | Accepted |
 | [0008](0008-docker-everywhere-host-deferred.md) | The whole stack runs in Docker, and the hosting choice is deferred | Accepted |
 | [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Accepted |
+| [0010](0010-solver-workers-with-postgres-queue.md) | Solves run in solver worker containers fed by a PostgreSQL job queue | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
