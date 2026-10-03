@@ -96,11 +96,10 @@ Shearpath is not a competitor to these products. In a real plant, the gap it dem
 1. **The layout solver may not run where the demo is hosted.** It's a native program. The [packaging spike](../spikes/solver-packaging/README.md) showed it runs in a small container with good results. The demo shows a precomputed, clearly labeled layout and offers a live re-solve ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)). The hosting choice is deferred, and everything runs in Docker ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)).
 2. **Scope creep.** The model covers far more than release A. Every idea is tagged with the release that builds it, and anything else waits.
 3. **Numbers that don't reconcile.** The balance table is the first automated test; nothing ships until it passes.
-4. **Visitors interfering with each other** once the demo is public. Separate sessions or periodic resets are required before release C.
+4. **Visitors interfering with each other** once the demo is public. The demo runs on staging, separate from prod, and all data is scoped by workspace ([ADR 0014](adr/0014-staging-and-prod-environments.md), [ADR 0015](adr/0015-workspace-scoped-data.md)). Per-visitor sandboxes are needed before release C.
 
 **Open decisions**
 - The exact shape of the scrap record.
-- How visitor sessions are separated and reset.
 - Canonical measurement precision for dimensions and cut width.
 - Hosting: deferred until the project goes commercial; everything runs in Docker meanwhile ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). The rest of the technical stack is being settled in the release A high-level design.
 

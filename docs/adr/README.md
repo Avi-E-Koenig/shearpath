@@ -17,5 +17,7 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0011](0011-serializable-stock-commands.md) | Commands that change stock run at SERIALIZABLE isolation, with automatic retry | Accepted |
 | [0012](0012-rest-json-api-with-openapi.md) | The API is versioned REST/JSON, with schemas defined once in TypeScript and published as OpenAPI | Accepted |
 | [0013](0013-websocket-live-updates.md) | Live updates reach the browser over WebSockets, fed by the outbox | Accepted |
+| [0014](0014-staging-and-prod-environments.md) | Two environments: staging serves the demo, prod holds real data | Accepted |
+| [0015](0015-workspace-scoped-data.md) | All data is scoped by workspace from day one | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
