@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.4](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.3...v0.1.4) (2026-10-05)
+
+
+### Documentation
+
+* release A architecture and ADRs 0010-0016 ([#35](https://github.com/Avi-E-Koenig/shearpath/issues/35)) ([e9ae893](https://github.com/Avi-E-Koenig/shearpath/commit/e9ae8935c698b8b5986be7535860aa11a4ea4b63))
+* rename CONTEXT glossaries to GLOSSARY to match mattpocock/skills v1.3 ([#36](https://github.com/Avi-E-Koenig/shearpath/issues/36)) ([23ea95e](https://github.com/Avi-E-Koenig/shearpath/commit/23ea95ef48d606bfa4b33e5760b91208f2a0efa8))
+* settle walking skeleton stack and sharpen demo language ([#39](https://github.com/Avi-E-Koenig/shearpath/issues/39)) ([4de4e67](https://github.com/Avi-E-Koenig/shearpath/commit/4de4e6710d8411a5a22497edefebe7a886a7bba0))
+* **vault:** bring the vault in line with PR [#39](https://github.com/Avi-E-Koenig/shearpath/issues/39) ([#40](https://github.com/Avi-E-Koenig/shearpath/issues/40)) ([9be5f0a](https://github.com/Avi-E-Koenig/shearpath/commit/9be5f0a0304ec992bf6f1ef1010dd684be3f3feb))
+
 ## [0.1.3](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.2...v0.1.3) (2026-10-03)
 
 
