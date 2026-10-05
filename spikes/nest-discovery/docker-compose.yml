@@ -15,9 +15,8 @@ services:
       timeout: 3s
       retries: 30
 
-  # dbmate on top of the postgres:18 image, so pg_dump matches the server version.
   dbmate:
-    build: docker/dbmate
+    image: ghcr.io/amacneil/dbmate:2.36.0   # ships pg_dump 18, matching the server
     profiles: [tools]
     depends_on:
       postgres:

@@ -5,7 +5,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 docker compose up -d --wait postgres
-docker compose build -q dbmate
 
 psql_admin() {
   docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
