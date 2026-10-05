@@ -205,6 +205,9 @@ importers:
       '@spike/inventory':
         specifier: workspace:*
         version: link:../../packages/inventory
+      '@spike/migrations':
+        specifier: workspace:*
+        version: link:../../packages/migrations
       '@spike/platform':
         specifier: workspace:*
         version: link:../../packages/platform

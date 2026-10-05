@@ -106,6 +106,8 @@ ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
 
+CREATE POLICY outbox_publisher ON platform.outbox_event TO shearpath_events USING (true);
+
 CREATE POLICY workspace_isolation ON platform.idempotency_key USING ((workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid));
 
 CREATE POLICY workspace_isolation ON platform.outbox_event USING ((workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid));
@@ -115,6 +117,7 @@ GRANT USAGE ON SCHEMA inventory TO shearpath_readonly;
 
 GRANT USAGE ON SCHEMA platform TO shearpath_app;
 GRANT USAGE ON SCHEMA platform TO shearpath_readonly;
+GRANT USAGE ON SCHEMA platform TO shearpath_events;
 
 GRANT SELECT,INSERT ON TABLE inventory.reservation TO shearpath_app;
 GRANT SELECT ON TABLE inventory.reservation TO shearpath_readonly;
@@ -127,6 +130,10 @@ GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
 
 GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
+GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
+
+GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
 
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_readonly;
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_events;

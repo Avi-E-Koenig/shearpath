@@ -12,6 +12,7 @@ import { connect } from '@spike/platform';
 import { AppModule } from '../src/app.module.ts';
 import { SQL } from '../src/database.module.ts';
 import { buildOpenApiDocument } from '../src/openapi.ts';
+import { REQUIRED_MIGRATIONS } from '../src/startup-check.module.ts';
 import { postReservation, seedSheet, useApp } from './harness.ts';
 
 describe('contracts: zod → validation, OpenAPI and a typed client', () => {
@@ -107,9 +108,12 @@ describe('an unexpected failure', () => {
 
   beforeAll(async () => {
     broken = connect('postgres://nobody:nothing@127.0.0.1:1/none');
+    // With no required migrations, the startup check has nothing to query, so the app starts.
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(SQL)
       .useValue(broken)
+      .overrideProvider(REQUIRED_MIGRATIONS)
+      .useValue([])
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
     await app.listen(0, '127.0.0.1');

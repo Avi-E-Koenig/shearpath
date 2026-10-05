@@ -25,7 +25,8 @@ No password is committed, not even a local default (ADR 0021). `pnpm env:init` w
 ## Layout
 
 ```text
-apps/api/             NestJS 12 on Express; one thin module per package
+apps/api/             NestJS 12 on Express; one thin module per package. Two commands:
+                      `pnpm --filter @spike/api start` (HTTP) and `... events` (the worker)
 packages/api-client/  the OpenAPI document and the typed client generated from it
 packages/contracts/   REST schemas in zod, including problem details (no NestJS)
 packages/platform/    connection and workspace-scoped transactions (no NestJS)
@@ -33,7 +34,7 @@ packages/inventory/   the sheet slice: SQL and zod row schemas (no NestJS)
 packages/migrations/  round trip, schema check, required set and deploy:check (no NestJS)
 checks/               lint-boundary and Turborepo checks
 db/migrations/        dbmate migrations, each with a reverse
-db/roles.sql          the three roles, created once per cluster
+db/roles.sql          the roles, created once per cluster
 db/schema.sql         the schema snapshot, with owners and grants
 db/required-migrations.txt  every migration the build requires, recorded with the snapshot
 ```
@@ -113,3 +114,16 @@ The reserve command requires an `Idempotency-Key` header, which is declared in t
 | Keys scoped to the workspace (ADR 0015) | **keep** | The key's primary key leads with `workspace_id`, which defaults from the transaction's workspace setting, and RLS hides other workspaces' keys. So the same key in two workspaces is two commands. |
 | Header in the generated client (ADR 0012) | **keep** | `Idempotency-Key` is a required header in the generated types, so a consumer that forgets it fails type checking. |
 | What a refusal leaves behind | **open**, for the user to decide | A refusal such as `409 insufficient-free-stock` rolls back the whole transaction, key row included. A retry with the same key after stock arrives would then succeed. ADR 0012's "returns the original result" could mean either. Storing refusals would need errors that platform can serialize. Keys also never expire yet. |
+
+### The events worker numbers the outbox ([#51](https://github.com/Avi-E-Koenig/shearpath/issues/51))
+
+`events` is a second command in `apps/api` ([src/events/main.ts](apps/api/src/events/main.ts)). It's a NestJS standalone application context with no HTTP, and it shares the config, the logger and `DatabaseModule` with `api`. Its outbox publisher (`numberOutbox` in `platform`) polls, takes `pg_try_advisory_xact_lock`, and numbers committed, unnumbered rows. [apps/api/test/events.test.ts](apps/api/test/events.test.ts) covers numbering, the lock, two workers, a late commit and the startup check.
+
+| Item | Verdict | What surprised us |
+|---|---|---|
+| `events` as a NestJS standalone application sharing config, logging and the database provider (ADR 0017) | **keep** | `DatabaseModule.forRoot(config => url)` lets each command pick its role from one shared config. In tests, Nest 12's `TestingModule` is itself the application context, so `init()` runs the lifecycle hooks; there is no `createNestApplicationContext`. The poll loop stops in `beforeApplicationShutdown`, so it finishes its tick before the database module closes the pool. Both commands log JSON lines through Nest's `ConsoleLogger({ json: true })`. Config is still read with `loadConfig()` rather than injected; the skeleton should provide it once. |
+| One publisher at a time, by advisory lock (ADR 0006) | **keep** | `pg_try_advisory_xact_lock` per batch: a second worker skips instead of waiting, and the lock ends with the transaction, so a crashed worker can't hold it. Two workers running together gave 40 events 40 distinct numbers. Numbering from `max(publication_seq)` inside the lock leaves no gaps, which the ADR allowed for but didn't require. |
+| No id watermark; a late commit is numbered later (ADR 0006) | **keep** | Proven directly: a transaction takes an outbox id, stays open while a later id commits and is numbered, then commits; its row gets the next number, higher than the later id's. |
+| Startup check with the required set from `deploy:check` (ADR 0019) | **keep** | `assertMigrated` and `recordedRequiredMigrations` in `@spike/migrations` serve both, and one `StartupCheckModule` serves both commands, `api` and `events`. The worker refuses to start with a late-merged migration missing, and starts against a database with newer migrations than it requires. |
+| The publisher's database role (ADR 0020) | **change**, for the user to decide | The publisher reads every workspace's outbox, which `shearpath_app` can't do under forced RLS, by design. It connects as a fourth role, `shearpath_events`, with an explicit cross-workspace policy on `platform.outbox_event` only and `UPDATE` on `publication_seq` only. It can't read any other table. ADR 0020 names three roles. Its password comes from `EVENTS_DB_PASSWORD`, like the others (ADR 0021); `pnpm env:init` now adds any secret an existing `.env` lacks. |
+| Packages run by Node directly | **change** (a rule) | The `db:snapshot` CLI runs under Node's own type stripping, which rejects TypeScript parameter properties (`constructor(readonly x)`). The packages now extend a shared `tsconfig.packages.json` that sets `erasableSyntaxOnly`, so `tsc` catches that; the apps keep decorators and need swc. Also, `shearpath_app` can insert outbox rows but not read back even their ids (`RETURNING` needs `SELECT`). |

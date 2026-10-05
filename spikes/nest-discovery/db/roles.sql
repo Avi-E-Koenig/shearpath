@@ -10,6 +10,10 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_app') THEN
     CREATE ROLE shearpath_app LOGIN NOBYPASSRLS;
   END IF;
+  -- The events worker reads and numbers every workspace's outbox events (#51).
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_events') THEN
+    CREATE ROLE shearpath_events LOGIN NOBYPASSRLS;
+  END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_readonly') THEN
     CREATE ROLE shearpath_readonly LOGIN NOBYPASSRLS;
   END IF;

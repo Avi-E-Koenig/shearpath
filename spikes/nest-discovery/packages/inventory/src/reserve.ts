@@ -3,14 +3,22 @@ import { Reservation, type ReserveSheet } from '@spike/contracts';
 import { recordEvent, type WorkspaceTx } from '@spike/platform';
 
 export class SheetNotFound extends Error {
-  constructor(readonly sheetId: string) {
+  readonly sheetId: string;
+  constructor(sheetId: string) {
     super(`Sheet ${sheetId} not found`);
+    this.sheetId = sheetId;
   }
 }
 
 export class InsufficientFreeStock extends Error {
-  constructor(readonly sheetId: string, readonly requested: number, readonly free: number) {
+  readonly sheetId: string;
+  readonly requested: number;
+  readonly free: number;
+  constructor(sheetId: string, requested: number, free: number) {
     super(`Sheet ${sheetId} has ${free} free, ${requested} requested`);
+    this.sheetId = sheetId;
+    this.requested = requested;
+    this.free = free;
   }
 }
 

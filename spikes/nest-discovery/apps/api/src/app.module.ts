@@ -4,9 +4,10 @@ import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { DatabaseModule } from './database.module.ts';
 import { InventoryModule } from './inventory/inventory.module.ts';
 import { ProblemDetailsFilter } from './problem-details.filter.ts';
+import { StartupCheckModule } from './startup-check.module.ts';
 
 @Module({
-  imports: [DatabaseModule, InventoryModule],
+  imports: [DatabaseModule.forRoot((config) => config.DATABASE_URL), StartupCheckModule, InventoryModule],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },

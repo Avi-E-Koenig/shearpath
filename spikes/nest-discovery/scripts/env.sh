@@ -5,5 +5,5 @@ if [[ -f .env ]]; then
     [[ $name =~ ^[A-Z_]+$ && -z ${!name:-} ]] && export "$name=$value"
   done < .env
 fi
-: "${POSTGRES_PASSWORD:?run pnpm env:init}" "${APP_DB_PASSWORD:?run pnpm env:init}" "${READONLY_DB_PASSWORD:?run pnpm env:init}"
-export POSTGRES_PASSWORD APP_DB_PASSWORD READONLY_DB_PASSWORD
+: "${POSTGRES_PASSWORD:?run pnpm env:init}" "${APP_DB_PASSWORD:?run pnpm env:init}" "${EVENTS_DB_PASSWORD:?run pnpm env:init}" "${READONLY_DB_PASSWORD:?run pnpm env:init}"
+export POSTGRES_PASSWORD APP_DB_PASSWORD EVENTS_DB_PASSWORD READONLY_DB_PASSWORD
