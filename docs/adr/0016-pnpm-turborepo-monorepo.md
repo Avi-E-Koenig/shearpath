@@ -8,7 +8,7 @@ All application code lives in this repository as a pnpm workspace. Turborepo run
 ## Layout (detailed in the HLD, [#33](https://github.com/Avi-E-Koenig/shearpath/issues/33))
 
 - `apps/`: deployable services, each with its own Dockerfile: the API (including the WebSocket gateway), the solver worker and the web frontend.
-- `packages/`: shared code: one package per bounded context ([CONTEXT-MAP.md](../../CONTEXT-MAP.md)), the stock-ledger shared kernel, and the contracts package holding the REST and WebSocket schemas ([ADR 0012](0012-rest-json-api-with-openapi.md), [ADR 0013](0013-websocket-live-updates.md)).
+- `packages/`: shared code: one package per bounded context ([GLOSSARY-MAP.md](../../GLOSSARY-MAP.md)), the stock-ledger shared kernel, and the contracts package holding the REST and WebSocket schemas ([ADR 0012](0012-rest-json-api-with-openapi.md), [ADR 0013](0013-websocket-live-updates.md)).
 - `spikes/` and `benchmarks/` stay outside the workspace's build graph.
 
 ## Rules

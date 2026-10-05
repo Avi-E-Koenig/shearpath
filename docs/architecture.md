@@ -69,7 +69,7 @@ spikes/             throwaway experiments, outside the build graph
 - `infrastructure/`: SQL repositories and mappings.
 
 **Dependency rules**, enforced by a lint rule:
-- A context may depend on `platform`, `stock-ledger` and `contracts`, and on another context's **published API only**: its exported command and query functions and its event types, never its tables or internals. This is how [the context map](../CONTEXT-MAP.md) relationships become code: for example, Planning calls Inventory's `reserve` command.
+- A context may depend on `platform`, `stock-ledger` and `contracts`, and on another context's **published API only**: its exported command and query functions and its event types, never its tables or internals. This is how [the context map](../GLOSSARY-MAP.md) relationships become code: for example, Planning calls Inventory's `reserve` command.
 - `apps/*` assemble packages. Packages never import apps.
 - `solver-adapter` knows nothing about the database. The worker and Planning both use it.
 
