@@ -31,7 +31,7 @@ The server owns every quantity, validation and timestamp. The browser never comp
 
 ## Contexts
 
-Shearpath is split into contexts, each with its own vocabulary. The [context map](../CONTEXT-MAP.md) lists them with their glossaries and how they hand work to each other.
+Shearpath is split into contexts, each with its own vocabulary. The [context map](../GLOSSARY-MAP.md) lists them with their glossaries and how they hand work to each other.
 
 | Context | Responsibility | Key ideas | First release |
 |---|---|---|---|
@@ -196,7 +196,7 @@ The whole stack runs in Docker under one Compose file, and the hosting choice is
 - [Architecture](architecture.md): how release A is built and run.
 - [Product brief](product-brief.md)
 - [Architecture decision records](adr/README.md)
-- [Context map](../CONTEXT-MAP.md): contexts, glossaries and how they relate
+- [Context map](../GLOSSARY-MAP.md): contexts, glossaries and how they relate
 - [Release map](<../vault/Release Map.md>): every concept and decision, by the release that builds it
 - [Decisions index](<../vault/Decisions Index.md>): what's settled, what's open, and why
 - [Risks and assumptions](<../vault/concepts/Risks and Assumptions.md>)
