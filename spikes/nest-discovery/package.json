@@ -11,7 +11,8 @@
     "turbo": "turbo run typecheck lint test --concurrency=2",
     "env:init": "bash scripts/env-init.sh",
     "db:test": "bash scripts/db-test.sh",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "generate": "pnpm --filter @spike/api openapi && pnpm --filter @spike/api-client generate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

@@ -1,14 +1,6 @@
 import { z } from 'zod';
+import { Reservation, type ReserveSheet } from '@spike/contracts';
 import { recordEvent, type WorkspaceTx } from '@spike/platform';
-
-export const ReserveSheet = z.object({
-  sheetId: z.uuid(),
-  quantity: z.number().int().positive(),
-});
-export type ReserveSheet = z.infer<typeof ReserveSheet>;
-
-export const Reservation = ReserveSheet.extend({ id: z.uuid() });
-export type Reservation = z.infer<typeof Reservation>;
 
 export class SheetNotFound extends Error {
   constructor(readonly sheetId: string) {

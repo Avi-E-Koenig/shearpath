@@ -6,20 +6,26 @@
     "typecheck": "tsc -p .",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:no-swc": "NO_SWC=1 vitest run"
+    "test:no-swc": "NO_SWC=1 vitest run",
+    "openapi": "node --import @swc-node/register/esm-register scripts/openapi.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.1.2",
     "@nestjs/core": "^12.1.2",
     "@nestjs/platform-express": "^12.1.2",
+    "@nestjs/swagger": "^12.0.2",
+    "@spike/contracts": "workspace:*",
     "@spike/inventory": "workspace:*",
     "@spike/platform": "workspace:*",
+    "nestjs-zod": "^5.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@nestjs/testing": "^12.1.2",
+    "@spike/api-client": "workspace:*",
+    "@swc-node/register": "^1.12.1",
     "@swc/core": "^1.16.13",
     "@types/express": "^5.0.6",
     "@types/node": "^24.0.0",
