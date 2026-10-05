@@ -1,0 +1,34 @@
+---
+status: accepted
+---
+# Migrations are reversible SQL files applied by a person, one environment at a time
+
+Schema changes are plain `.sql` files, each with an `up` and a reverse `down` section, applied with dbmate. Nothing applies them automatically: there is no migrate step on startup or deploy. A person runs each migration against dev first, then staging, then prod, and tests the environment after each one. We chose this because a schema change to a stock ledger is the riskiest change the system has. We want a human watching each step, a tested way back, and proof on a lower environment before a higher one.
+
+## The flow, per environment (dev → staging → prod)
+
+1. **Back up.** `pg_dump` in custom format, named after the environment, the time and the target migration, stored outside the database volume.
+2. **Apply** with `dbmate up`, after `dbmate status` shows what is pending.
+3. **Test.** Compare the schema with the committed `schema.sql`, then run the environment's verify command.
+4. **If it fails,** first run the migration's reverse. If that fails, write a forward fix. If that fails, restore the backup.
+5. **Deploy** the new code only after the migration has passed on that environment.
+
+`docs/runbooks/migrations.md` holds the exact commands.
+
+## Safeguards
+
+- **Round trip in CI.** Every migration is applied, reversed, checked against the schema from before it, and applied again. A reverse that doesn't restore the schema fails the build. A reverse that can't keep data says so in its header, and the runbook then points to the backup.
+- **Schema snapshot.** dbmate's `schema.sql` is committed, so every schema change appears as a diff in its PR, and each environment's schema check compares against it.
+- **Deploy gate.** Each build records the latest migration it needs. `pnpm deploy:check <env>` refuses to deploy if the target environment lacks it, or if the schema doesn't match the snapshot. `api`, `events` and `solver-worker` run the same check at startup and refuse to start.
+- **Compatible with the running code.** In prod, a migration may only add what the running code tolerates, because the old code keeps running through the post-migration tests. Removing or renaming happens in a later release. Until the first prod release, staging may migrate in a maintenance window instead.
+- **Owner credentials stay with the person** running migrations ([ADR 0020](0020-database-roles-and-forced-rls.md)).
+- **Restores are rehearsed.** A fresh backup is restored into a scratch database and checked against the schema snapshot.
+
+Test databases, locally and in CI, are fixtures, not environments: the test setup migrates them automatically from the same files.
+
+## Considered options
+
+- **Automatic migrations on deploy** (a one-shot `migrate` service). Simpler, but a bad migration reaches every environment the moment it deploys, with nobody watching.
+- **Forward-only migrations.** Common and simpler to write, but the only way back from a bad change is a fix under pressure or a restore.
+- **psql by hand.** Nothing records what each environment has.
+- **Our own runner.** Fully under our control, but dbmate is established and already does status, dump and rollback.

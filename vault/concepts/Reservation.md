@@ -22,10 +22,10 @@ A quantity claim for an order, work order or work order revision. It holds real 
 - Raw input is reserved in its own unit (sheets), derived from planned quantity and layout yield with explicit rounding. "Reserve 40 finished units" is not a sheet claim.
 - At issue, flexible claims bind atomically to lot lines while every other pinned and flexible claim stays satisfiable. If not, issue is blocked with an exception.
 - Prototype simplification: exact-spec pools that never overlap, so no sheet is double counted.
-- Issuing for the owning operation converts the claim into allocated in-transit or station stock in one transaction.
-- Cancelling a work order releases unissued claims; issued material needs an explicit return.
+- Issuing for the owning operation dispatches the reserved stock and marks the reservation issued, in one transaction; from then on the ledger tracks the stock in transit or at the station, and it is no longer free.
+- Cancelling a work order cancels its unissued reservations; issued material needs an explicit return.
 - Downstream operations need produced, allocated WIP, not a reservation of hypothetical future output.
-- Reserve, release, reallocate and issue recheck balances transactionally so two people can't promise the same quantity.
+- Reserve, cancel, reallocate and issue recheck balances transactionally so two people can't promise the same quantity.
 - Implementation uses typed references with enforceable constraints, not an overloaded `lot_id_or_pool_id` field.
 
 ## Related

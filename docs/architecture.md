@@ -8,27 +8,28 @@ Everything runs in Docker under one Compose file, on any Docker host. The hostin
 
 ```mermaid
 flowchart LR
-  browser["Browser<br/>role views"] -- "HTTPS: /, /api, /ws" --> proxy["proxy<br/>(reverse proxy)"]
+  browser["Browser<br/>role views"] -- "HTTPS: /, /api, /socket.io" --> proxy["proxy<br/>(nginx)"]
   proxy --> web["web<br/>Vue 3 static build"]
-  proxy -- "REST /api/v1" --> api["api<br/>commands, queries,<br/>WebSocket gateway"]
-  proxy -- "WebSocket /ws" --> api
+  proxy -- "REST /api/v1" --> api["api<br/>commands, queries,<br/>Socket.IO gateway"]
+  proxy -- "WebSocket /socket.io" --> api
   api <--> db[("postgres<br/>data, ledger, outbox,<br/>solve queue")]
-  events["events<br/>outbox processor"] <--> db
+  events["events<br/>outbox publisher,<br/>consumers, live emitter"] <--> db
   worker["solver-worker ×N<br/>PackingSolver child processes"] <--> db
-  migrate["migrate<br/>(one-shot)"] --> db
-  db -. "LISTEN/NOTIFY" .-> api
   db -. "LISTEN/NOTIFY" .-> worker
+  events -. "Socket.IO postgres emitter" .-> api
+  person(["person running dbmate"]) -. "manual migrations" .-> db
 ```
 
 | Service | Image | Role | Scales |
 |---|---|---|---|
-| `proxy` | reverse proxy | TLS and routing: `/` to `web`; `/api` and `/ws` to `api` (with WebSocket upgrade) | 1 |
+| `proxy` | nginx | TLS and routing: `/` to `web`; `/api` and `/socket.io` to `api` (with WebSocket upgrade, no sticky sessions needed) | 1 |
 | `web` | `apps/web` | Static Vue 3 build | 1 |
-| `api` | `apps/api` | REST commands and queries ([ADR 0012](adr/0012-rest-json-api-with-openapi.md)), plus the WebSocket gateway ([ADR 0013](adr/0013-websocket-live-updates.md)). Never runs the solver. | replicas, stateless |
-| `events` | `apps/api`, separate command | Outbox dispatcher and consumers: numbers committed events in publication order, updates screen projections, creates tasks and notifications, feeds gateway wake-ups ([ADR 0006](adr/0006-transactional-outbox.md)) | 1, enforced by an advisory lock (one checkpoint per consumer) |
-| `solver-worker` | `apps/solver-worker` | Claims solve jobs and runs each as a PackingSolver child process ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)) | replicas; `SOLVER_CONCURRENCY` solves each |
-| `postgres` | PostgreSQL | All state: business data, ledger, outbox, solve queue | 1 |
-| `migrate` | `apps/api`, separate command | Runs schema migrations, then exits. Other services start after it succeeds. | one-shot |
+| `api` | `apps/api` | NestJS on Express: REST commands and queries ([ADR 0012](adr/0012-rest-json-api-with-openapi.md)), plus the Socket.IO gateway, which accepts connections, joins rooms and replays missed events ([ADR 0013](adr/0013-websocket-live-updates.md)). Never runs the solver. | replicas, stateless |
+| `events` | `apps/api`, separate command (NestJS standalone) | Outbox publisher and consumers: numbers committed events in publication order, updates screen projections, creates tasks and notifications, and emits each event to its Socket.IO room, the only sender of live updates ([ADR 0006](adr/0006-transactional-outbox.md), [ADR 0013](adr/0013-websocket-live-updates.md)) | 1, enforced by an advisory lock (one checkpoint per consumer) |
+| `solver-worker` | `apps/solver-worker` | NestJS standalone. Claims solve jobs and runs each as a PackingSolver child process ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)) | replicas; `SOLVER_CONCURRENCY` solves each |
+| `postgres` | PostgreSQL 18 | All state: business data, ledger, outbox, solve queue, and the Socket.IO adapter's channel | 1 |
+
+**Migrations are not a service.** A person applies them with dbmate, one environment at a time: dev, then staging, then prod, with a backup before and a testing phase after each ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md); the runbook, `docs/runbooks/migrations.md`, lands with the first migration). `api`, `events` and `solver-worker` refuse to start if a migration they need is missing.
 
 **Environments** ([ADR 0014](adr/0014-staging-and-prod-environments.md)). The same Compose file runs **staging** and **prod**, with different environment files:
 
@@ -42,11 +43,11 @@ flowchart LR
 
 ## 2. Code structure
 
-One TypeScript monorepo, managed with pnpm workspaces and Turborepo ([ADR 0016](adr/0016-pnpm-turborepo-monorepo.md)), on Node 24.
+One TypeScript monorepo, managed with pnpm workspaces and Turborepo ([ADR 0016](adr/0016-pnpm-turborepo-monorepo.md)), on Node 24. The apps run on NestJS; the packages don't depend on it ([ADR 0017](adr/0017-nestjs-backend-framework.md)).
 
 ```text
 apps/
-  api/              REST + WebSocket gateway; also the `events` and `migrate` commands
+  api/              REST + Socket.IO gateway; also the `events` command
   solver-worker/    job claiming, child-process runner, limits, quiet-period stop
   web/              Vue 3 role views (planner, warehouse, operator, supervisor)
 packages/
@@ -59,6 +60,9 @@ packages/
   production/       runs, production reports, part groups, lineage, variance
   coordination/     tasks and notifications (minimal in release A; full in B)
   solver-adapter/   instance building, certificate parsing, independent validation
+db/
+  migrations/       dbmate migrations: plain SQL, each with a reverse
+  schema.sql        committed schema snapshot, checked in CI and in every environment
 benchmarks/         public and real-case layout data (fixtures for solver-adapter)
 spikes/             throwaway experiments, outside the build graph
 ```
@@ -66,26 +70,28 @@ spikes/             throwaway experiments, outside the build graph
 **Inside a context package**, in three layers:
 - `domain/`: pure types and rules, with no I/O. Unit-tested.
 - `application/`: command and query handlers. They open a unit of work, or join the caller's, then call the domain, write their own context's rows (ledger lines, balances, outbox events), and return the result. Only the outermost unit of work commits and retries ([ADR 0011](adr/0011-serializable-stock-commands.md)).
-- `infrastructure/`: SQL repositories and mappings.
+- `infrastructure/`: SQL repositories: raw SQL through postgres.js tagged templates, each query's rows parsed with zod ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)).
 
 **Dependency rules**, enforced by a lint rule:
 - A context may depend on `platform`, `stock-ledger` and `contracts`, and on another context's **published API only**: its exported command and query functions and its event types, never its tables or internals. This is how [the context map](../GLOSSARY-MAP.md) relationships become code: for example, Planning calls Inventory's `reserve` command.
-- `apps/*` assemble packages. Packages never import apps.
+- `apps/*` assemble packages, each through one thin NestJS module per context. Packages never import apps, and never import `@nestjs/*`.
 - `solver-adapter` knows nothing about the database. The worker and Planning both use it.
 
 ## 3. Persistence
 
 One PostgreSQL database per environment, with one **schema per context**: `ordering`, `planning`, `inventory`, `production`, `ledger`, `coordination` and `platform`. A context's tables are written only by that context's package.
 
-**Every business table** carries `workspace_id`, which leads or is included in every key and index. PostgreSQL row-level security on `workspace_id` backs up the scoping in the data layer ([ADR 0015](adr/0015-workspace-scoped-data.md)).
+**Every business table** carries `workspace_id`, which leads or is included in every key and index. PostgreSQL row-level security on `workspace_id`, forced on every table, backs up the scoping in the data layer ([ADR 0015](adr/0015-workspace-scoped-data.md)).
+
+**Roles** ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)): `shearpath_migrator` owns the schema and is used only by the person running migrations; the services connect as `shearpath_app`, which can't update or delete ledger lines or bypass row-level security; `shearpath_readonly` serves checks and ad-hoc queries.
 
 Release A tables (a sketch; the walking skeleton turns it into migrations):
 
 | Schema | Tables | Notes |
 |---|---|---|
-| `platform` | `workspace`, `idempotency_key`, `outbox_event`, `consumer_checkpoint` | `outbox_event.id` is the event's identity, used for deduplication. `outbox_event.publication_seq` is assigned by the dispatcher after commit, and is the order for consumers and WebSocket resume (see Events in §6). `workspace` carries `fictional` and `retired_at` for demo replacement ([ADR 0015](adr/0015-workspace-scoped-data.md)) |
+| `platform` | `workspace`, `idempotency_key`, `outbox_event`, `consumer_checkpoint` | `outbox_event.id` is the event's identity, used for deduplication. `outbox_event.publication_seq` is assigned by the outbox publisher after commit, and is the order for consumers and WebSocket resume (see Events in §6). `workspace` carries `fictional` and `retired_at` for demo replacement ([ADR 0015](adr/0015-workspace-scoped-data.md)) |
 | `ledger` | `location`, `stock_txn`, `stock_line`, `transfer`, `balance` | `stock_line` is append-only (no UPDATE or DELETE grants). `balance` is updated in the same transaction as the `stock_line` rows that change it, so stock checks and the non-negative constraints read current numbers. It can still be rebuilt from `stock_line`. Every quantity carries its unit (sheets, pieces, scrap strips) ([ADR 0002](adr/0002-append-only-stock-ledger.md), [ADR 0003](adr/0003-two-sided-transfers.md)) |
-| `inventory` | `lot`, `reservation` | free = usable − holds − active reservations ([ADR 0004](adr/0004-reservations-are-claims.md)) |
+| `inventory` | `lot`, `reservation` | free = usable − holds − active reservations ([ADR 0004](adr/0004-reservations-are-claims.md)). A reservation is active, issued or cancelled, and is issued whole or not at all |
 | `ordering` | `import_batch`, `order`, `order_item_revision`, `external_id_map` | revisions, never edits; upstream ids are kept only in the mapping table |
 | `planning` | `cutting_profile_revision`, `work_order_revision`, `route_step`, `cutting_job`, `solve_job`, `layout_candidate`, `layout_release` | `solve_job` is the solver queue (state, lease, attempts, settings, stop reason, solver commit). `layout_candidate.source` is `solver` or `precomputed` ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)) |
 | `production` | `run`, `production_report`, `part_group`, `lineage_link` | input is consumed once per run; each order gets its own part group |
@@ -101,22 +107,26 @@ The REST paths are versioned (`/api/v1/<context>/…`). Every command takes an `
 
 | Demo step | Command | Context | Ledger effect | Main event |
 |---|---|---|---|---|
-| 1. Receive 10 sheets | `POST /inventory/lots` | Inventory | +10 sheets at warehouse | `LotReceived` |
+| 1. Record intake of 10 sheets | `POST /inventory/lots` | Inventory | +10 sheets at warehouse | `IntakeRecorded` |
 | 2. Import O-101, O-102 | `POST /ordering/imports` | Ordering | — | `OrderImported` |
 | 2. Approve them | `POST /ordering/orders/{id}/approve` | Ordering | — | `OrderApproved` |
 | 3. Create the cutting job | `POST /planning/cutting-jobs` | Planning | — | `CuttingJobCreated` |
 | 3. Get a layout | `POST /planning/cutting-jobs/{id}/solve` → `202` | Planning | — | `SolveRequested`, later `LayoutCandidateReady` |
 | 3. Release the layout | `POST /planning/cutting-jobs/{id}/release` | Planning | — | `LayoutReleased` |
 | 3. Reserve 2 sheets | Planning calls Inventory `reserve` after the release commits (same request, its own transaction) | Inventory | — (a claim, not a movement) | `StockReserved` |
-| 4. Warehouse dispatches | `POST /ledger/transfers`, then `POST /inventory/reservations/{id}/issue` with the transfer | Inventory, Stock Ledger | −2 warehouse, +2 in transit; the claim becomes allocated in-transit stock | `StockIssued`, `TransferDispatched` |
+| 4. Warehouse dispatches | `POST /ledger/transfers`, then `POST /inventory/reservations/{id}/issue` with the transfer | Inventory, Stock Ledger | −2 warehouse, +2 in transit; the reservation becomes issued | `StockIssued`, `TransferDispatched` |
 | 4. Station receives | `POST /ledger/transfers/{id}/receive` | Stock Ledger | −2 in transit, +2 guillotine input | `TransferReceived` |
-| 5. Report the cut | `POST /production/reports` | Production | −2 sheets consumed; +8 panels, +6 blanks at output; +1 scrap strip | `ProductionReported` |
-| 6. Fold panels, place blanks | `POST /production/reports` (folding); `POST /ledger/transfers` (to finished goods) | Production, Stock Ledger | WIP to finished goods | `ProductionReported`, `TransferReceived` |
+| 5. Report the cut | `POST /production/reports` | Production | −2 sheets consumed; +8 panels, +6 blanks at guillotine output; +1 scrap strip, straight to the scrap location | `ProductionReported` |
+| 6. Move panels to folding | `POST /ledger/transfers`, dispatch, then receive | Stock Ledger | 8 A: guillotine output → in transit → folding input | `TransferDispatched`, `TransferReceived` |
+| 6. Fold panels | `POST /production/reports` (folding) | Production | 8 A: folding input → folding output | `ProductionReported` |
+| 6. Place panels and blanks | `POST /ledger/transfers` for each, dispatch, then receive | Stock Ledger | 8 A and 6 B → in transit → finished goods | `TransferDispatched`, `TransferReceived` |
 | 7. Trace | `GET /production/lineage?order=O-101` | Production | — | — |
+
+The balance-table test checks every location after each command that touches the ledger, including in-transit stock and free sheets ([Two-Order Guillotine Scenario](<../vault/concepts/Two-Order Guillotine Scenario.md>)).
 
 **Release, then reserve.** Release and reservation are two transactions. If Inventory refuses the reservation, the release stands and the work order is visibly *awaiting reservation*. It can't start until a reservation succeeds ([Reservation](<../vault/concepts/Reservation.md>), [ADR 0004](adr/0004-reservations-are-claims.md)).
 
-**Issue against a reservation.** Reserved raw stock is dispatched only through Inventory's `issueAgainstReservation`, never by calling the ledger's dispatch directly. In one unit of work it checks the reservation, binds the actual lot, converts the claim into an allocation, and calls the Stock Ledger's published dispatch operation. Each context writes only its own tables, and both contexts' rows and outbox events commit or roll back together. Creating the transfer request stays a separate Stock Ledger command.
+**Issue against a reservation.** Reserved raw stock is dispatched only through Inventory's `issueAgainstReservation`, never by calling the ledger's dispatch directly. In one unit of work it checks the reservation, binds the actual lot, marks the reservation issued, and calls the Stock Ledger's published dispatch operation. Each context writes only its own tables, and both contexts' rows and outbox events commit or roll back together. Creating the transfer request stays a separate Stock Ledger command.
 
 Queries used by the screens: `GET /inventory/lots`, `GET /ledger/balances`, `GET /ordering/orders`, `GET /planning/cutting-jobs/{id}` (with candidates and solve status), `GET /production/lineage`. The staging-only demo reset is `POST /platform/workspaces/{id}/reset`. It replaces the demo workspace with a freshly seeded one instead of deleting rows, and is refused unless `SEED_ALLOWED` ([ADR 0015](adr/0015-workspace-scoped-data.md)).
 
@@ -139,8 +149,8 @@ sequenceDiagram
   W->>W: quiet-period stop, or cap, or solver finishes
   W->>W: validate certificate independently (solver-adapter)
   W->>DB: tx, only if the attempt token still matches: insert layout_candidate; solve_job done (stop reason, solver commit); outbox LayoutCandidateReady
-  DB--)API: NOTIFY outbox
-  API--)UI: WebSocket job:{id} → LayoutCandidateReady
+  Note over DB: events numbers the event (publication_seq)
+  DB--)UI: events emits to room job:{id} via the Socket.IO postgres adapter → LayoutCandidateReady
   UI->>API: GET /planning/cutting-jobs/{id}
 ```
 
@@ -161,37 +171,42 @@ sequenceDiagram
 |---|---|
 | **Transactions** | Stock-changing commands run `SERIALIZABLE` with automatic retry on `40001`. A command that calls another context's command shares one unit of work from `platform`: the outermost handler opens, commits and retries it, and joined handlers never retry on their own. Queue claims run `READ COMMITTED` with `SKIP LOCKED`. No external calls inside a transaction ([ADR 0011](adr/0011-serializable-stock-commands.md)). |
 | **Idempotency** | `platform.idempotency_key` stores (workspace, key, request hash, response). The request hash covers the method, the canonical route with its target id, and the body. A repeat returns the stored response; the same key with a different hash is rejected, so a key reused for another transfer can't return the first transfer's result. |
-| **Events** | Outbox rows commit with the change. A single dispatcher, held by an advisory lock, takes committed rows that have no `publication_seq` yet and numbers them in one transaction. It keeps no id watermark, so a transaction that commits late is numbered later instead of skipped, and a restarted dispatcher finds whatever is still unnumbered. This is publication order, not commit order. Each consumer reads in `publication_seq` order and commits its checkpoint with its own database effects. Handlers are at-least-once and deduplicate by `outbox_event.id` ([ADR 0006](adr/0006-transactional-outbox.md)). |
-| **Live updates** | The WebSocket gateway in `api` subscribes clients to topics within their workspace and role. It replays from `publication_seq` on reconnect, and is woken by `LISTEN/NOTIFY` ([ADR 0013](adr/0013-websocket-live-updates.md)). |
-| **Workspace scoping** | Each request resolves its workspace once. Repositories require it, and row-level security backs it up ([ADR 0015](adr/0015-workspace-scoped-data.md)). |
+| **Events** | Outbox rows commit with the change. A single outbox publisher, held by an advisory lock, takes committed rows that have no `publication_seq` yet and numbers them in one transaction. It keeps no id watermark, so a transaction that commits late is numbered later instead of skipped, and a restarted publisher finds whatever is still unnumbered. This is publication order, not commit order. Each consumer reads in `publication_seq` order and commits its checkpoint with its own database effects. Handlers are at-least-once and deduplicate by `outbox_event.id` ([ADR 0006](adr/0006-transactional-outbox.md)). |
+| **Live updates** | Socket.IO, WebSocket transport only. The gateway in `api` puts clients in rooms by workspace and topic, checked against their role, and replays from `publication_seq` on reconnect. `events` is the only sender: it emits each newly numbered event through the Socket.IO postgres emitter, and the adapter reaches every replica. Clients drop events at or below the last number they applied ([ADR 0013](adr/0013-websocket-live-updates.md)). |
+| **Workspace scoping** | A cookie pins the visitor's workspace. A NestJS guard resolves it once per request (and per socket connection), and a retired workspace is refused with `409 workspace-retired`, so the UI reloads into the new one. Repositories require the workspace, and row-level security backs it up ([ADR 0015](adr/0015-workspace-scoped-data.md)). |
 | **Roles** | The demo role is chosen in the UI and sent with each request. It shapes the views and allowed actions but is not security ([ADR 0007](adr/0007-demo-role-switching.md)). |
 | **Errors** | Problem details with stable domain codes. Domain refusals record nothing. |
 | **Observability** | Structured JSON logs to stdout with request id, workspace, role, command and outcome. Health endpoints per service. Solve jobs record timings, stop reason and peak memory. |
-| **Schema evolution** | Migrations run first on staging, then on prod. Events carry a schema version, and old fixtures must keep loading ([Contract Evolution](<../vault/concepts/Contract Evolution.md>)). |
+| **Data access** | Raw SQL through postgres.js tagged templates, rows parsed with zod, transactions from `platform` ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)). |
+| **Schema evolution** | Reversible dbmate migrations, applied by a person to dev, then staging, then prod, with a backup before and a testing phase after each. New code deploys only after its migration passes on that environment; `pnpm deploy:check <env>` and a startup check enforce it. In prod a migration may only add what the running code tolerates ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md)). Events carry a schema version, and old fixtures must keep loading ([Contract Evolution](<../vault/concepts/Contract Evolution.md>)). |
 
 ## 7. Testing strategy
 
 | Level | What | Where it runs |
 |---|---|---|
 | Unit | Domain rules in each context: conservation, free quantity, transfer states, revisions | `pnpm test`, no database |
-| Integration | Command handlers against a real PostgreSQL, each test in its own workspace, so tests run in parallel | `pnpm test:integration`, Compose Postgres |
+| Integration | Command handlers and every repository query against a real PostgreSQL, each test in its own workspace, each run in a fresh database cloned from a migrated template, so tests run in parallel | `pnpm test:integration`, Compose Postgres, locally and in CI |
+| Database rules | Row-level security hides other workspaces; ledger lines can't be updated or deleted; negative balances are rejected; the app role can't bypass row-level security | integration |
+| Migrations | All migrations apply from empty; each one survives a round trip (apply, reverse, compare the schema, apply again); `db/schema.sql` matches what the migrations produce | CI |
 | **Balance-table scenario** | The demo's 7 steps through the REST API, checking the [balance table](<../vault/concepts/Two-Order Guillotine Scenario.md>) after each step. **The first gate: release A is done when it passes.** | CI and staging |
-| Concurrency | Two reservations racing for the last sheet; duplicate transfer confirmations; simultaneous task claims; an issue racing a release of the same reservation; two consumptions of the last stock while screen projections lag; each with exactly one winner | integration |
-| Delivery and recovery | An event that commits after a later-numbered one is still delivered to every consumer and to WebSocket replay; a dispatcher killed mid-batch and restarted gives every event exactly one `publication_seq`; an expired solve attempt can't renew or publish after another attempt claims the job; a demo reset during a running solve leaves the new workspace clean and the old one fenced | integration |
+| Concurrency | Two reservations racing for the last sheet; duplicate transfer confirmations; simultaneous task claims; an issue racing a cancellation of the same reservation; two consumptions of the last stock while screen projections lag; each with exactly one winner | integration |
+| Delivery and recovery | An event that commits after a later-numbered one is still delivered to every consumer and to WebSocket replay; an outbox publisher killed mid-batch and restarted gives every event exactly one `publication_seq`; an expired solve attempt can't renew or publish after another attempt claims the job; a demo reset during a running solve leaves the new workspace clean and the old one fenced | integration |
 | Contracts | OpenAPI generated from the schemas matches the committed spec; the generated client compiles against `web` | CI |
 | Solver adapter | Certificate parsing and validation fixtures, plus the [real-case benchmark](../benchmarks/real-cases/README.md) as a regression check (no job may use more area than recorded) | CI (a fast subset) and nightly (full) |
 | End to end | Role views through the demo, in a browser | against staging |
+| Environment checks | After each migration and deploy: the schema matches `db/schema.sql`, then `pnpm verify:dev` (full suite), `verify:staging` (reset, balance-table scenario, end to end) or `verify:prod` (read-only smoke checks) | each environment, run by a person |
 
 CI runs the same Turborepo pipeline as local development, with capped concurrency.
 
 ## 8. Open items
 
-- **Authentication for prod.** Release A's role switching is not security. Prod must have real authentication before it holds real data. That needs an ADR before the first prod deployment.
-- **Data access and migration tooling** (query builder or ORM, migration runner): chosen and recorded in the walking skeleton.
-- **Reverse proxy choice** (for example Caddy or Traefik): chosen in the walking skeleton, with WebSocket upgrades and TLS.
+- **Authentication for prod** ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)). Release A's role switching is not security. Prod must have real authentication before it holds real data. That needs an ADR before the first prod deployment.
+- Data access, migrations, database roles and the backend framework were settled before the skeleton (ADRs 0017–0020). The reverse proxy is nginx, chosen as the established, explicit option. Its TLS setup waits for a host.
 - **Per-visitor sandboxes:** before release C ([ADR 0015](adr/0015-workspace-scoped-data.md)).
 
-## 9. Next: the walking skeleton
+## 9. Next: discovery, then the walking skeleton
+
+A NestJS discovery spike comes first: a tiny end-to-end proof of every integration above, with a keep or change verdict for each. Then the walking skeleton.
 
 A thin end-to-end slice that proves this design. It covers:
 - `docker compose up` on a fresh machine

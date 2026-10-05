@@ -20,7 +20,7 @@ We chose this so the demo and real data can never mix, and so every release has 
 - **One Compose file.** Environment-specific settings come only from environment files and secrets: database URL, public URL, demo mode on or off, seed allowed or not.
 - **Seeding and reset are disabled in prod** by configuration, and the commands refuse to run there.
 - **No shared database, volume or secret.** Both environments may share a machine while the host is deferred, but never data.
-- **Migrations run on staging first.** A release reaches prod only after its migrations have run on staging.
+- **Migrations run on staging first.** A release reaches prod only after its migrations have run on staging. A person applies them to dev, then staging, then prod, testing after each ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)).
 
 ## Considered options
 
@@ -29,5 +29,5 @@ We chose this so the demo and real data can never mix, and so every release has 
 
 ## Consequences
 
-- Deploying staging means building the `staging` branch and running migrations and the demo seed. Deploying prod means building a tagged release and running migrations only.
+- Deploying staging means applying and testing its migrations, then building the `staging` branch and running the demo seed. Deploying prod means applying and testing its migrations, then building a tagged release. Neither deploy applies migrations by itself.
 - Demo visitors inside staging are kept apart by workspace ([ADR 0015](0015-workspace-scoped-data.md)).

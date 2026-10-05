@@ -10,7 +10,15 @@ _Avoid_: Materials, supplies
 
 **Reservation**:
 A claim on a quantity of raw material for a cutting job, which makes that quantity unavailable to anything else without moving it.
-_Avoid_: Allocation, booking, hold
+_Avoid_: Allocation, booking, hold, release
+
+**Issue**:
+Fulfilling a reservation by dispatching the reserved raw material to the station that will consume it; the reservation is then issued and the stock stays unavailable.
+_Avoid_: Allocation, release, pick
+
+**Cancellation**:
+Ending an unissued reservation so its quantity becomes free again; the reservation stays on record as cancelled.
+_Avoid_: Release, unreserve, deallocation
 
 **Free quantity**:
 Usable stock at a location minus everything held or reserved.

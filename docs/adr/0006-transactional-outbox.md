@@ -9,10 +9,10 @@ Every state-changing action writes its ledger lines and an event describing them
 
 The order in which transactions take ids is not the order in which they commit. A reader that advances past the highest id it has seen will permanently miss a lower id that commits later. So delivery doesn't follow the outbox id:
 
-- **One dispatcher** runs at a time, held by a PostgreSQL advisory lock. In one transaction, it takes committed outbox rows that have no `publication_seq` yet and numbers them. It keeps no id watermark. A late commit is numbered later instead of skipped, and a restarted dispatcher picks up whatever is still unnumbered.
+- **One outbox publisher** runs at a time, held by a PostgreSQL advisory lock. In one transaction, it takes committed outbox rows that have no `publication_seq` yet and numbers them. It keeps no id watermark. A late commit is numbered later instead of skipped, and a restarted publisher picks up whatever is still unnumbered.
 - **Consumers** (projections, tasks, the WebSocket gateway) read in `publication_seq` order. A consumer that writes to the database commits its `publication_seq` checkpoint in the same transaction as those writes.
 - **The outbox id** stays the event's identity, which consumers use to deduplicate.
-- This guarantees a publication order that cannot skip a late-committing event: no event becomes visible behind a cursor that has already passed it. It is not the transactions' commit order, and the numbers may have harmless gaps where a dispatcher transaction rolled back. No consumer may assume more.
+- This guarantees a publication order that cannot skip a late-committing event: no event becomes visible behind a cursor that has already passed it. It is not the transactions' commit order, and the numbers may have harmless gaps where a publisher transaction rolled back. No consumer may assume more.
 
 ## Considered options
 
