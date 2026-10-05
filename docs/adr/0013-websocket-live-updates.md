@@ -27,7 +27,7 @@ The gateway fixes the workspace in Socket.IO connection middleware, from the ses
 
 - **Plain WebSockets** (`@nestjs/platform-ws`). Smaller protocol and a plain browser client, but rooms and cross-replica delivery would be ours to build.
 - **Socket.IO with long-polling fallback.** Works through more networks, but needs sticky sessions at the proxy.
-- **`@socket.io/postgres-emitter`.** The official sender, but incompatible with current adapters and unable to confirm an emit (see above). Pinning adapter 0.3.1 with it was rejected as an old pin with a shim on top.
+- **`@socket.io/postgres-emitter`.** The official sender, but incompatible with current adapters and unable to confirm an emit (see *The sender*). Pinning adapter 0.3.1 with it was rejected as an old pin with a shim on top.
 - **Every `api` replica reading the outbox.** No adapter needed, but with the adapter it would deliver each event once per replica.
 - **Server-sent events.** Simpler for one-way updates, with built-in resume (`Last-Event-ID`), but no browser-to-server channel for future features.
 - **Short polling.** Simplest, but laggy and wasteful, and it loses event order between polls.

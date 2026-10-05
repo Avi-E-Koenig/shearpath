@@ -24,3 +24,4 @@ Repositories write plain SQL with the postgres.js driver, and every query parses
 
 - SQL correctness rests on the integration tests, so they run locally and in CI with the same command.
 - Schema changes are plain SQL migrations ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)).
+- One exception: the Socket.IO postgres adapter needs a small node-postgres (`pg`) pool in `api` for `LISTEN` ([ADR 0013](0013-websocket-live-updates.md)). No repository uses it. *Amended 2026-10-05, from the NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38), `spikes/nest-discovery/`).*

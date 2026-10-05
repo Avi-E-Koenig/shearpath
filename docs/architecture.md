@@ -13,7 +13,7 @@ flowchart LR
   proxy -- "REST /api/v1" --> api["api<br/>commands, queries,<br/>Socket.IO gateway"]
   proxy -- "WebSocket /socket.io" --> api
   api <--> db[("postgres<br/>data, ledger, outbox,<br/>solve queue")]
-  events["events<br/>outbox publisher,<br/>consumers, live emitter"] <--> db
+  events["events<br/>outbox publisher,<br/>consumers, live sender"] <--> db
   worker["solver-worker ×N<br/>PackingSolver child processes"] <--> db
   db -. "LISTEN/NOTIFY" .-> worker
   events -. "pg_notify to the Socket.IO adapter" .-> api
@@ -61,7 +61,7 @@ packages/
   coordination/     tasks and notifications (minimal in release A; full in B)
   solver-adapter/   instance building, certificate parsing, independent validation
 db/
-  bootstrap/        roles and grants, run once per cluster by a person
+  bootstrap/        roles and grants, run once per cluster by a person (the spike's db/roles.sql)
   migrations/       dbmate migrations: plain SQL, each with a reverse
   schema.sql        committed schema snapshot with owners and grants, checked in CI and in every environment
   required-migrations.txt  every migration the build requires, written with the snapshot
@@ -86,7 +86,7 @@ One PostgreSQL database per environment, with one **schema per context**: `order
 
 **Every business table** carries `workspace_id`, which leads or is included in every key and index. PostgreSQL row-level security on `workspace_id`, forced on every workspace table, backs up the scoping in the data layer ([ADR 0015](adr/0015-workspace-scoped-data.md)). Every policy and `workspace_id` default reads the transaction's workspace through one function, `platform.current_workspace_id()`.
 
-**Roles** ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)): `shearpath_migrator` owns the schema and is used only by the person running migrations; `api` and `solver-worker` connect as `shearpath_app`, which can't update or delete ledger lines or bypass row-level security; `events` connects as `shearpath_events`, which reads every workspace's outbox and nothing else; `shearpath_readonly` serves checks and ad-hoc queries.
+**Roles** ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)): `shearpath_migrator` owns the schema and is used only by the person running migrations; `api`, `solver-worker` and the `events` consumers that write workspace data connect as `shearpath_app`, which can't update or delete ledger lines or bypass row-level security; the `events` outbox publisher and live sender use `shearpath_events`, which reads every workspace's outbox, sets `publication_seq` and keeps its own checkpoints, and can touch no other business table; `shearpath_readonly` serves checks and ad-hoc queries.
 
 Release A tables (a sketch; the walking skeleton turns it into migrations):
 
@@ -209,7 +209,7 @@ CI runs the same Turborepo pipeline as local development, with capped concurrenc
 
 ## 9. Next: discovery, then the walking skeleton
 
-The NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) proved every integration above end to end. Its keep and change verdicts, with what surprised us, are in [its README](../spikes/nest-discovery/README.md); each change is carried into the ADRs and this document. Its draft migration runbook ([RUNBOOK.md](../spikes/nest-discovery/RUNBOOK.md)) seeds `docs/runbooks/migrations.md`. Next is the walking skeleton.
+The NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) proved every integration above end to end. Its keep and change verdicts, and the surprises behind them, are in [its README](../spikes/nest-discovery/README.md); each change is carried into the ADRs and this document. Its draft migration runbook ([RUNBOOK.md](../spikes/nest-discovery/RUNBOOK.md)) seeds `docs/runbooks/migrations.md`. Next is the walking skeleton.
 
 A thin end-to-end slice that proves this design. It covers:
 - `docker compose up` on a fresh machine
