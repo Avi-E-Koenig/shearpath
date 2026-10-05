@@ -1,17 +1,26 @@
 ---
 status: accepted
 ---
-# Separate database roles, with row-level security forced on every table
+# Separate database roles, with row-level security forced on every workspace table
 
-The schema is owned by `shearpath_migrator`, used only by the person running migrations. The services connect as `shearpath_app`, and checks and ad-hoc queries use `shearpath_readonly`. Every business table has `FORCE ROW LEVEL SECURITY`. We did this because PostgreSQL skips row-level security for a table's owner: if the services connected as the role that created the tables, the workspace backstop from [ADR 0015](0015-workspace-scoped-data.md) would silently do nothing.
+The schema is owned by `shearpath_migrator`, used only by the person running migrations. The services connect as `shearpath_app`, the `events` worker as `shearpath_events`, and checks and ad-hoc queries use `shearpath_readonly`. Every table that holds workspace data has `FORCE ROW LEVEL SECURITY`. We did this because PostgreSQL skips row-level security for a table's owner: if the services connected as the role that created the tables, the workspace backstop from [ADR 0015](0015-workspace-scoped-data.md) would silently do nothing.
 
 ## Roles
 
 - **`shearpath_migrator`** owns every schema. Its credentials are used only by whoever runs dbmate ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)), and never appear in an app's environment file in staging or prod.
 - **`shearpath_app`** is used by `api`, `events` and `solver-worker`. It has only the grants the code needs: no `UPDATE` or `DELETE` on `ledger.stock_line` ([ADR 0002](0002-append-only-stock-ledger.md)), and no `BYPASSRLS`.
-- **`shearpath_readonly`** serves the prod smoke checks, the deploy check and ad-hoc queries.
+- **`shearpath_events`** is used by `events` only. The outbox publisher and the live-delivery consumer work across workspaces, which `shearpath_app` can't do under forced row-level security, by design. It gets a cross-workspace policy on `platform.outbox_event` alone, `UPDATE` on `publication_seq` only, its consumer checkpoints, and nothing else.
+- **`shearpath_readonly`** serves the prod smoke checks, the deploy check and ad-hoc queries. It needs `SELECT` on every table, because the deploy check's `pg_dump` locks each table it dumps.
+
+## Bootstrap
+
+*Amended 2026-10-05, from the NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38), `spikes/nest-discovery/`).*
+
+Roles are cluster-wide, so they are not created by a migration: a migration's reverse runs in one database and can't drop a role that another database still uses. A bootstrap script, run once per cluster by the person who owns it, creates the four roles; their passwords are set per environment. For each database, the bootstrap also grants `shearpath_migrator` `CREATE` on it, so every migration runs as the migrator, schemas included, with no superuser in the migration path.
+
+**Forced row-level security covers workspace data.** Tables with no workspace column, such as consumer checkpoints (one row per consumer) and the Socket.IO adapter's transport scratch table, have none; each one is listed with its reason in its migration.
 
 ## Consequences
 
 - Integration tests check these rules directly: another workspace's rows are invisible, ledger lines can't be updated or deleted, and `shearpath_app` can't bypass row-level security.
-- Each new table's migration must enable and force row-level security and grant the app role explicitly. The schema snapshot diff makes a missing grant or policy visible in review.
+- Each new workspace table's migration must enable and force row-level security, using `platform.current_workspace_id()` ([ADR 0015](0015-workspace-scoped-data.md)), and grant each role explicitly. The schema snapshot includes owners and grants ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)), so its diff makes a missing grant or policy visible in review.

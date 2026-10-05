@@ -8,10 +8,11 @@ Clients talk to the API over HTTP with JSON. Changes are **commands** (`POST /ap
 ## Rules
 
 - **Versioning.** The version is in the path (`/api/v1`). Additive changes stay in the version. Breaking changes get a new version, served alongside the old one until clients move ([Contract Evolution](<../../vault/concepts/Contract Evolution.md>)).
-- **Idempotency.** Every command takes an idempotency key, for example an `Idempotency-Key` header. A retry with the same key and body returns the original result, and a different body is rejected ([ADR 0011](0011-serializable-stock-commands.md)).
+- **Idempotency.** Every command takes an `Idempotency-Key` header, declared in the contract, so the generated client requires it. A retry with the same key and request returns the original result, and a different request is rejected with `422`. The key is stored **inside the command's unit of work** ([ADR 0011](0011-serializable-stock-commands.md)): an interceptor only reads the key and the route, and the handler's unit of work hashes them with the *parsed* command and reads or writes the key's row in the same transaction. An interceptor alone runs outside that transaction, so two racing requests with one key could both run. A domain refusal is a result too: its problem response is stored under the key, and the rest of the transaction rolls back. *Amended 2026-10-05, from the NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38), `spikes/nest-discovery/`).*
 - **Errors** use one shape across the API (RFC 9457 problem details), with stable, machine-readable error codes for domain rules such as "insufficient free stock" or "reservation already released".
 - **Long work is asynchronous.** Commands that start long work, such as a solve ([ADR 0010](0010-solver-workers-with-postgres-queue.md)), return `202 Accepted` with a job id. The result arrives as an event and can be queried.
 - **One schema, three uses.** Validation, OpenAPI and the client are generated from the same definitions, and CI fails if the published spec drifts from them.
+- **Events have their own schemas.** Each outbox event type has a versioned payload schema in the contracts package, separate from the REST shapes, so a REST change never silently changes a stored event.
 
 ## Considered options
 

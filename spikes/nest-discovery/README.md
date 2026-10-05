@@ -20,9 +20,9 @@ Every item from #38, the one command that runs it, and the verdict. All of them 
 
 ### Decisions for #53
 
-Each **change** verdict needs your decision before it goes into its ADR and `docs/architecture.md`. My recommendation comes first.
+Each **change** verdict was decided by the user on 5 October 2026, **every one as recommended**, and carried into the ADRs listed and `docs/architecture.md` (amended ADRs are marked in [the ADR index](../../docs/adr/README.md)). The skeleton (#34) builds on the decided form, not the spike's code where they differ: for example D4's stored reserved total, D5's migrator-only migrations, D10's stored refusals and D12's own sender.
 
-| | Decision | Recommendation | ADRs |
+| | Decision | Recommendation (decided) | ADRs |
 |---|---|---|---|
 | D1 | Pin NestJS 12, which is ESM only | Yes | 0017 |
 | D2 | Drop `unplugin-swc` from Vitest; keep swc only to run the apps | Yes | 0017 |
