@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Tx } from '@spike/platform';
+import type { WorkspaceTx } from '@spike/platform';
 
 export const Sheet = z.object({
   id: z.uuid(),
@@ -9,7 +9,7 @@ export const Sheet = z.object({
 export type Sheet = z.infer<typeof Sheet>;
 
 /** Row-level security limits the rows to the transaction's workspace. */
-export async function listSheets(tx: Tx): Promise<Sheet[]> {
+export async function listSheets(tx: WorkspaceTx): Promise<Sheet[]> {
   const rows = await tx`
     select id, material, quantity
     from inventory.sheet

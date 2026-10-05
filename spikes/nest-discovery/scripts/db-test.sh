@@ -13,7 +13,7 @@ psql_admin() {
 
 psql_admin -q -c 'DROP DATABASE IF EXISTS shearpath_test WITH (FORCE)'
 docker compose run --rm dbmate --no-dump-schema create
-docker compose run --rm dbmate --no-dump-schema up
+docker compose run --rm dbmate up   # also writes db/schema.sql
 
 # Login passwords are per environment, so they stay out of the migrations.
 psql_admin -q -c "ALTER ROLE shearpath_app PASSWORD 'app'" -c "ALTER ROLE shearpath_readonly PASSWORD 'readonly'"

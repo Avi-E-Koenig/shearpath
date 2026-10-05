@@ -32,12 +32,12 @@ ALTER TABLE inventory.sheet FORCE ROW LEVEL SECURITY;
 
 -- No workspace set means no rows. current_setting(..., true) is NULL on a fresh
 -- connection but '' on one that has run a transaction-local set_config, hence nullif.
+-- With no WITH CHECK clause, USING also checks inserted and updated rows.
 CREATE POLICY workspace_isolation ON inventory.sheet
-  USING (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid)
-  WITH CHECK (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid);
+  USING (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid);
 
 GRANT USAGE ON SCHEMA inventory TO shearpath_app, shearpath_readonly;
-GRANT SELECT, INSERT, UPDATE ON inventory.sheet TO shearpath_app;
+GRANT SELECT ON inventory.sheet TO shearpath_app;
 GRANT SELECT ON inventory.sheet TO shearpath_readonly;
 
 RESET ROLE;

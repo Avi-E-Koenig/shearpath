@@ -1,2 +1,2 @@
-export { connect, type Sql, type Tx } from './db.ts';
-export { WorkspaceId, readInWorkspace } from './workspace.ts';
+export { connect, type Sql } from './db.ts';
+export { WorkspaceId, readInWorkspace, type WorkspaceTx } from './workspace.ts';

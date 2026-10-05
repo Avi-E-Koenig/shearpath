@@ -7,7 +7,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // ADR 0017: packages stay framework-free; NestJS lives only in apps/.
-    files: ['packages/**/*.ts'],
+    files: ['packages/**/*.{ts,mts,cts,tsx,js,mjs,cjs}'],
     rules: {
       'no-restricted-imports': [
         'error',

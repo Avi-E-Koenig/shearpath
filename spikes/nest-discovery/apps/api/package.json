@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:no-swc": "NO_SWC=1 vitest run"
   },
   "dependencies": {
     "@nestjs/common": "^12.1.2",
