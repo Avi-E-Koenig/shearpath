@@ -2,7 +2,7 @@
 
 **Status:** living draft, updated 5 October 2026 · **Stage:** design, before release A
 
-I spent time in a small factory of about 50 people and saw how out of sync even a group that size can be. Everyone knew it was a problem and knew what it cost, but there was always something more urgent to deal with. Shearpath is built so that the problem can't wait: when something in the flow needs someone to step in, the system tells the right person as soon as it happens, and the work doesn't move on until they've dealt with it.
+I spent time in a small factory of about 50 people and saw how out of sync even a group that size can be. Everyone knew it was a problem and knew what it cost, but there was always something more urgent to deal with. Shearpath is built so that the problem can't wait: when something in the flow needs someone to step in, the system tells the right person as soon as it happens. When a change reaches a station, the station has to confirm it before reporting more work on the parts it affects.
 
 If a 50-person team loses sync like this, a larger plant has it worse. Shearpath is meant for companies of any size.
 
@@ -42,7 +42,7 @@ A customer calling mid-process to change an order was routine. By the time the w
 
 ## The demo
 
-A visitor switches between fictional roles and follows two orders through the plant:
+All orders, stock and production data in the demo are fictional. A visitor switches between fictional roles and follows two orders through the plant:
 
 1. 10 aluminum sheets (1000 × 1500 × 2 mm) arrive and are recorded as intake in the warehouse.
 2. Two orders are imported and approved: **O-101**, 8 panels of 500 × 500 mm, cut then folded; and **O-102**, 6 blanks of 300 × 500 mm, cut only.
