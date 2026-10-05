@@ -3,7 +3,7 @@ status: accepted
 ---
 # Reservations are claims on stock, owned by Inventory
 
-A reservation sets raw material aside for a cutting job without moving it, and a cutting job can't start until its input is reserved. Inventory owns reservations, so free quantity is computed and checked in one place, atomically, against the same numbers the warehouse sees. We chose claims over moving stock to a "reserved" location because a claim can name a specific lot or any matching stock, can be released or reallocated without anyone touching material, and doesn't pretend something moved when it didn't.
+A reservation sets raw material aside for a cutting job without moving it, and a cutting job can't start until its input is reserved. Inventory owns reservations, so free quantity is computed and checked in one place, atomically, against the same numbers the warehouse sees. We chose claims over moving stock to a "reserved" location because a claim can name a specific lot or any matching stock, can be cancelled or reallocated without anyone touching material, and doesn't pretend something moved when it didn't.
 
 ## Considered options
 

@@ -147,7 +147,7 @@ Peak container memory per run, sampled once a second from `docker stats`. Runs t
 - Memory grows with **search time** more than with instance size. The highest peaks came from small instances (20 items, 17 parts) that kept searching through the 60 s quiet window. The 2,751-item instance peaked at 43 MiB.
 - Earlier, longer runs on similar real jobs exceeded 512 MiB at a fixed 300 s, and above 1 GiB with unlimited stages.
 
-**Proposed container defaults for the on-demand solver:**
+**Proposed defaults per solve** (as child-process limits in the solver worker, [ADR 0008](../../../../docs/adr/0008-docker-everywhere-host-deferred.md)):
 
 | Setting | Default | Why |
 |---|---|---|

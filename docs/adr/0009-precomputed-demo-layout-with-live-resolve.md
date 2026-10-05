@@ -22,5 +22,5 @@ From the [packaging spike](../../spikes/solver-packaging/README.md):
 ## Consequences
 
 - The pinned layout passes the same independent validation and is labeled precomputed in the UI.
-- Live re-solves use the size-scaled quiet-period stop and the container defaults in [ADR 0008](0008-self-hosted-solver-containers.md).
+- Live re-solves use the size-scaled quiet-period stop and the solve defaults in [ADR 0008](0008-docker-everywhere-host-deferred.md).
 - The two-order scenario adopts the solver's layout as the pinned one: sheet 1 holds 6 panels; sheet 2 holds 2 panels, 6 blanks and one 1000 × 100 scrap strip. The balance table records 1 scrap strip, not 2. The demo then shows the solver's real output, not a hand-drawn stand-in.

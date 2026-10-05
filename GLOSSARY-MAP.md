@@ -1,19 +1,19 @@
-# Context Map
+# Glossary Map
 
 Shearpath is split into contexts, each with its own language. Glossaries live under `docs/contexts/` until code exists, then move next to their code. Rules and rationale for each term are in the [knowledge vault](vault/_index.md).
 
 ## Contexts
 
-- [Ordering](docs/contexts/ordering/CONTEXT.md): orders from the upstream system: import, validation, approval, order items and their revisions.
-- [Planning](docs/contexts/planning/CONTEXT.md): turns accepted demand into released work orders, routes, cutting jobs and layouts, using cutting profiles and the solver.
-- [Inventory](docs/contexts/inventory/CONTEXT.md): raw material: lots, receipt, reservations, issue and free quantity.
-- [Production](docs/contexts/production/CONTEXT.md): cut parts and what actually happened at stations: runs, reports, output, lineage, variance, corrections.
-- [Coordination](docs/contexts/coordination/CONTEXT.md): who needs to act next: tasks, notifications and help requests raised from business events.
+- [Ordering](docs/contexts/ordering/GLOSSARY.md): orders from the upstream system: import, validation, approval, order items and their revisions.
+- [Planning](docs/contexts/planning/GLOSSARY.md): turns accepted demand into released work orders, routes, cutting jobs and layouts, using cutting profiles and the solver.
+- [Inventory](docs/contexts/inventory/GLOSSARY.md): raw material: lots, receipt, reservations, issue and free quantity.
+- [Production](docs/contexts/production/GLOSSARY.md): cut parts and what actually happened at stations: runs, reports, output, lineage, variance, corrections.
+- [Coordination](docs/contexts/coordination/GLOSSARY.md): who needs to act next: tasks, notifications and help requests raised from business events.
 - **Labeling** (later release): external scannable labels mapped to internal IDs.
 
 ## Shared kernel
 
-- [Stock Ledger](docs/contexts/stock-ledger/CONTEXT.md): locations, ledger lines, two-sided transfers and balances, shared by Inventory and Production ([ADR 0001](docs/adr/0001-shared-stock-ledger-kernel.md)).
+- [Stock Ledger](docs/contexts/stock-ledger/GLOSSARY.md): locations, ledger lines, two-sided transfers and balances, shared by Inventory and Production ([ADR 0001](docs/adr/0001-shared-stock-ledger-kernel.md)).
 
 ## Relationships
 
