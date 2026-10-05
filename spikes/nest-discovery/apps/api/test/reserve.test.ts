@@ -18,6 +18,7 @@ describe('POST /api/v1/inventory/reservations', () => {
     return request(ctx.app.getHttpServer())
       .post('/api/v1/inventory/reservations')
       .set('x-workspace-id', workspaceId)
+      .set('idempotency-key', randomUUID())
       .send(body);
   }
 

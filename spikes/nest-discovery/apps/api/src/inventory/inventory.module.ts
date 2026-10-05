@@ -2,10 +2,11 @@ import { Body, Controller, Get, Inject, Module, Post } from '@nestjs/common';
 import { ApiHeader, type ApiHeaderOptions } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 import { listSheets, reserve } from '@spike/inventory';
-import { inUnitOfWork, readInWorkspace, type Sql, WorkspaceId } from '@spike/platform';
+import { idempotent, type IdempotentRequest, inUnitOfWork, readInWorkspace, type Sql, WorkspaceId } from '@spike/platform';
 import { z } from 'zod';
 import { SQL } from '../database.module.ts';
 import { ApiProblems, Reservation, ReserveSheet, Sheet } from '../dtos.ts';
+import { Idempotency, IdempotentCommand } from '../idempotency.ts';
 import { Workspace } from '../workspace.decorator.ts';
 
 // The one thin NestJS module wiring the framework-free inventory package (ADR 0017).
@@ -27,8 +28,13 @@ class InventoryController {
   @Post('reservations')
   @ZodResponse({ status: 201, type: Reservation })
   @ApiProblems(404, 409, 503)
-  reserve(@Workspace() workspaceId: WorkspaceId, @Body() command: ReserveSheet) {
-    return inUnitOfWork(this.sql, workspaceId, (tx) => reserve(tx, command));
+  @IdempotentCommand()
+  reserve(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() request: IdempotentRequest,
+    @Body() command: ReserveSheet,
+  ) {
+    return inUnitOfWork(this.sql, workspaceId, (tx) => idempotent(tx, request, () => reserve(tx, command)));
   }
 }
 

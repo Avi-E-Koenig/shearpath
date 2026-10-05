@@ -5,6 +5,8 @@ export const ProblemCode = z.enum([
   'validation-failed',
   'bad-request',
   'workspace-required',
+  'idempotency-key-required',
+  'idempotency-key-reused',
   'sheet-not-found',
   'insufficient-free-stock',
   'serialization-retries-exhausted',

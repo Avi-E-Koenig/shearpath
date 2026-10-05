@@ -13,7 +13,9 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
   const ctx = useApp();
 
   function post(workspaceId: string | undefined, body: object) {
-    const req = request(ctx.app.getHttpServer()).post('/api/v1/inventory/reservations');
+    const req = request(ctx.app.getHttpServer())
+      .post('/api/v1/inventory/reservations')
+      .set('idempotency-key', randomUUID());
     return (workspaceId ? req.set('x-workspace-id', workspaceId) : req).send(body);
   }
 
@@ -43,6 +45,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       const res = await request(ctx.app.getHttpServer())
         .post('/api/v1/inventory/reservations')
         .set('x-workspace-id', randomUUID())
+        .set('idempotency-key', randomUUID())
         .set('content-type', 'application/json')
         .send('{bad')
         .expect(400);
@@ -75,7 +78,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       const headers = { 'x-workspace-id': workspaceId };
 
       const reserved = await api.POST('/api/v1/inventory/reservations', {
-        params: { header: headers },
+        params: { header: { ...headers, 'Idempotency-Key': randomUUID() } },
         body: { sheetId, quantity: 1 },
       });
       expect(reserved.data).toMatchObject({ sheetId, quantity: 1 });
@@ -84,7 +87,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       expect(sheets.data?.map((s) => s.quantity)).toEqual([2]);
 
       const refused = await api.POST('/api/v1/inventory/reservations', {
-        params: { header: headers },
+        params: { header: { ...headers, 'Idempotency-Key': randomUUID() } },
         body: { sheetId, quantity: 5 },
       });
       expect(refused.error?.code).toBe('insufficient-free-stock');
