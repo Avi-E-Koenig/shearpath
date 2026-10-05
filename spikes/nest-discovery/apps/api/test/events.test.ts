@@ -7,7 +7,7 @@ import { connect, numberOutbox, OUTBOX_PUBLISHER_LOCK, type Sql } from '@spike/p
 import { loadConfig } from '../src/config.ts';
 import { EventsModule } from '../src/events/events.module.ts';
 import { REQUIRED_MIGRATIONS } from '../src/startup-check.module.ts';
-import { adminUrl, postReservation, seedSheet, useApp } from './harness.ts';
+import { adminUrl, postReservation, seedSheet, until, useApp } from './harness.ts';
 
 const startEvents = async (required?: string[]): Promise<INestApplicationContext> => {
   let builder = Test.createTestingModule({ imports: [EventsModule] });
@@ -15,14 +15,6 @@ const startEvents = async (required?: string[]): Promise<INestApplicationContext
   // A TestingModule is itself an application context; init() runs the lifecycle hooks.
   return (await builder.compile()).init();
 };
-
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 5_000): Promise<T> {
-  for (const start = Date.now(); ; ) {
-    const value = await read();
-    if (done(value) || Date.now() - start > ms) return value;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
 
 describe('the events worker', () => {
   const ctx = useApp();

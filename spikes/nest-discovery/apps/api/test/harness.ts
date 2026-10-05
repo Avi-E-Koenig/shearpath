@@ -6,20 +6,29 @@ import { afterAll, beforeAll } from 'vitest';
 import { connect, type Sql } from '@spike/platform';
 import { AppModule } from '../src/app.module.ts';
 import { SQL } from '../src/database.module.ts';
+import { PostgresIoAdapter } from '../src/live/live.module.ts';
 
 // The superuser seeds and inspects across workspaces; the app connects as shearpath_app.
 export const adminUrl =
   process.env.ADMIN_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5418/shearpath_test';
 
-/** Boots the whole app once per test file, plus a superuser connection. */
-export function useApp() {
+/**
+ * Boots the whole app once per test file, plus a superuser connection. With `listenOn`, it also
+ * serves HTTP and Socket.IO (postgres adapter) on that port on every interface, for nginx.
+ */
+export function useApp({ listenOn }: { listenOn?: number } = {}) {
   const ctx = {} as { app: INestApplication; admin: Sql; sql: Sql };
 
   beforeAll(async () => {
     ctx.admin = connect(adminUrl);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     ctx.app = moduleRef.createNestApplication();
-    await ctx.app.init();
+    if (listenOn) {
+      ctx.app.useWebSocketAdapter(new PostgresIoAdapter(ctx.app));
+      await ctx.app.listen(listenOn, '0.0.0.0');
+    } else {
+      await ctx.app.init();
+    }
     ctx.sql = ctx.app.get<Sql>(SQL);
   });
 
@@ -51,4 +60,14 @@ export function postReservation(
   if (headers.key !== null) req = req.set('idempotency-key', headers.key ?? randomUUID());
   if (typeof body === 'string') req = req.set('content-type', 'application/json');
   return req.send(body);
+}
+
+/** Polls `read` until `done` holds, and fails after `ms`, so a missed wait can't pass silently. */
+export async function until<T>(read: () => Promise<T> | T, done: (value: T) => boolean, ms = 5_000): Promise<T> {
+  for (const start = Date.now(); ; ) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() - start > ms) throw new Error(`gave up waiting after ${ms} ms; last value: ${JSON.stringify(value)}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }

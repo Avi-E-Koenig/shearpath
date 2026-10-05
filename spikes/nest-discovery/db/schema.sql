@@ -30,6 +30,13 @@ ALTER TABLE ONLY inventory.sheet FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE inventory.sheet OWNER TO shearpath_migrator;
 
+CREATE TABLE platform.consumer_checkpoint (
+    consumer text NOT NULL,
+    publication_seq bigint DEFAULT 0 NOT NULL
+);
+
+ALTER TABLE platform.consumer_checkpoint OWNER TO shearpath_migrator;
+
 CREATE TABLE platform.idempotency_key (
     workspace_id uuid DEFAULT (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid NOT NULL,
     key text NOT NULL,
@@ -65,17 +72,41 @@ ALTER TABLE platform.outbox_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
     CACHE 1
 );
 
+CREATE TABLE platform.socket_io_attachments (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    payload bytea
+);
+
+ALTER TABLE platform.socket_io_attachments OWNER TO shearpath_migrator;
+
+CREATE SEQUENCE platform.socket_io_attachments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE platform.socket_io_attachments_id_seq OWNER TO shearpath_migrator;
+
+ALTER SEQUENCE platform.socket_io_attachments_id_seq OWNED BY platform.socket_io_attachments.id;
+
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
 );
 
 ALTER TABLE public.schema_migrations OWNER TO postgres;
 
+ALTER TABLE ONLY platform.socket_io_attachments ALTER COLUMN id SET DEFAULT nextval('platform.socket_io_attachments_id_seq'::regclass);
+
 ALTER TABLE ONLY inventory.reservation
     ADD CONSTRAINT reservation_pkey PRIMARY KEY (workspace_id, id);
 
 ALTER TABLE ONLY inventory.sheet
     ADD CONSTRAINT sheet_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY platform.consumer_checkpoint
+    ADD CONSTRAINT consumer_checkpoint_pkey PRIMARY KEY (consumer);
 
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
@@ -85,6 +116,9 @@ ALTER TABLE ONLY platform.outbox_event
 
 ALTER TABLE ONLY platform.outbox_event
     ADD CONSTRAINT outbox_event_publication_seq_key UNIQUE (publication_seq);
+
+ALTER TABLE ONLY platform.socket_io_attachments
+    ADD CONSTRAINT socket_io_attachments_id_key UNIQUE (id);
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
@@ -125,14 +159,24 @@ GRANT SELECT ON TABLE inventory.reservation TO shearpath_readonly;
 GRANT SELECT ON TABLE inventory.sheet TO shearpath_app;
 GRANT SELECT ON TABLE inventory.sheet TO shearpath_readonly;
 
+GRANT SELECT,INSERT,UPDATE ON TABLE platform.consumer_checkpoint TO shearpath_events;
+GRANT SELECT ON TABLE platform.consumer_checkpoint TO shearpath_readonly;
+
 GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
 GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
 
-GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
+GRANT SELECT,INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
+
+GRANT SELECT,INSERT,DELETE ON TABLE platform.socket_io_attachments TO shearpath_app;
+GRANT SELECT,INSERT,DELETE ON TABLE platform.socket_io_attachments TO shearpath_events;
+GRANT SELECT ON TABLE platform.socket_io_attachments TO shearpath_readonly;
+
+GRANT USAGE ON SEQUENCE platform.socket_io_attachments_id_seq TO shearpath_app;
+GRANT USAGE ON SEQUENCE platform.socket_io_attachments_id_seq TO shearpath_events;
 
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_readonly;
