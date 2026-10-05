@@ -10,9 +10,10 @@ psql_admin() {
   docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
 }
 
+psql_admin -q < db/roles.sql
 psql_admin -q -c 'DROP DATABASE IF EXISTS shearpath_test WITH (FORCE)'
-docker compose run --rm dbmate --no-dump-schema create
-docker compose run --rm dbmate up   # also writes db/schema.sql
+docker compose run --rm dbmate create
+docker compose run --rm dbmate up
 
 # Login passwords are per environment, so they stay out of the migrations.
 psql_admin -q -c "ALTER ROLE shearpath_app PASSWORD 'app'" -c "ALTER ROLE shearpath_readonly PASSWORD 'readonly'"

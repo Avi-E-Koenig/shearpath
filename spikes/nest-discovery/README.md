@@ -10,7 +10,13 @@ Needs Node 24, Corepack (for the pinned pnpm) and Docker.
 cd spikes/nest-discovery
 pnpm check    # install, start PostgreSQL 18, recreate and migrate the test database, then typecheck, lint and test
 pnpm generate # regenerate the OpenAPI document from the controllers, then the typed client from it
+pnpm db:round-trip          # apply, reverse, compare and reapply every migration on a scratch database
+pnpm db:schema-check <env>  # compare shearpath_<env> with db/schema.sql, owners and grants included
+pnpm db:dump-schema         # rewrite db/schema.sql from a database migrated from empty
+pnpm deploy:check <env>     # the deploy gate: every required migration applied, schema exact
 ```
+
+The manual migration flow is in [RUNBOOK.md](RUNBOOK.md).
 
 `pnpm check` is `pnpm install`, then `pnpm db:test` ([scripts/db-test.sh](scripts/db-test.sh)), then `turbo run typecheck lint test --concurrency=2`. PostgreSQL listens on `localhost:5418` and keeps its data in tmpfs. `docker compose down` stops it.
 
@@ -22,8 +28,11 @@ packages/api-client/  the OpenAPI document and the typed client generated from i
 packages/contracts/   REST schemas in zod, including problem details (no NestJS)
 packages/platform/    connection and workspace-scoped transactions (no NestJS)
 packages/inventory/   the sheet slice: SQL and zod row schemas (no NestJS)
+packages/migrations/  round trip, schema check, required set and deploy:check (no NestJS)
 checks/               lint-boundary and Turborepo checks
 db/migrations/        dbmate migrations, each with a reverse
+db/roles.sql          the three roles, created once per cluster
+db/schema.sql         the schema snapshot, with owners and grants
 ```
 
 ## Verdicts
@@ -75,3 +84,16 @@ Request and response schemas live once in `packages/contracts`. `api` turns them
 | Typed client: openapi-typescript and openapi-fetch (ADR 0012) | **keep** | Both are small and explicit: one generated types file and a thin wrapper around `fetch`. Problem bodies come back typed in `error`. openapi-typescript 7 declares a peer of TypeScript 5 but runs fine on 6. |
 | Problem details for every error (ADR 0012) | **keep** | One catch-all filter in `api` turns validation errors, domain errors, a missing workspace and unknown routes into `application/problem+json` with a stable `code` from a zod enum in `contracts`. So clients branch on `code`, never on message text. The first version turned every framework error except 404 into a `500`, including Express's `400` for malformed JSON; framework errors now keep their status (`bad-request`). Adding a domain error still means editing three places: the `ProblemCode` enum, the filter's table and the controller's `@ApiProblems`. The skeleton should derive the last two from one table. |
 | Where the schemas live (ADRs 0016, 0017) | **change**, for the user to decide | Moving the schemas to `contracts` makes `inventory` depend on the REST shapes, and the `ReservationMade` event's payload is now the REST `Reservation`. Renaming a REST field would silently change stored events, which the architecture says carry a schema version and must keep loading. Options: separate, versioned event schemas in `contracts`, or let the context own its schemas and have `contracts` re-export them. |
+
+### Migration operations ([#49](https://github.com/Avi-E-Koenig/shearpath/issues/49))
+
+[packages/migrations](packages/migrations/src) runs the safeguards from ADR 0019 against the spike's migrations, and [its tests](packages/migrations/test/operations.test.ts) cover each failure the ticket names. The draft runbook is [RUNBOOK.md](RUNBOOK.md); [its one end-to-end run](db/rehearsals/2026-10-05-dev.md) on a `dev` database included a restore rehearsal.
+
+| Item | Verdict | What surprised us |
+|---|---|---|
+| Round trip in CI (ADR 0019) | **keep** | dbmate can't stop at a version (`up` applies everything), so each step runs on a copy of the folder holding the migrations up to that one. dbmate creates `schema_migrations` on its first run, and it refuses to run on an empty folder, so the round trip creates that table itself before comparing. A reverse that leaves an index behind fails with the diff. |
+| Roles in a migration (ADRs 0019, 0020) | **change** | The round trip proved it: the reverse of the first migration can't drop a role while another database in the cluster uses it. Roles are cluster-wide, so they moved to [db/roles.sql](db/roles.sql), run once per cluster before any migration. This supersedes #46's "keep, with open questions". |
+| Committed `schema.sql` (ADRs 0019, 0020) | **change** (who writes it) | dbmate's dump leaves out owners and grants, and the dbmate container wrote it as `root`. `pnpm db:dump-schema` now writes the snapshot with `pg_dump --schema-only`, owners and grants included. Comments, session settings and pg_dump's per-run `\restrict` keys are dropped, so two dumps from different pg_dump builds compare equal. dbmate's own dump is switched off. A revoked grant now fails the check, which closes #46's gap. |
+| `deploy:check` against the full required set (ADR 0019) | **keep** | The required set is every version in the build's migrations folder. A missing older-timestamped migration is refused even when newer ones are applied, and so is any schema difference. It runs as `shearpath_readonly`, which needed `SELECT` on dbmate's `schema_migrations`, granted by the first migration. `dbmate up --strict` would refuse out-of-order migrations outright; the runbook doesn't use it, because ADR 0019 allows them. |
+| Reversing a failed batch (ADR 0019) | **keep**, with a caveat | `dbmate rollback` reverses the **highest applied version**, not the most recently applied. If a batch adds a migration older than one already there, `rollback` would undo the wrong one. The runbook says to reverse such a migration by hand. The partial-batch CI test from ADR 0019 isn't in this spike. |
+| The manual flow and a restore rehearsal (ADR 0019) | **keep** | Every step ran clean on the first try; step 4, the reverse, wasn't needed. dbmate prints `Applied:` or `Rolled back:` before it reports a failed transaction, so the runbook says to trust the exit code. `verify dev` runs the full API suite, which writes test rows into dev; staging's verify will need its own, cleaner scenario. |

@@ -27,4 +27,5 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/shearpath_test?sslmode=disable}
       DBMATE_MIGRATIONS_DIR: /db/migrations
-      DBMATE_SCHEMA_FILE: /db/schema.sql
+      # db/schema.sql is written by `pnpm db:dump-schema`, with owners and grants, not by dbmate.
+      DBMATE_NO_DUMP_SCHEMA: "true"

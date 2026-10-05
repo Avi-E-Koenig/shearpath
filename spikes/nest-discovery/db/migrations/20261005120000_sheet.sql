@@ -1,19 +1,9 @@
 -- migrate:up
 
--- Roles are cluster-wide, so create them only when this cluster lacks them.
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_migrator') THEN
-    CREATE ROLE shearpath_migrator NOLOGIN;
-  END IF;
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_app') THEN
-    CREATE ROLE shearpath_app LOGIN NOBYPASSRLS;
-  END IF;
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_readonly') THEN
-    CREATE ROLE shearpath_readonly LOGIN NOBYPASSRLS;
-  END IF;
-END
-$$;
+-- The roles come from db/roles.sql, once per cluster.
+
+-- deploy:check and the services' startup check read the applied set.
+GRANT SELECT ON public.schema_migrations TO shearpath_app, shearpath_readonly;
 
 CREATE SCHEMA inventory AUTHORIZATION shearpath_migrator;
 
@@ -45,6 +35,4 @@ RESET ROLE;
 -- migrate:down
 
 DROP SCHEMA inventory CASCADE;
-DROP ROLE shearpath_readonly;
-DROP ROLE shearpath_app;
-DROP ROLE shearpath_migrator;
+REVOKE SELECT ON public.schema_migrations FROM shearpath_app, shearpath_readonly;

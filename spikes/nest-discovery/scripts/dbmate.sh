@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# dbmate against one environment's database: scripts/dbmate.sh <env> <dbmate args...>
+set -euo pipefail
+cd "$(dirname "$0")/.."
+env="${1:?usage: scripts/dbmate.sh <env> <dbmate args...>}"; shift
+docker compose --progress quiet run --rm -T \
+  -e "DATABASE_URL=postgres://postgres:postgres@postgres:5432/shearpath_${env}?sslmode=disable" \
+  dbmate "$@"

@@ -2,3 +2,6 @@ node_modules/
 dist/
 .turbo/
 packages/api-client/.break/
+db/.roundtrip/
+db/.fixtures/
+backups/

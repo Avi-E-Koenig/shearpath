@@ -1,0 +1,66 @@
+import { cp, mkdir, readFile, rm } from 'node:fs/promises';
+import postgres from 'postgres';
+import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, migrationsDir, psql, spikeRoot } from './docker.ts';
+import { migrationFiles, missingMigrations, requiredMigrations } from './required.ts';
+
+export const schemaFile = `${spikeRoot}db/schema.sql`;
+
+/** Lines only in `expected` (-) and only in `actual` (+): enough to see what drifted. */
+function lineDiff(expected: string, actual: string): string {
+  const a = new Set(expected.split('\n'));
+  const b = new Set(actual.split('\n'));
+  return [
+    ...[...a].filter((l) => l && !b.has(l)).map((l) => `- ${l}`),
+    ...[...b].filter((l) => l && !a.has(l)).map((l) => `+ ${l}`),
+  ].join('\n');
+}
+
+/**
+ * Applies each migration on a scratch database, reverses it, checks the schema is back to
+ * what it was, then applies it again (ADR 0019). Returns the versions it checked.
+ */
+export async function roundTrip(dir: string): Promise<string[]> {
+  const files = await migrationFiles(dir);
+  const db = await createScratchDatabase('roundtrip');
+  const steps = `${spikeRoot}db/.roundtrip/${db}/`;
+  try {
+    await mkdir(steps, { recursive: true });
+    // dbmate creates this table on its first run; creating it first keeps it out of the first diff.
+    await psql(db, 'CREATE TABLE public.schema_migrations (version varchar NOT NULL PRIMARY KEY)');
+    for (const file of files) {
+      // dbmate can't stop at a version, so each step sees only the migrations up to this one.
+      await cp(`${dir}${file}`, `${steps}${file}`);
+      const before = await dumpSchema(db);
+      await dbmate(db, ['up'], steps);
+      await dbmate(db, ['rollback'], steps);
+      const after = await dumpSchema(db);
+      if (after !== before) throw new Error(`${file}: its reverse did not restore the schema:\n${lineDiff(before, after)}`);
+      await dbmate(db, ['up'], steps);
+    }
+    return requiredMigrations(dir);
+  } finally {
+    await rm(steps, { recursive: true, force: true });
+    await dropDatabase(db);
+  }
+}
+
+/** Compares a database's schema, owners and grants with the committed snapshot. */
+export async function schemaCheck(database: string, user = 'postgres'): Promise<void> {
+  const [expected, actual] = await Promise.all([readFile(schemaFile, 'utf8'), dumpSchema(database, user)]);
+  if (actual !== expected) throw new Error(`${database}: schema differs from db/schema.sql:\n${lineDiff(expected, actual)}`);
+}
+
+/**
+ * The deploy gate (ADR 0019): refuses unless every migration this build requires is applied
+ * and the schema matches the build's snapshot exactly. Runs as shearpath_readonly.
+ */
+export async function deployCheck(database: string): Promise<void> {
+  const sql = postgres(`postgres://shearpath_readonly:readonly@localhost:5418/${database}`, { max: 1 });
+  try {
+    const missing = await missingMigrations(sql, await requiredMigrations(migrationsDir));
+    if (missing.length > 0) throw new Error(`${database}: missing required migrations: ${missing.join(', ')}`);
+  } finally {
+    await sql.end();
+  }
+  await schemaCheck(database, 'shearpath_readonly');
+}

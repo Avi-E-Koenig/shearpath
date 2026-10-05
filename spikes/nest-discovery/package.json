@@ -11,7 +11,12 @@
     "turbo": "turbo run typecheck lint test --concurrency=2",
     "db:test": "bash scripts/db-test.sh",
     "lint": "eslint .",
-    "generate": "pnpm --filter @spike/api openapi && pnpm --filter @spike/api-client generate"
+    "generate": "pnpm --filter @spike/api openapi && pnpm --filter @spike/api-client generate",
+    "db:round-trip": "node packages/migrations/src/cli.ts round-trip",
+    "db:schema-check": "node packages/migrations/src/cli.ts schema-check",
+    "db:dump-schema": "node packages/migrations/src/cli.ts dump-schema",
+    "deploy:check": "node packages/migrations/src/cli.ts deploy-check",
+    "verify": "bash scripts/verify.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
