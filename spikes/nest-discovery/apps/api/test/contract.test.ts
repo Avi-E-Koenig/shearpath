@@ -1,11 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient } from '@spike/api-client';
 import { openApiDocument } from '@spike/api-client/document';
 import { Problem } from '@spike/contracts';
+import { connect } from '@spike/platform';
+import { AppModule } from '../src/app.module.ts';
+import { SQL } from '../src/database.module.ts';
 import { buildOpenApiDocument } from '../src/openapi.ts';
 import { seedSheet, useApp } from './harness.ts';
 
@@ -89,5 +94,48 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       });
       expect(refused.error?.code).toBe('insufficient-free-stock');
     });
+  });
+
+  it('declares the catch-all 500 problem on every operation', () => {
+    const doc = buildOpenApiDocument(ctx.app);
+    const operations = Object.values(doc.paths).flatMap((path) => Object.values(path));
+    expect(operations.length).toBeGreaterThan(0);
+    for (const operation of operations) {
+      expect(operation.responses['500']?.content?.['application/problem+json']).toBeDefined();
+    }
+  });
+});
+
+describe('an unexpected failure', () => {
+  // The same app, but its database pool points at a closed port, so every query fails in a way
+  // no domain rule expects.
+  let app: INestApplication;
+  let broken: ReturnType<typeof connect>;
+
+  beforeAll(async () => {
+    broken = connect('postgres://nobody:nothing@127.0.0.1:1/none');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(SQL)
+      .useValue(broken)
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.listen(0, '127.0.0.1');
+  });
+
+  afterAll(() => app?.close());
+
+  it('reaches the generated client as a declared, typed 500 problem with no internals', async () => {
+    const api = createApiClient(`http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`);
+    const res = await api.GET('/api/v1/inventory/sheets', { params: { header: { 'x-workspace-id': randomUUID() } } });
+
+    expect(res.response.status).toBe(500);
+    expect(res.response.headers.get('content-type')).toMatch(/application\/problem\+json/);
+    expect(Problem.parse(res.error)).toEqual({
+      type: '/problems/internal-error',
+      title: 'internal error',
+      status: 500,
+      code: 'internal-error',
+    });
+    expect(JSON.stringify(res.error)).not.toMatch(/ECONNREFUSED|127\.0\.0\.1|nobody/);
   });
 });
