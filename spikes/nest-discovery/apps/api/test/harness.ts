@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll } from 'vitest';
 import { connect, type Sql } from '@spike/platform';
@@ -36,4 +38,17 @@ export async function seedSheet(admin: Sql, workspaceId: string, material: strin
     returning id
   `;
   return row!.id;
+}
+
+/** POST a reservation. Each call gets a fresh Idempotency-Key unless one is given; `null` sends none. */
+export function postReservation(
+  app: INestApplication,
+  headers: { workspaceId?: string; key?: string | null },
+  body: object | string,
+) {
+  let req = request(app.getHttpServer()).post('/api/v1/inventory/reservations');
+  if (headers.workspaceId) req = req.set('x-workspace-id', headers.workspaceId);
+  if (headers.key !== null) req = req.set('idempotency-key', headers.key ?? randomUUID());
+  if (typeof body === 'string') req = req.set('content-type', 'application/json');
+  return req.send(body);
 }

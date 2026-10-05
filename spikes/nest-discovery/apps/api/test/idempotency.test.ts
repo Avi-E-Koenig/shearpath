@@ -1,18 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { Problem } from '@spike/contracts';
-import { seedSheet, useApp } from './harness.ts';
+import { postReservation, seedSheet, useApp } from './harness.ts';
 
 describe('Idempotency-Key on the reserve command', () => {
   const ctx = useApp();
 
-  function post(workspaceId: string, key: string | undefined, body: object) {
-    const req = request(ctx.app.getHttpServer())
-      .post('/api/v1/inventory/reservations')
-      .set('x-workspace-id', workspaceId);
-    return (key === undefined ? req : req.set('idempotency-key', key)).send(body);
-  }
+  const post = (workspaceId: string, key: string | null, body: object) =>
+    postReservation(ctx.app, { workspaceId, key }, body);
 
   async function countOf(table: 'inventory.reservation' | 'platform.outbox_event', workspaceId: string) {
     const [row] = await ctx.admin<{ n: number }[]>`
@@ -32,6 +27,18 @@ describe('Idempotency-Key on the reserve command', () => {
     expect(repeat.body).toEqual(first.body);
     expect(await countOf('inventory.reservation', workspaceId)).toBe(1);
     expect(await countOf('platform.outbox_event', workspaceId)).toBe(1);
+  });
+
+  it('hashes the parsed command, so key order and fields the schema drops make no difference', async () => {
+    const workspaceId = randomUUID();
+    const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 5);
+    const key = randomUUID();
+
+    const first = await post(workspaceId, key, { sheetId, quantity: 1 }).expect(201);
+    const repeat = await post(workspaceId, key, { quantity: 1, sheetId, note: 'ignored' }).expect(201);
+
+    expect(repeat.body).toEqual(first.body);
+    expect(await countOf('inventory.reservation', workspaceId)).toBe(1);
   });
 
   it('refuses a key reused with a different request', async () => {
@@ -59,6 +66,7 @@ describe('Idempotency-Key on the reserve command', () => {
     expect(responses.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
     expect(new Set(responses.map((r) => r.body.id)).size).toBe(1);
     expect(await countOf('inventory.reservation', workspaceId)).toBe(1);
+    expect(await countOf('platform.outbox_event', workspaceId)).toBe(1);
   });
 
   it('scopes keys to the workspace', async () => {
@@ -72,10 +80,14 @@ describe('Idempotency-Key on the reserve command', () => {
 
     expect(resB.body.id).not.toBe(resA.body.id);
     expect(await countOf('inventory.reservation', b)).toBe(1);
+    // A's key still replays A's response, untouched by B's.
+    const replayA = await post(a, key, { sheetId: sheetA, quantity: 1 }).expect(201);
+    expect(replayA.body).toEqual(resA.body);
+    expect(await countOf('inventory.reservation', a)).toBe(1);
   });
 
   it('requires the key on a command', async () => {
-    const res = await post(randomUUID(), undefined, { sheetId: randomUUID(), quantity: 1 }).expect(400);
+    const res = await post(randomUUID(), null, { sheetId: randomUUID(), quantity: 1 }).expect(400);
     expect(Problem.parse(res.body).code).toBe('idempotency-key-required');
   });
 });

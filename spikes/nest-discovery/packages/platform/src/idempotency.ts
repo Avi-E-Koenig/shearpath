@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { WorkspaceTx } from './workspace.ts';
 
-export interface IdempotentRequest {
+/** Where a command was sent: the method and the route template with its target ids. */
+export interface CommandTarget {
   key: string;
-  /** Hash of the method, the route with its target ids, and the body. */
-  requestHash: string;
+  method: string;
+  route: string;
+  params: Record<string, unknown>;
 }
 
 export class IdempotencyKeyReused extends Error {
@@ -26,8 +28,9 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
-export function hashRequest(method: string, route: string, body: unknown): string {
-  return createHash('sha256').update(JSON.stringify([method, route, canonical(body)])).digest('hex');
+/** The method, the canonical route with its target ids, and the parsed command (architecture.md). */
+function hashRequest({ method, route, params }: CommandTarget, command: unknown): string {
+  return createHash('sha256').update(JSON.stringify(canonical([method, route, params, command]))).digest('hex');
 }
 
 /**
@@ -35,18 +38,25 @@ export function hashRequest(method: string, route: string, body: unknown): strin
  * command's own effects. A racing duplicate conflicts on the key's row; SERIALIZABLE turns that
  * into a 40001, the unit of work retries, and the retry finds the stored response.
  */
-export async function idempotent<T>(tx: WorkspaceTx, request: IdempotentRequest, work: () => Promise<T>): Promise<T> {
+export async function idempotent<C, T>(
+  tx: WorkspaceTx,
+  target: CommandTarget,
+  command: C,
+  work: (command: C) => Promise<T>,
+): Promise<T> {
+  // The parsed command, so a field the schema drops or a different key order is the same request.
+  const requestHash = hashRequest(target, command);
   const [stored] = await tx<{ request_hash: string; response: T }[]>`
-    select request_hash, response from platform.idempotency_key where key = ${request.key}
+    select request_hash, response from platform.idempotency_key where key = ${target.key}
   `;
   if (stored) {
-    if (stored.request_hash !== request.requestHash) throw new IdempotencyKeyReused(request.key);
+    if (stored.request_hash !== requestHash) throw new IdempotencyKeyReused(target.key);
     return stored.response;
   }
-  const response = await work();
+  const response = await work(command);
   await tx`
     insert into platform.idempotency_key (key, request_hash, response)
-    values (${request.key}, ${request.requestHash}, ${tx.json(response as never)})
+    values (${target.key}, ${requestHash}, ${tx.json(response as never)})
   `;
   return response;
 }

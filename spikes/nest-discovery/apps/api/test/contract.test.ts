@@ -7,17 +7,13 @@ import { createApiClient } from '@spike/api-client';
 import { openApiDocument } from '@spike/api-client/document';
 import { Problem } from '@spike/contracts';
 import { buildOpenApiDocument } from '../src/openapi.ts';
-import { seedSheet, useApp } from './harness.ts';
+import { postReservation, seedSheet, useApp } from './harness.ts';
 
 describe('contracts: zod → validation, OpenAPI and a typed client', () => {
   const ctx = useApp();
 
-  function post(workspaceId: string | undefined, body: object) {
-    const req = request(ctx.app.getHttpServer())
-      .post('/api/v1/inventory/reservations')
-      .set('idempotency-key', randomUUID());
-    return (workspaceId ? req.set('x-workspace-id', workspaceId) : req).send(body);
-  }
+  const post = (workspaceId: string | undefined, body: object | string) =>
+    postReservation(ctx.app, { workspaceId }, body);
 
   describe('problem details (RFC 9457)', () => {
     it('refuses an invalid request through validation', async () => {
@@ -42,13 +38,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
     });
 
     it('keeps the status of a framework error, such as malformed JSON', async () => {
-      const res = await request(ctx.app.getHttpServer())
-        .post('/api/v1/inventory/reservations')
-        .set('x-workspace-id', randomUUID())
-        .set('idempotency-key', randomUUID())
-        .set('content-type', 'application/json')
-        .send('{bad')
-        .expect(400);
+      const res = await post(randomUUID(), '{bad').expect(400);
       expect(Problem.parse(res.body).code).toBe('bad-request');
     });
 

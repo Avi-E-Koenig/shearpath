@@ -7,12 +7,11 @@ import {
   type NestInterceptor,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiHeader, type ApiHeaderOptions } from '@nestjs/swagger';
+import { ApiHeader } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { z } from 'zod';
 import { IdempotencyKey } from '@spike/contracts';
-import { hashRequest, type IdempotentRequest } from '@spike/platform';
-import { ApiProblems } from './dtos.ts';
+import type { CommandTarget } from '@spike/platform';
+import { ApiProblems, headerSchema } from './dtos.ts';
 
 export class IdempotencyKeyRequired extends Error {
   constructor() {
@@ -20,12 +19,13 @@ export class IdempotencyKeyRequired extends Error {
   }
 }
 
-type WithIdempotency = Request & { idempotency?: IdempotentRequest };
+type WithIdempotency = Request & { idempotency?: CommandTarget };
 
 /**
- * Reads the Idempotency-Key and hashes the request. It can't store or replay the response
- * itself: that has to happen inside the command's transaction, or two racing requests could
- * both run. So the handler passes what this computes to platform's `idempotent`.
+ * Requires the Idempotency-Key and records where the command was sent. It can't store or
+ * replay the response itself: that has to happen inside the command's transaction, or two
+ * racing requests could both run. The handler passes this, with the parsed command, to
+ * platform's `idempotent`, which hashes and stores them there.
  */
 @Injectable()
 class IdempotencyInterceptor implements NestInterceptor {
@@ -33,10 +33,8 @@ class IdempotencyInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<WithIdempotency>();
     const key = IdempotencyKey.safeParse(request.headers['idempotency-key']);
     if (!key.success) throw new IdempotencyKeyRequired();
-    request.idempotency = {
-      key: key.data,
-      requestHash: hashRequest(request.method, `${request.baseUrl}${request.path}`, request.body),
-    };
+    // The route template, not the literal path, so a trailing slash or encoding can't change it.
+    request.idempotency = { key: key.data, method: request.method, route: request.route.path, params: request.params };
     return next.handle();
   }
 }
@@ -48,12 +46,14 @@ export const IdempotentCommand = () =>
     ApiHeader({
       name: 'Idempotency-Key',
       required: true,
-      schema: z.toJSONSchema(IdempotencyKey, { io: 'input' }) as ApiHeaderOptions['schema'],
+      schema: headerSchema(IdempotencyKey),
     }),
     ApiProblems(422),
   );
 
-/** The key and request hash the interceptor computed. */
-export const Idempotency = createParamDecorator(
-  (_: unknown, ctx: ExecutionContext): IdempotentRequest => ctx.switchToHttp().getRequest<WithIdempotency>().idempotency!,
-);
+/** The key and target the interceptor recorded; only valid on an `@IdempotentCommand()`. */
+export const Idempotency = createParamDecorator((_: unknown, ctx: ExecutionContext): CommandTarget => {
+  const target = ctx.switchToHttp().getRequest<WithIdempotency>().idempotency;
+  if (!target) throw new Error('@Idempotency() needs @IdempotentCommand() on the same handler');
+  return target;
+});

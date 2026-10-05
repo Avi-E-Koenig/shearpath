@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { reserve } from '@spike/inventory';
 import {
@@ -9,18 +8,12 @@ import {
   WorkspaceId,
   type WorkspaceTx,
 } from '@spike/platform';
-import { seedSheet, useApp } from './harness.ts';
+import { postReservation, seedSheet, useApp } from './harness.ts';
 
 describe('POST /api/v1/inventory/reservations', () => {
   const ctx = useApp();
 
-  function postReservation(workspaceId: string, body: object) {
-    return request(ctx.app.getHttpServer())
-      .post('/api/v1/inventory/reservations')
-      .set('x-workspace-id', workspaceId)
-      .set('idempotency-key', randomUUID())
-      .send(body);
-  }
+  const post = (workspaceId: string, body: object) => postReservation(ctx.app, { workspaceId }, body);
 
   async function outboxOf(workspaceId: string) {
     return ctx.admin<{ type: string; payload: { id: string } }[]>`
@@ -44,7 +37,7 @@ describe('POST /api/v1/inventory/reservations', () => {
     const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 1);
 
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => postReservation(workspaceId, { sheetId, quantity: 1 })),
+      Array.from({ length: 5 }, () => post(workspaceId, { sheetId, quantity: 1 })),
     );
 
     expect(responses.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409]);
@@ -91,8 +84,8 @@ describe('POST /api/v1/inventory/reservations', () => {
     const workspaceId = randomUUID();
     const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 1);
 
-    const ok = await postReservation(workspaceId, { sheetId, quantity: 1 }).expect(201);
-    await postReservation(workspaceId, { sheetId, quantity: 1 }).expect(409);
+    const ok = await post(workspaceId, { sheetId, quantity: 1 }).expect(201);
+    await post(workspaceId, { sheetId, quantity: 1 }).expect(409);
     // A failure after the event was written rolls the event back with everything else.
     const otherSheetId = await seedSheet(ctx.admin, workspaceId, 'steel 3mm', 1);
     await expect(
@@ -109,10 +102,10 @@ describe('POST /api/v1/inventory/reservations', () => {
   it("can't see or reserve another workspace's sheet", async () => {
     const owner = randomUUID();
     const sheetId = await seedSheet(ctx.admin, owner, 'steel 2mm', 5);
-    await postReservation(owner, { sheetId, quantity: 1 }).expect(201);
+    await post(owner, { sheetId, quantity: 1 }).expect(201);
 
     const stranger = WorkspaceId.parse(randomUUID());
-    await postReservation(stranger, { sheetId, quantity: 1 }).expect(404);
+    await post(stranger, { sheetId, quantity: 1 }).expect(404);
     expect(await reservedOf(sheetId)).toBe(1);
 
     // As shearpath_app in the stranger's workspace, the owner's reservation isn't there.
@@ -128,6 +121,6 @@ describe('POST /api/v1/inventory/reservations', () => {
   });
 
   it('refuses an invalid command', async () => {
-    await postReservation(randomUUID(), { sheetId: 'nope', quantity: 0 }).expect(400);
+    await post(randomUUID(), { sheetId: 'nope', quantity: 0 }).expect(400);
   });
 });
