@@ -39,7 +39,7 @@ Shearpath keeps one record of the work, from the order to the finished part, and
 
 A visitor switches between fictional roles and follows two orders through the plant:
 
-1. 10 aluminum sheets (1000 × 1500 × 2 mm) are received into the warehouse.
+1. 10 aluminum sheets (1000 × 1500 × 2 mm) arrive and are recorded as intake in the warehouse.
 2. Two orders are imported and approved: **O-101**, 8 panels of 500 × 500 mm, cut then folded; and **O-102**, 6 blanks of 300 × 500 mm, cut only.
 3. The planner chooses one cutting layout that fits both orders onto 2 sheets, and reserves those 2 sheets.
 4. The warehouse confirms the sheets left; the cutting station confirms they arrived.
@@ -47,12 +47,12 @@ A visitor switches between fictional roles and follows two orders through the pl
 6. The panels are folded and finished; the blanks go straight to finished goods.
 7. The manager sees where everything is and traces each order back to the sheets it came from.
 
-Every step has known numbers, so the story doubles as an acceptance test:
+Every step has known numbers, so the story doubles as an acceptance test. The milestones (the test also checks every step in between, including stock in transit):
 
 | After | Warehouse sheets | Station sheets | Panels in progress | Blanks in progress | Panels done | Blanks done | Scrap strips |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Receipt | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Issue and receipt | 8 | 2 | 0 | 0 | 0 | 0 | 0 |
+| Intake | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Issue, dispatch and receipt | 8 | 2 | 0 | 0 | 0 | 0 | 0 |
 | Cut | 8 | 0 | 8 | 6 | 0 | 0 | 1 |
 | Fold panels | 8 | 0 | 0 | 6 | 8 | 0 | 1 |
 | Place blanks | 8 | 0 | 0 | 0 | 8 | 6 | 1 |

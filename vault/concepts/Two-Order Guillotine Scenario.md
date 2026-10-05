@@ -16,15 +16,26 @@ The concrete acceptance scenario for the first demo. Its balance table doubles a
 - The layout is PackingSolver's own result, pinned and validated ([ADR 0009](../../docs/adr/0009-precomputed-demo-layout-with-live-resolve.md)). Sheet 1 holds 6 panels. Sheet 2 holds 2 panels, 6 blanks and one 1000 × 100 scrap strip. Area check: 6×500×500 = 1000×1500 mm², and 2×500×500 + 6×300×500 + 1000×100 = 1000×1500 mm². An earlier hand layout cut both sheets alike, with a 100 × 500 strip each: same scrap area, one more strip.
 - The operator reports one grouped run: 2 sheets consumed, 8 A, 6 B, 1 scrap strip. A and B become separate [[Part Group]]s with separate order allocations.
 
-| Milestone | Warehouse sheets | Station raw sheets | A WIP | B WIP | A finished | B finished | Scrap strips |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Receipt | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Issue and receipt | 8 | 2 | 0 | 0 | 0 | 0 | 0 |
-| Cut | 8 | 0 | 8 | 6 | 0 | 0 | 1 |
-| Fold A | 8 | 0 | 0 | 6 | 8 | 0 | 1 |
-| Place B | 8 | 0 | 0 | 0 | 8 | 6 | 1 |
+The balance-table test checks every location after each command that touches the ledger (settled 2026-10-05). "A" and "B" are pieces; scrap counts strips; free sheets is Inventory's free quantity, not a ledger balance.
+
+| After | Warehouse (sheets) | In transit | Guillotine in (sheets) | Guillotine out | Folding in | Folding out | Finished | Scrap | Free sheets |
+|---|---:|---|---:|---|---|---|---|---:|---:|
+| 1. Intake | 10 | – | 0 | – | – | – | – | 0 | 10 |
+| 3. Reserve 2 | 10 | – | 0 | – | – | – | – | 0 | 8 |
+| 4. Dispatch (issue) | 8 | 2 sheets | 0 | – | – | – | – | 0 | 8 |
+| 4. Receive at guillotine | 8 | – | 2 | – | – | – | – | 0 | 8 |
+| 5. Report cut | 8 | – | 0 | 8 A, 6 B | – | – | – | 1 | 8 |
+| 6. Dispatch A to folding | 8 | 8 A | 0 | 6 B | – | – | – | 1 | 8 |
+| 6. Receive at folding | 8 | – | 0 | 6 B | 8 A | – | – | 1 | 8 |
+| 6. Report fold | 8 | – | 0 | 6 B | – | 8 A | – | 1 | 8 |
+| 6. Dispatch A to finished goods | 8 | 8 A | 0 | 6 B | – | – | – | 1 | 8 |
+| 6. Receive A at finished goods | 8 | – | 0 | 6 B | – | – | 8 A | 1 | 8 |
+| 6. Dispatch B to finished goods | 8 | 6 B | 0 | – | – | – | 8 A | 1 | 8 |
+| 6. Receive B at finished goods | 8 | – | 0 | – | – | – | 8 A, 6 B | 1 | 8 |
 
 ## Rules
+- The cut report writes the scrap strip straight to the scrap location; nobody confirms a transfer of waste.
+- A reservation is issued whole or not at all.
 - The two sheets are consumed once, against the shared run. Both part groups trace to the same raw lot, layout and run.
 - Scrap strips are a separate [[Typed Quantity]], never summed with sheets or pieces.
 - Retrying issue, receipt or reporting changes nothing ([[Idempotent Command]]).

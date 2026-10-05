@@ -12,6 +12,7 @@ The [packaging spike](../../spikes/solver-packaging/README.md) showed the solver
 - Configuration comes from environment variables. Data lives in named volumes. Logs go to stdout.
 - No host-specific services: no managed queues, object storage or identity. Anything like that runs as a container or is skipped.
 - `docker compose up` brings up a working stack on a fresh machine.
+- Schema migrations are not a service and never run on startup. A person applies them to each environment ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)). On a fresh machine, the first migration is one documented command before `docker compose up`.
 
 ## How solves run
 
