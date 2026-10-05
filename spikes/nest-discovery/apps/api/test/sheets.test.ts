@@ -1,48 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connect, readInWorkspace, type Sql, WorkspaceId } from '@spike/platform';
-import { AppModule } from '../src/app.module.ts';
+import { describe, expect, it } from 'vitest';
+import { connect, readInWorkspace, WorkspaceId } from '@spike/platform';
 import { loadConfig } from '../src/config.ts';
-import { SQL } from '../src/database.module.ts';
-import { adminUrl } from './urls.ts';
+import { seedSheet, useApp } from './harness.ts';
 
 describe('GET /api/v1/inventory/sheets', () => {
-  let app: INestApplication;
-  let admin: Sql;
-
-  beforeAll(async () => {
-    admin = connect(adminUrl);
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
-    await app.init();
-  });
-
-  afterAll(async () => {
-    await app?.close();
-    await admin?.end();
-  });
+  const ctx = useApp();
 
   function getSheets(workspaceId?: string) {
-    const req = request(app.getHttpServer()).get('/api/v1/inventory/sheets');
+    const req = request(ctx.app.getHttpServer()).get('/api/v1/inventory/sheets');
     return workspaceId === undefined ? req : req.set('x-workspace-id', workspaceId);
-  }
-
-  async function seed(workspaceId: string, material: string, quantity: number) {
-    await admin`
-      insert into inventory.sheet (workspace_id, material, quantity)
-      values (${workspaceId}, ${material}, ${quantity})
-    `;
   }
 
   it("returns only the current workspace's sheets", async () => {
     const mine = randomUUID();
     const theirs = randomUUID();
-    await seed(mine, 'steel 2mm', 3);
-    await seed(mine, 'aluminium 1mm', 5);
-    await seed(theirs, 'steel 2mm', 7);
+    await seedSheet(ctx.admin, mine, 'steel 2mm', 3);
+    await seedSheet(ctx.admin, mine, 'aluminium 1mm', 5);
+    await seedSheet(ctx.admin, theirs, 'steel 2mm', 7);
 
     const res = await getSheets(mine).expect(200);
 
@@ -58,8 +34,7 @@ describe('GET /api/v1/inventory/sheets', () => {
   });
 
   it('connects as shearpath_app, which cannot bypass row-level security', async () => {
-    const sql = app.get<Sql>(SQL);
-    const [row] = await sql`
+    const [row] = await ctx.sql`
       select current_user as role, rolbypassrls as bypass, rolsuper as super
       from pg_roles where rolname = current_user
     `;
@@ -68,7 +43,7 @@ describe('GET /api/v1/inventory/sheets', () => {
 
   it('sees no rows when no workspace is set, on a fresh or a reused connection', async () => {
     const workspaceId = randomUUID();
-    await seed(workspaceId, 'steel 2mm', 1);
+    await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 1);
     // A new pool, so the reserved connection really is fresh.
     const pool = connect(loadConfig().DATABASE_URL);
     const conn = await pool.reserve();
@@ -93,10 +68,9 @@ describe('GET /api/v1/inventory/sheets', () => {
   });
 
   it('reads in a read-only transaction', async () => {
-    const sql = app.get<Sql>(SQL);
     const workspaceId = WorkspaceId.parse(randomUUID());
-    await expect(
-      readInWorkspace(sql, workspaceId, (tx) => tx`create temp table t (x int)`),
-    ).rejects.toThrow(/read-only transaction/);
+    await expect(readInWorkspace(ctx.sql, workspaceId, (tx) => tx`create temp table t (x int)`)).rejects.toThrow(
+      /read-only transaction/,
+    );
   });
 });
