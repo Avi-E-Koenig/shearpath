@@ -1,16 +1,16 @@
 ---
 type: concept
 status: accepted
-sources: ["[[Original Draft PRD]]", "[[First Demo PRD]]", "[[Discovery and Decisions]]", "[[Intake Document Set]]", "[[Persona Interview]]"]
-updated: 2026-09-29
+sources: ["[[Original Draft PRD]]", "[[First Demo PRD]]", "[[Discovery and Decisions]]", "[[Intake Document Set]]", "[[Persona Interview]]", "[[Brief Voice Interview]]"]
+updated: 2026-10-05
 ---
 # Shearpath Product Premise
 
-Small and mid-sized manufacturers record production and stock movements in separate places, so nobody can say where material is or whether an order is on track. Shearpath follows one chain from imported order to cutting job, physical stock movement, actual production and a manager's trace, all in one record.
+When something in the flow needs someone to step in, Shearpath tells the right person as soon as it happens, so the problem can't wait behind more urgent work ([[Brief Voice Interview]]). Notifications lead; one record of the work makes them trustworthy. That record follows one chain from imported order to cutting job, physical stock movement, actual production and a manager's trace.
 
-At a large, busy plant the planner, warehouse lead, supervisor and station operator each see only their own corner and sync by walking up to each other, often too late ([[Personas]]). The classic failure is a customer changing an order mid-production ([[Mid-Production Change Story]]).
+In a plant of any size (the owner saw it in a 50-person factory) the planner, warehouse lead, supervisor and station operator each see only their own corner and sync by walking up to each other, often too late ([[Personas]]). The classic failure is a customer changing an order mid-production ([[Mid-Production Change Story]]).
 
-It is a **portfolio demo** for hiring managers and prospective customers, built on a fictional sheet-metal workshop. It is not a production MES and must not claim production readiness.
+The product brief pitches it to customers; the README addresses hiring managers ([[Demo Audience]]). It is built on a fictional sheet-metal workshop, is not a production MES and must not claim production readiness.
 
 ## Rules
 - All data is fictional and visibly labeled as demo data. No real employer names, schemas, customers or records.
