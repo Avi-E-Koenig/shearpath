@@ -1,5 +1,6 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiResponse, getSchemaPath } from '@nestjs/swagger';
+import { type ApiHeaderOptions, ApiResponse, getSchemaPath } from '@nestjs/swagger';
+import { z } from 'zod';
 import { createZodDto } from 'nestjs-zod';
 import * as contracts from '@spike/contracts';
 
@@ -9,6 +10,9 @@ export class Sheet extends createZodDto(contracts.Sheet) {}
 export class ReserveSheet extends createZodDto(contracts.ReserveSheet) {}
 export class Reservation extends createZodDto(contracts.Reservation) {}
 export class Problem extends createZodDto(contracts.Problem) {}
+
+/** A header's OpenAPI schema from the zod schema that parses it. */
+export const headerSchema = (schema: z.ZodType) => z.toJSONSchema(schema, { io: 'input' }) as ApiHeaderOptions['schema'];
 
 /** Documents error responses as problem details. */
 export const ApiProblems = (...statuses: number[]) =>

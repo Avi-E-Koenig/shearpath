@@ -30,6 +30,19 @@ ALTER TABLE ONLY inventory.sheet FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE inventory.sheet OWNER TO shearpath_migrator;
 
+CREATE TABLE platform.idempotency_key (
+    workspace_id uuid DEFAULT (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid NOT NULL,
+    key text NOT NULL,
+    request_hash text NOT NULL,
+    response jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT idempotency_key_key_check CHECK (((length(key) >= 1) AND (length(key) <= 255)))
+);
+
+ALTER TABLE ONLY platform.idempotency_key FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE platform.idempotency_key OWNER TO shearpath_migrator;
+
 CREATE TABLE platform.outbox_event (
     id bigint NOT NULL,
     workspace_id uuid DEFAULT (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid NOT NULL,
@@ -64,6 +77,9 @@ ALTER TABLE ONLY inventory.reservation
 ALTER TABLE ONLY inventory.sheet
     ADD CONSTRAINT sheet_pkey PRIMARY KEY (workspace_id, id);
 
+ALTER TABLE ONLY platform.idempotency_key
+    ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
+
 ALTER TABLE ONLY platform.outbox_event
     ADD CONSTRAINT outbox_event_pkey PRIMARY KEY (id);
 
@@ -86,7 +102,11 @@ CREATE POLICY workspace_isolation ON inventory.reservation USING ((workspace_id 
 
 CREATE POLICY workspace_isolation ON inventory.sheet USING ((workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid));
 
+ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON platform.idempotency_key USING ((workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid));
 
 CREATE POLICY workspace_isolation ON platform.outbox_event USING ((workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid));
 
@@ -101,6 +121,9 @@ GRANT SELECT ON TABLE inventory.reservation TO shearpath_readonly;
 
 GRANT SELECT ON TABLE inventory.sheet TO shearpath_app;
 GRANT SELECT ON TABLE inventory.sheet TO shearpath_readonly;
+
+GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
+GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
 
 GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;

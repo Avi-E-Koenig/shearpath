@@ -4,11 +4,14 @@ import { ZodValidationException } from 'nestjs-zod';
 import type { ZodError } from 'zod';
 import type { Problem, ProblemCode } from '@spike/contracts';
 import { InsufficientFreeStock, SheetNotFound } from '@spike/inventory';
-import { SerializationRetriesExhausted } from '@spike/platform';
+import { IdempotencyKeyReused, SerializationRetriesExhausted } from '@spike/platform';
+import { IdempotencyKeyRequired } from './idempotency.ts';
 import { WorkspaceRequired } from './workspace.decorator.ts';
 
 const domainErrorProblems: [new (...args: never[]) => Error, number, ProblemCode][] = [
   [WorkspaceRequired, 400, 'workspace-required'],
+  [IdempotencyKeyRequired, 400, 'idempotency-key-required'],
+  [IdempotencyKeyReused, 422, 'idempotency-key-reused'],
   [SheetNotFound, 404, 'sheet-not-found'],
   [InsufficientFreeStock, 409, 'insufficient-free-stock'],
   [SerializationRetriesExhausted, 503, 'serialization-retries-exhausted'],

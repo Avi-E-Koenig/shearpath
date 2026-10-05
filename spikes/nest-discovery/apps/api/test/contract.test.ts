@@ -12,15 +12,13 @@ import { connect } from '@spike/platform';
 import { AppModule } from '../src/app.module.ts';
 import { SQL } from '../src/database.module.ts';
 import { buildOpenApiDocument } from '../src/openapi.ts';
-import { seedSheet, useApp } from './harness.ts';
+import { postReservation, seedSheet, useApp } from './harness.ts';
 
 describe('contracts: zod → validation, OpenAPI and a typed client', () => {
   const ctx = useApp();
 
-  function post(workspaceId: string | undefined, body: object) {
-    const req = request(ctx.app.getHttpServer()).post('/api/v1/inventory/reservations');
-    return (workspaceId ? req.set('x-workspace-id', workspaceId) : req).send(body);
-  }
+  const post = (workspaceId: string | undefined, body: object | string) =>
+    postReservation(ctx.app, { workspaceId }, body);
 
   describe('problem details (RFC 9457)', () => {
     it('refuses an invalid request through validation', async () => {
@@ -45,12 +43,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
     });
 
     it('keeps the status of a framework error, such as malformed JSON', async () => {
-      const res = await request(ctx.app.getHttpServer())
-        .post('/api/v1/inventory/reservations')
-        .set('x-workspace-id', randomUUID())
-        .set('content-type', 'application/json')
-        .send('{bad')
-        .expect(400);
+      const res = await post(randomUUID(), '{bad').expect(400);
       expect(Problem.parse(res.body).code).toBe('bad-request');
     });
 
@@ -80,7 +73,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       const headers = { 'x-workspace-id': workspaceId };
 
       const reserved = await api.POST('/api/v1/inventory/reservations', {
-        params: { header: headers },
+        params: { header: { ...headers, 'Idempotency-Key': randomUUID() } },
         body: { sheetId, quantity: 1 },
       });
       expect(reserved.data).toMatchObject({ sheetId, quantity: 1 });
@@ -89,7 +82,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       expect(sheets.data?.map((s) => s.quantity)).toEqual([2]);
 
       const refused = await api.POST('/api/v1/inventory/reservations', {
-        params: { header: headers },
+        params: { header: { ...headers, 'Idempotency-Key': randomUUID() } },
         body: { sheetId, quantity: 5 },
       });
       expect(refused.error?.code).toBe('insufficient-free-stock');

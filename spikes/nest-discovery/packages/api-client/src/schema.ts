@@ -59,7 +59,7 @@ export interface components {
             status: number;
             detail?: string;
             /** @enum {string} */
-            code: "validation-failed" | "bad-request" | "workspace-required" | "sheet-not-found" | "insufficient-free-stock" | "serialization-retries-exhausted" | "not-found" | "internal-error";
+            code: "validation-failed" | "bad-request" | "workspace-required" | "idempotency-key-required" | "idempotency-key-reused" | "sheet-not-found" | "insufficient-free-stock" | "serialization-retries-exhausted" | "not-found" | "internal-error";
             errors?: {
                 path: string;
                 message: string;
@@ -118,6 +118,7 @@ export interface operations {
             query?: never;
             header: {
                 "x-workspace-id": string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -156,6 +157,15 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
