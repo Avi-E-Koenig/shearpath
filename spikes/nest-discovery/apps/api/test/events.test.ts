@@ -5,7 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MissingMigrations, recordedRequiredMigrations } from '@spike/migrations';
 import { connect, numberOutbox, OUTBOX_PUBLISHER_LOCK, type Sql } from '@spike/platform';
 import { loadConfig } from '../src/config.ts';
-import { EventsModule, REQUIRED_MIGRATIONS } from '../src/events/events.module.ts';
+import { EventsModule } from '../src/events/events.module.ts';
+import { REQUIRED_MIGRATIONS } from '../src/startup-check.module.ts';
 import { adminUrl, postReservation, seedSheet, useApp } from './harness.ts';
 
 const startEvents = async (required?: string[]): Promise<INestApplicationContext> => {
@@ -76,6 +77,8 @@ describe('the events worker', () => {
     expect(await seqOf(id)).not.toBeNull();
   });
 
+  // The UNIQUE constraint alone would keep numbers distinct; the lock test above is what shows
+  // a second publisher stands aside. This one shows two running workers lose no event.
   it('gives each event exactly one number with two workers running', async () => {
     workers.push(await startEvents(), await startEvents());
     const ids = await Promise.all(Array.from({ length: 40 }, () => insertEvent(ctx.admin)));

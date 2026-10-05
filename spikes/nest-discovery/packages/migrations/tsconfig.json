@@ -1,10 +1,7 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.packages.json",
   "include": [
     "src",
     "test"
-  ],
-  "compilerOptions": {
-    "erasableSyntaxOnly": true
-  }
+  ]
 }

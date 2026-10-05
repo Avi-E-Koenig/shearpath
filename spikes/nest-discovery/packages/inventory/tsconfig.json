@@ -1,9 +1,6 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.packages.json",
   "include": [
     "src"
-  ],
-  "compilerOptions": {
-    "erasableSyntaxOnly": true
-  }
+  ]
 }

@@ -1,4 +1,4 @@
 import { ConsoleLogger } from '@nestjs/common';
 
-/** One log format for both commands, named so their lines can be told apart. */
-export const createLogger = (command: 'api' | 'events') => new ConsoleLogger({ prefix: `shearpath-${command}` });
+/** One structured log format for both commands: JSON lines to stdout, tagged by command. */
+export const createLogger = (command: 'api' | 'events') => new ConsoleLogger(`shearpath-${command}`, { json: true });
