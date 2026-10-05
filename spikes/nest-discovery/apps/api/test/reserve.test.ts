@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { reserve } from '@spike/inventory';
-import { inUnitOfWork, SerializationRetriesExhausted, WorkspaceId, type WorkspaceTx } from '@spike/platform';
+import {
+  inUnitOfWork,
+  readInWorkspace,
+  SerializationRetriesExhausted,
+  WorkspaceId,
+  type WorkspaceTx,
+} from '@spike/platform';
 import { seedSheet, useApp } from './harness.ts';
 
 describe('POST /api/v1/inventory/reservations', () => {
@@ -104,8 +110,13 @@ describe('POST /api/v1/inventory/reservations', () => {
     const sheetId = await seedSheet(ctx.admin, owner, 'steel 2mm', 5);
     await postReservation(owner, { sheetId, quantity: 1 }).expect(201);
 
-    await postReservation(randomUUID(), { sheetId, quantity: 1 }).expect(404);
+    const stranger = WorkspaceId.parse(randomUUID());
+    await postReservation(stranger, { sheetId, quantity: 1 }).expect(404);
     expect(await reservedOf(sheetId)).toBe(1);
+
+    // As shearpath_app in the stranger's workspace, the owner's reservation isn't there.
+    const seen = await readInWorkspace(ctx.sql, stranger, (tx) => tx`select id from inventory.reservation where sheet_id = ${sheetId}`);
+    expect(seen).toHaveLength(0);
   });
 
   it("doesn't let shearpath_app bypass row-level security", async () => {

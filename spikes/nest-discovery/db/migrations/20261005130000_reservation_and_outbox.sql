@@ -37,6 +37,9 @@ CREATE TABLE platform.outbox_event (
   publication_seq bigint UNIQUE
 );
 
+-- Replay reads one workspace's events in publication order (ADR 0013).
+CREATE INDEX outbox_event_workspace_seq ON platform.outbox_event (workspace_id, publication_seq);
+
 ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.outbox_event FORCE ROW LEVEL SECURITY;
 CREATE POLICY workspace_isolation ON platform.outbox_event

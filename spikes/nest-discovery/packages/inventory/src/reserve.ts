@@ -7,11 +7,7 @@ export const ReserveSheet = z.object({
 });
 export type ReserveSheet = z.infer<typeof ReserveSheet>;
 
-export const Reservation = z.object({
-  id: z.uuid(),
-  sheetId: z.uuid(),
-  quantity: z.number().int().positive(),
-});
+export const Reservation = ReserveSheet.extend({ id: z.uuid() });
 export type Reservation = z.infer<typeof Reservation>;
 
 export class SheetNotFound extends Error {
@@ -26,7 +22,7 @@ export class InsufficientFreeStock extends Error {
   }
 }
 
-const Free = z.object({ free: z.coerce.number().int() });
+const FreeQuantityRow = z.object({ free: z.coerce.number().int() });
 
 /**
  * Reserves quantity from a sheet. It never retries or commits: the caller's unit
@@ -41,7 +37,7 @@ export async function reserve(tx: WorkspaceTx, command: ReserveSheet): Promise<R
     group by s.workspace_id, s.id
   `;
   if (rows.length === 0) throw new SheetNotFound(command.sheetId);
-  const { free } = Free.parse(rows[0]);
+  const { free } = FreeQuantityRow.parse(rows[0]);
   if (free < command.quantity) throw new InsufficientFreeStock(command.sheetId, command.quantity, free);
 
   const [row] = await tx`

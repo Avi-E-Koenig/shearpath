@@ -10,7 +10,7 @@ const statuses: [new (...args: never[]) => Error, number][] = [
 ];
 
 /** Maps the packages' plain errors to HTTP, so the packages never import NestJS. */
-@Catch(SheetNotFound, InsufficientFreeStock, SerializationRetriesExhausted)
+@Catch(...statuses.map(([type]) => type))
 export class DomainErrorsFilter implements ExceptionFilter {
   catch(error: Error, host: ArgumentsHost) {
     const [, status] = statuses.find(([type]) => error instanceof type)!;

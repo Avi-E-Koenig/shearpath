@@ -16,7 +16,7 @@ class InventoryController {
 
   @Post('reservations')
   @HttpCode(201)
-  reservations(@Workspace() workspaceId: WorkspaceId, @Body() body: unknown): Promise<Reservation> {
+  reserve(@Workspace() workspaceId: WorkspaceId, @Body() body: unknown): Promise<Reservation> {
     const command = ReserveSheet.safeParse(body);
     if (!command.success) throw new BadRequestException(command.error.issues);
     return inUnitOfWork(this.sql, workspaceId, (tx) => reserve(tx, command.data));

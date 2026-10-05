@@ -143,6 +143,13 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: outbox_event_workspace_seq; Type: INDEX; Schema: platform; Owner: -
+--
+
+CREATE INDEX outbox_event_workspace_seq ON platform.outbox_event USING btree (workspace_id, publication_seq);
+
+
+--
 -- Name: reservation reservation_workspace_id_sheet_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: -
 --
 

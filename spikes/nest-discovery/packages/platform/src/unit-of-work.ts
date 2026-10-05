@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Sql } from './db.ts';
-import type { WorkspaceId, WorkspaceTx } from './workspace.ts';
+import { scopeToWorkspace, type WorkspaceId, type WorkspaceTx } from './workspace.ts';
 
 const SERIALIZATION_FAILURE = '40001';
 
@@ -30,10 +30,9 @@ export async function inUnitOfWork<T>(
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return (await sql.begin('isolation level serializable', async (tx) => {
-        await tx`select set_config('app.workspace_id', ${workspaceId}, true)`;
-        return work(tx as WorkspaceTx);
-      })) as T;
+      return (await sql.begin('isolation level serializable', async (tx) =>
+        work(await scopeToWorkspace(tx, workspaceId)),
+      )) as T;
     } catch (error) {
       if ((error as { code?: string }).code !== SERIALIZATION_FAILURE) throw error;
       if (attempt >= retry.attempts) throw new SerializationRetriesExhausted(attempt, { cause: error });
