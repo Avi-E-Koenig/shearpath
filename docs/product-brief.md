@@ -1,12 +1,14 @@
 # Shearpath — Product Brief
 
-**Status:** living draft, updated 29 September 2026 · **Stage:** design, before release A
+**Status:** living draft, updated 5 October 2026 · **Stage:** design, before release A
 
-Shearpath is a portfolio demo of production operations software for a fictional sheet-metal plant. It shows how orders, cutting plans, physical stock movements and actual production can share one current, traceable picture. It is a demonstration, not a production system, and all its data is fictional.
+I spent time in a small factory of about 50 people and saw how out of sync even a group that size can be. Everyone knew it was a problem and knew what it cost, but there was always something more urgent to deal with. Shearpath is built so that the problem can't wait: when something in the flow needs someone to step in, the system tells the right person as soon as it happens, and the work doesn't move on until they've dealt with it.
+
+If a 50-person team loses sync like this, a larger plant has it worse. Shearpath is meant for companies of any size.
 
 ## The problem
 
-In a large, busy plant, four people keep the work moving, and each of them sees only their own corner:
+Four people keep the work moving, and each of them sees only their own corner:
 
 | Person | What goes wrong today |
 |---|---|
@@ -15,24 +17,27 @@ In a large, busy plant, four people keep the work moving, and each of them sees 
 | **Supervisor** | Responsible for the whole floor, but often blind to what is happening across it. |
 | **Station operator** | No quick way to ask for instructions or help, so a small question can stop a machine. |
 
-None of them lacks skill. They lack a shared, current picture. When something changes, they find each other by walking over, and often that is too late.
+None of them lacks skill. What they lack is a way to hear about a problem when it happens. When something changes, they find each other by walking over, and often that is too late.
 
 ### A typical failure
 
 Mid-morning, a customer calls to cut an order from 8 panels to 6. The planner can't see how far the order has got, so they walk to the warehouse (the sheets left an hour ago), then to the guillotine (already cut), then to folding (4 panels folded, the 5th in progress). Nobody told folding to stop, because nobody knew. By the time the planner has worked out what to do, all 8 are folded.
 
-Everyone acted correctly with the picture they had. The picture was the problem.
+A customer calling mid-process to change an order was routine. By the time the whole staff had heard about the change and acted on it, it was usually too late, and the result was chaos.
 
 ## What Shearpath does
 
-Shearpath keeps one record of the work, from the order to the finished part, and makes it visible to every role as it changes:
+**It tells the right person, right away:**
+
+- **Changes reach the floor.** When a plan changes, the affected stations are told at once and must confirm before they continue.
+- **Operators can ask for help** from the station, and the request goes straight to the person who can answer.
+
+**And it keeps one record of the work, so those messages can be trusted:**
 
 - **Orders** arrive from an upstream system, are validated, and are approved before anyone plans them.
 - **Cutting jobs** combine parts from several orders on the same sheets, to waste less material.
-- **Stock** is tracked by location and state. Stock claimed for an order is set aside without moving, and material that has left the warehouse but not reached the station is shown as in transit, not as available.
+- **Stock** is tracked by location and state. Stock claimed for an order is set aside without moving, and material that has left the warehouse but not reached the station shows as in transit, not as available.
 - **Production** is recorded as it actually happened, not as planned. Differences from the plan are visible and never silently absorbed.
-- **Changes reach the floor.** When a plan changes, the affected stations are told at once and must confirm before they continue.
-- **Operators can ask for help** from the station, and the request goes straight to the person who can answer.
 - **Every finished part can be traced** back through its run and cutting job to the sheets it came from, without claiming more detail than was actually recorded.
 
 ## The demo
@@ -63,8 +68,7 @@ In release B the demo adds the failure above: the customer's system sends a revi
 
 ## Who it's for
 
-- **Hiring managers and technical interviewers**, to see how I approach a real operational domain: modeling, correctness under concurrency, and honest data.
-- **Prospective customers** in fabrication, to see whether this way of working fits their plant.
+Plant managers and planners at fabrication shops of any size who lose time and material because news reaches the floor too late.
 
 ## How it compares
 
@@ -76,7 +80,7 @@ In release B the demo adds the failure above: the customer's system sends a revi
 | Nesting software (e.g. SigmaNEST, Lantek, ProNest) | Optimized layouts, remnant stock | What happens after the layout: handoffs, actual output, order trace |
 | Configurable MES platforms (e.g. Tulip) | Operator apps you build yourself | A ready-made model for this domain |
 
-Shearpath is not a competitor to these products. In a real plant, the gap it demonstrates usually spans a nesting tool and an ERP. In a software stack, it would sit where an MES (manufacturing execution system) does: between the business system and the machines.
+Shearpath doesn't replace these products. In a real plant, the gap it fills usually sits between a nesting tool and an ERP. In a software stack, it sits where an MES (manufacturing execution system) does: between the business system and the machines.
 
 ## Scope
 
@@ -101,7 +105,7 @@ Shearpath is not a competitor to these products. In a real plant, the gap it dem
 **Open decisions**
 - The exact shape of the scrap record.
 - Canonical measurement precision for dimensions and cut width.
-- Hosting: deferred until the project goes commercial; everything runs in Docker meanwhile ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). The rest of the technical stack is being settled in the release A high-level design.
+- Hosting: deferred until the project goes commercial; everything runs in Docker meanwhile ([ADR 0008](adr/0008-docker-everywhere-host-deferred.md)). The rest of the technical stack is settled; see the [design overview](design.md#technical-stack-proposed).
 
 ## Learn more
 
