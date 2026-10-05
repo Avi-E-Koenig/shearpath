@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Problem } from '@spike/contracts';
-import { postReservation, seedSheet, useApp } from './harness.ts';
+import { reserve } from '@spike/inventory';
+import { type CommandTarget, idempotent, IdempotencyKeyReused, inUnitOfWork, WorkspaceId } from '@spike/platform';
+import { postReservation, reservedTotal, seedSheet, useApp, useRaceBarrier } from './harness.ts';
 
 describe('Idempotency-Key on the reserve command', () => {
   const ctx = useApp();
@@ -89,5 +91,65 @@ describe('Idempotency-Key on the reserve command', () => {
   it('requires the key on a command', async () => {
     const res = await post(randomUUID(), null, { sheetId: randomUUID(), quantity: 1 }).expect(400);
     expect(Problem.parse(res.body).code).toBe('idempotency-key-required');
+  });
+});
+
+describe('the idempotent unit of work, called directly', () => {
+  const ctx = useApp();
+  const barrier = useRaceBarrier(ctx);
+
+  const target = (key: string, over: Partial<CommandTarget> = {}): CommandTarget => ({
+    key,
+    method: 'POST',
+    route: '/api/v1/inventory/reservations',
+    params: {},
+    ...over,
+  });
+
+  async function countWhere(table: 'platform.idempotency_key' | 'platform.outbox_event', workspaceId: string) {
+    const [row] = await ctx.admin<{ n: number }[]>`
+      select count(*)::int as n from ${ctx.admin(table)} where workspace_id = ${workspaceId}
+    `;
+    return row!.n;
+  }
+
+  it('runs once when two first attempts with one key both find it absent', async () => {
+    const workspaceId = WorkspaceId.parse(randomUUID());
+    const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 5);
+    const key = randomUUID();
+    let attempts = 0;
+    const command = () =>
+      inUnitOfWork(ctx.sql, workspaceId, (tx) => {
+        attempts++;
+        return idempotent(tx, target(key), { sheetId, quantity: 1 }, (c) => reserve(tx, c));
+      });
+
+    // Both first attempts read the key as absent and the free stock, then wait at their insert.
+    const results = await barrier.race(workspaceId, 2, () => [command(), command()]);
+
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    const [a, b] = results as PromiseFulfilledResult<{ id: string }>[];
+    expect(b!.value).toEqual(a!.value);
+    expect(attempts).toBeGreaterThanOrEqual(3); // one conflicted, retried, and found the stored response
+    expect(await reservedTotal(ctx.admin, sheetId)).toBe(1);
+    expect(await countWhere('platform.outbox_event', workspaceId)).toBe(1);
+    expect(await countWhere('platform.idempotency_key', workspaceId)).toBe(1);
+  });
+
+  it.each([
+    ['route params', { params: { id: 'b' } }],
+    ['method', { method: 'PUT' }],
+    ['route', { route: '/api/v1/inventory/other' }],
+  ] as const)('refuses one key with the same command but a different %s', async (_, other) => {
+    const workspaceId = WorkspaceId.parse(randomUUID());
+    const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 5);
+    const key = randomUUID();
+    const command = { sheetId, quantity: 1 };
+    const run = (t: CommandTarget) =>
+      inUnitOfWork(ctx.sql, workspaceId, (tx) => idempotent(tx, t, command, (c) => reserve(tx, c)));
+
+    await run(target(key, { params: { id: 'a' } }));
+    await expect(run(target(key, { params: { id: 'a' }, ...other }))).rejects.toBeInstanceOf(IdempotencyKeyReused);
+    expect(await reservedTotal(ctx.admin, sheetId)).toBe(1);
   });
 });

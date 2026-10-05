@@ -52,3 +52,73 @@ export function postReservation(
   if (typeof body === 'string') req = req.set('content-type', 'application/json');
   return req.send(body);
 }
+
+/** The total reserved from a sheet, read as the superuser across workspaces. */
+export async function reservedTotal(admin: Sql, sheetId: string): Promise<number> {
+  const [row] = await admin<{ total: number }[]>`
+    select coalesce(sum(quantity), 0)::int as total from inventory.reservation where sheet_id = ${sheetId}
+  `;
+  return row!.total;
+}
+
+/**
+ * A test-only race barrier. A trigger parks every reservation insert for a registered workspace on
+ * an advisory lock the test holds, so each racer's first attempt has done all its reads before any
+ * of them writes; released, the inserts go ahead together, and retries pass straight through.
+ * Names and lock key are unique per use, so test files running in parallel don't share a trigger.
+ */
+export function useRaceBarrier(ctx: { admin: Sql }) {
+  const id = randomUUID().replaceAll('-', '').slice(0, 12);
+  const key = Number.parseInt(id.slice(0, 7), 16);
+  const table = `public.test_barrier_${id}`;
+  const fn = `public.test_barrier_wait_${id}`;
+  const trigger = `test_barrier_${id}`;
+
+  beforeAll(async () => {
+    await ctx.admin.unsafe(`
+      create table ${table} (workspace_id uuid primary key);
+      create function ${fn}() returns trigger language plpgsql security definer as $$
+      begin
+        if exists (select 1 from ${table} where workspace_id = new.workspace_id) then
+          perform pg_advisory_xact_lock_shared(${key});
+        end if;
+        return new;
+      end $$;
+      create trigger ${trigger} before insert on inventory.reservation
+        for each row execute function ${fn}();
+    `);
+  });
+
+  afterAll(async () => {
+    await ctx.admin.unsafe(`
+      drop trigger if exists ${trigger} on inventory.reservation;
+      drop function if exists ${fn}();
+      drop table if exists ${table};
+    `);
+  });
+
+  return {
+    /** Starts the racers with `workspaceId`'s inserts parked, waits until `count` are parked, then releases them. */
+    async race<T>(workspaceId: string, count: number, start: () => Promise<T>[]): Promise<PromiseSettledResult<T>[]> {
+      await ctx.admin.unsafe(`insert into ${table} (workspace_id) values ($1)`, [workspaceId]);
+      const gate = await ctx.admin.reserve();
+      await gate`select pg_advisory_lock(${key})`;
+      const racers = start();
+      try {
+        for (const begun = Date.now(); ; ) {
+          const [row] = await ctx.admin<{ waiting: number }[]>`
+            select count(*)::int as waiting from pg_locks
+            where locktype = 'advisory' and objid = ${key} and not granted
+          `;
+          if (row!.waiting === count) break;
+          if (Date.now() - begun > 5_000) throw new Error(`only ${row!.waiting} of ${count} racers reached the barrier`);
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      } finally {
+        await gate`select pg_advisory_unlock(${key})`;
+        gate.release();
+      }
+      return Promise.allSettled(racers);
+    },
+  };
+}
