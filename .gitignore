@@ -7,3 +7,5 @@ vault/.trash/
 # graphify output (regenerate with: graphify update .)
 graphify-out/
 outbox/
+# Turborepo caches at the git root, even for the spike workspace
+.turbo/
