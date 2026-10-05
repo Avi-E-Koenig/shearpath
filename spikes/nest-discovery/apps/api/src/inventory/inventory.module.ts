@@ -13,7 +13,8 @@ import { Workspace } from '../workspace.decorator.ts';
 const workspaceHeader = z.toJSONSchema(WorkspaceId, { io: 'input' }) as ApiHeaderOptions['schema'];
 
 @ApiHeader({ name: 'x-workspace-id', required: true, schema: workspaceHeader })
-@ApiProblems(400)
+// Every operation can fail validation (400) or hit an unexpected error (500, `internal-error`).
+@ApiProblems(400, 500)
 @Controller('api/v1/inventory')
 class InventoryController {
   constructor(@Inject(SQL) private readonly sql: Sql) {}
