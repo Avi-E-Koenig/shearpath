@@ -12,7 +12,7 @@ pnpm check    # install, start PostgreSQL 18, recreate and migrate the test data
 pnpm generate # regenerate the OpenAPI document from the controllers, then the typed client from it
 pnpm db:round-trip          # apply, reverse, compare and reapply every migration on a scratch database
 pnpm db:schema-check <env>  # compare shearpath_<env> with db/schema.sql, owners and grants included
-pnpm db:dump-schema         # rewrite db/schema.sql from a database migrated from empty
+pnpm db:snapshot            # rewrite db/schema.sql and db/required-migrations.txt from a database migrated from empty
 pnpm deploy:check <env>     # the deploy gate: every required migration applied, schema exact
 ```
 
@@ -33,6 +33,7 @@ checks/               lint-boundary and Turborepo checks
 db/migrations/        dbmate migrations, each with a reverse
 db/roles.sql          the three roles, created once per cluster
 db/schema.sql         the schema snapshot, with owners and grants
+db/required-migrations.txt  every migration the build requires, recorded with the snapshot
 ```
 
 ## Verdicts
@@ -93,7 +94,7 @@ Request and response schemas live once in `packages/contracts`. `api` turns them
 |---|---|---|
 | Round trip in CI (ADR 0019) | **keep** | dbmate can't stop at a version (`up` applies everything), so each step runs on a copy of the folder holding the migrations up to that one. dbmate creates `schema_migrations` on its first run, and it refuses to run on an empty folder, so the round trip creates that table itself before comparing. A reverse that leaves an index behind fails with the diff. |
 | Roles in a migration (ADRs 0019, 0020) | **change** | The round trip proved it: the reverse of the first migration can't drop a role while another database in the cluster uses it. Roles are cluster-wide, so they moved to [db/roles.sql](db/roles.sql), run once per cluster before any migration. This supersedes #46's "keep, with open questions". |
-| Committed `schema.sql` (ADRs 0019, 0020) | **change** (who writes it) | dbmate's dump leaves out owners and grants, and the dbmate container wrote it as `root`. `pnpm db:dump-schema` now writes the snapshot with `pg_dump --schema-only`, owners and grants included. Comments, session settings and pg_dump's per-run `\restrict` keys are dropped, so two dumps from different pg_dump builds compare equal. dbmate's own dump is switched off. A revoked grant now fails the check, which closes #46's gap. |
-| `deploy:check` against the full required set (ADR 0019) | **keep** | The required set is every version in the build's migrations folder. A missing older-timestamped migration is refused even when newer ones are applied, and so is any schema difference. It runs as `shearpath_readonly`, which needed `SELECT` on dbmate's `schema_migrations`, granted by the first migration. `dbmate up --strict` would refuse out-of-order migrations outright; the runbook doesn't use it, because ADR 0019 allows them. |
+| Committed `schema.sql` (ADRs 0019, 0020) | **change** (who writes it) | dbmate's dump leaves out owners and grants, and the dbmate container wrote it as `root`. `pnpm db:snapshot` now writes the snapshot with `pg_dump --schema-only`, owners and grants included. Comments, session settings and pg_dump's per-run `\restrict` keys are dropped, so two dumps from different pg_dump builds compare equal. dbmate's own dump is switched off. A revoked grant now fails the check, which closes #46's gap. |
+| `deploy:check` against the full required set (ADR 0019) | **keep** | `pnpm db:snapshot` records the build's required set in [db/required-migrations.txt](db/required-migrations.txt) next to the schema snapshot, and a test keeps it equal to the migrations folder. A late-merged migration with an older timestamp than ones already applied is refused, and so is any schema difference. Newer migrations pass the required-set test, but a newer one that changes the schema fails the exact match; only a data-only one gets through. Passwords come from `READONLY_DB_PASSWORD` and `APP_DB_PASSWORD`. It runs as `shearpath_readonly`, which needed `SELECT` on dbmate's `schema_migrations`, granted by the first migration. `dbmate up --strict` would refuse out-of-order migrations outright; the runbook doesn't use it, because ADR 0019 allows them. |
 | Reversing a failed batch (ADR 0019) | **keep**, with a caveat | `dbmate rollback` reverses the **highest applied version**, not the most recently applied. If a batch adds a migration older than one already there, `rollback` would undo the wrong one. The runbook says to reverse such a migration by hand. The partial-batch CI test from ADR 0019 isn't in this spike. |
 | The manual flow and a restore rehearsal (ADR 0019) | **keep** | Every step ran clean on the first try; step 4, the reverse, wasn't needed. dbmate prints `Applied:` or `Rolled back:` before it reports a failed transaction, so the runbook says to trust the exit code. `verify dev` runs the full API suite, which writes test rows into dev; staging's verify will need its own, cleaner scenario. |

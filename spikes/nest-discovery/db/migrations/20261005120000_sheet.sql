@@ -33,6 +33,7 @@ GRANT SELECT ON inventory.sheet TO shearpath_readonly;
 RESET ROLE;
 
 -- migrate:down
+-- Loses data: dropping the schema drops every sheet. Restore from the backup to keep it.
 
 DROP SCHEMA inventory CASCADE;
 REVOKE SELECT ON public.schema_migrations FROM shearpath_app, shearpath_readonly;

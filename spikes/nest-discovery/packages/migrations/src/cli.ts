@@ -1,7 +1,9 @@
 // The migration operations as commands (ADR 0019), wired up as root scripts in package.json.
 import { writeFile } from 'node:fs/promises';
-import { deployCheck, roundTrip, schemaCheck, schemaFile } from './checks.ts';
-import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, migrationsDir, spikeRoot } from './docker.ts';
+import { deployCheck, roundTrip, schemaCheck } from './checks.ts';
+import { createScratchDatabase, dbmate, dropDatabase, dumpSchema } from './docker.ts';
+import { migrationsDir, requiredFile, schemaFile, spikeRoot } from './paths.ts';
+import { requiredMigrations } from './required.ts';
 
 /** Each environment is a database in the spike's cluster: dev → shearpath_dev. */
 const databaseOf = (env: string | undefined) => {
@@ -15,14 +17,17 @@ const commands: Record<string, (arg?: string) => Promise<string>> = {
     return `round trip passed: ${versions.join(', ')}`;
   },
   'schema-check': async (env) => {
-    await schemaCheck(databaseOf(env));
-    return `${databaseOf(env)} matches db/schema.sql`;
+    const database = databaseOf(env);
+    await schemaCheck(database);
+    return `${database} matches db/schema.sql`;
   },
   'deploy-check': async (env) => {
-    await deployCheck(databaseOf(env));
-    return `${databaseOf(env)}: every required migration is applied and the schema matches; ready to deploy`;
+    const database = databaseOf(env);
+    await deployCheck(database);
+    return `${database}: every required migration is applied and the schema matches; ready to deploy`;
   },
-  'dump-schema': async () => {
+  // What a build records: the schema snapshot and the full set of migrations it requires.
+  snapshot: async () => {
     const db = await createScratchDatabase('snapshot');
     try {
       await dbmate(db, ['up']);
@@ -30,7 +35,8 @@ const commands: Record<string, (arg?: string) => Promise<string>> = {
     } finally {
       await dropDatabase(db);
     }
-    return 'wrote db/schema.sql from a database migrated from empty';
+    await writeFile(requiredFile, `${(await requiredMigrations(migrationsDir)).join('\n')}\n`);
+    return 'wrote db/schema.sql and db/required-migrations.txt from a database migrated from empty';
   },
 };
 

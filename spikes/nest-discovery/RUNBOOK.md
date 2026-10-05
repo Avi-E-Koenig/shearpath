@@ -44,7 +44,15 @@ Roles are cluster-wide, so they are not in a migration. Set their passwords per 
    pnpm verify $ENV
    ```
 
-4. **If step 2 or 3 fails, reverse only what this batch added.** Compare `status-after` with `status-before`. Run `scripts/dbmate.sh $ENV rollback` once per migration the batch added, newest first, and stop at the first reverse that fails. `rollback` reverses the **highest applied version**, not the last one applied, so if the batch added a migration older than one already there, reverse it with its `-- migrate:down` SQL by hand instead. If reversing fails, write a forward fix. If that fails, restore the backup (step 6, into `shearpath_$ENV`).
+4. **If step 2 or 3 fails, reverse only what this batch added.** Compare `status-after` with `status-before`. Run `scripts/dbmate.sh $ENV rollback` once per migration the batch added, newest first, and stop at the first reverse that fails. `rollback` reverses the **highest applied version**, not the last one applied, so if the batch added a migration older than one already there, reverse it with its `-- migrate:down` SQL by hand instead. If reversing fails, write a forward fix. If that fails, restore the *before* backup over the environment:
+
+   ```shell
+   docker compose exec -T postgres psql -U postgres -c "DROP DATABASE shearpath_$ENV WITH (FORCE)" -c "CREATE DATABASE shearpath_$ENV"
+   docker compose exec -T postgres pg_restore --exit-on-error -U postgres -d shearpath_$ENV < backups/$ENV-$TS-before-$LAST.dump
+   pnpm verify $ENV
+   ```
+
+   A reverse that loses data says so in its header (`-- Loses data: ...`); for those, prefer the restore.
 
 5. **Gate the deploy.** Every migration the build requires must be applied, and the schema must match the build's snapshot exactly. This runs as `shearpath_readonly`:
 
@@ -52,7 +60,7 @@ Roles are cluster-wide, so they are not in a migration. Set their passwords per 
    pnpm deploy:check $ENV
    ```
 
-   Deploy the new code only after this passes.
+   It reads the build's recorded set from `db/required-migrations.txt` and the snapshot from `db/schema.sql`, and connects with `READONLY_DB_PASSWORD`. Deploy the new code only after this passes.
 
 6. **Rehearse a restore.** Take a fresh backup, restore it into a scratch database, and check it against the snapshot:
 

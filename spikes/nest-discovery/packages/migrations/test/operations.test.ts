@@ -2,15 +2,16 @@ import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   createScratchDatabase,
+  dbmate,
+  dbRoot,
   deployCheck,
   dropDatabase,
   migrationsDir,
   psql,
+  recordedRequiredMigrations,
   requiredMigrations,
   roundTrip,
   schemaCheck,
-  spikeRoot,
-  dbmate,
 } from '../src/index.ts';
 
 const scratch: string[] = [];
@@ -23,7 +24,7 @@ async function migratedScratch(): Promise<string> {
 
 afterAll(async () => {
   for (const db of scratch) await dropDatabase(db);
-  await rm(`${spikeRoot}db/.fixtures`, { recursive: true, force: true });
+  await rm(`${dbRoot}.fixtures`, { recursive: true, force: true });
 });
 
 describe('the round trip: apply, reverse, compare, apply again', () => {
@@ -32,7 +33,7 @@ describe('the round trip: apply, reverse, compare, apply again', () => {
   });
 
   it("fails when a reverse doesn't restore the schema", async () => {
-    const dir = `${spikeRoot}db/.fixtures/broken-reverse/`;
+    const dir = `${dbRoot}.fixtures/broken-reverse/`;
     await mkdir(dir, { recursive: true });
     for (const file of await readdir(migrationsDir)) await cp(`${migrationsDir}${file}`, `${dir}${file}`);
     await writeFile(
@@ -60,13 +61,18 @@ describe('deploy:check', () => {
     await expect(deployCheck(await migratedScratch())).resolves.toBeUndefined();
   });
 
+  it('uses the set recorded with the build, which matches the migrations folder', async () => {
+    expect(await recordedRequiredMigrations()).toEqual(await requiredMigrations(migrationsDir));
+  });
+
   it('refuses when an older-timestamped required migration is missing', async () => {
+    // Every migration applied, then a build arrives with a migration merged later from another
+    // branch whose timestamp sits between the two already applied.
     const db = await migratedScratch();
     const [oldest, newest] = await requiredMigrations(migrationsDir);
-    await psql(db, `DELETE FROM schema_migrations WHERE version = '${oldest}'`);
-    const check = deployCheck(db);
-    await expect(check).rejects.toThrow(new RegExp(`missing required migrations: ${oldest}`));
-    await expect(check).rejects.not.toThrow(new RegExp(newest!));
+    const lateMerged = String(BigInt(oldest!) + 1n);
+    const check = deployCheck(db, [oldest!, lateMerged, newest!]);
+    await expect(check).rejects.toThrow(new RegExp(`missing required migrations: ${lateMerged}$`));
   });
 
   it("refuses when the schema doesn't match the build's snapshot", async () => {

@@ -1,9 +1,8 @@
 import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import postgres from 'postgres';
-import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, migrationsDir, psql, spikeRoot } from './docker.ts';
-import { migrationFiles, missingMigrations, requiredMigrations } from './required.ts';
-
-export const schemaFile = `${spikeRoot}db/schema.sql`;
+import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, psql } from './docker.ts';
+import { databaseUrl, dbRoot, schemaFile } from './paths.ts';
+import { migrationFiles, missingMigrations, recordedRequiredMigrations } from './required.ts';
 
 /** Lines only in `expected` (-) and only in `actual` (+): enough to see what drifted. */
 function lineDiff(expected: string, actual: string): string {
@@ -22,7 +21,7 @@ function lineDiff(expected: string, actual: string): string {
 export async function roundTrip(dir: string): Promise<string[]> {
   const files = await migrationFiles(dir);
   const db = await createScratchDatabase('roundtrip');
-  const steps = `${spikeRoot}db/.roundtrip/${db}/`;
+  const steps = `${dbRoot}.roundtrip/${db}/`;
   try {
     await mkdir(steps, { recursive: true });
     // dbmate creates this table on its first run; creating it first keeps it out of the first diff.
@@ -37,7 +36,7 @@ export async function roundTrip(dir: string): Promise<string[]> {
       if (after !== before) throw new Error(`${file}: its reverse did not restore the schema:\n${lineDiff(before, after)}`);
       await dbmate(db, ['up'], steps);
     }
-    return requiredMigrations(dir);
+    return files.map((file) => file.slice(0, file.indexOf('_')));
   } finally {
     await rm(steps, { recursive: true, force: true });
     await dropDatabase(db);
@@ -51,13 +50,14 @@ export async function schemaCheck(database: string, user = 'postgres'): Promise<
 }
 
 /**
- * The deploy gate (ADR 0019): refuses unless every migration this build requires is applied
- * and the schema matches the build's snapshot exactly. Runs as shearpath_readonly.
+ * The deploy gate (ADR 0019): refuses unless every migration the build recorded as required is
+ * applied and the schema matches the build's snapshot exactly. Runs as shearpath_readonly.
+ * Newer migrations pass the first test but, if they change the schema, fail the second.
  */
-export async function deployCheck(database: string): Promise<void> {
-  const sql = postgres(`postgres://shearpath_readonly:readonly@localhost:5418/${database}`, { max: 1 });
+export async function deployCheck(database: string, required?: string[]): Promise<void> {
+  const sql = postgres(databaseUrl(database, 'shearpath_readonly'), { max: 1 });
   try {
-    const missing = await missingMigrations(sql, await requiredMigrations(migrationsDir));
+    const missing = await missingMigrations(sql, required ?? (await recordedRequiredMigrations()));
     if (missing.length > 0) throw new Error(`${database}: missing required migrations: ${missing.join(', ')}`);
   } finally {
     await sql.end();

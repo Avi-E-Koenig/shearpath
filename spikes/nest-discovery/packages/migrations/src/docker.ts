@@ -1,11 +1,9 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { dbRoot, migrationsDir, spikeRoot } from './paths.ts';
 
 // The spike runs PostgreSQL and dbmate in Docker Compose, so every tool call goes through it.
-export const spikeRoot = fileURLToPath(new URL('../../../', import.meta.url));
-export const migrationsDir = `${spikeRoot}db/migrations/`;
 
 const run = promisify(execFile);
 
@@ -24,6 +22,7 @@ export const psql = (database: string, sql: string) =>
   compose(['exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-qAt', '-U', 'postgres', '-d', database, '-c', sql]);
 
 export async function createScratchDatabase(prefix = 'scratch'): Promise<string> {
+  // Identifiers can't be bound parameters; the name is generated here, never user input.
   const name = `${prefix}_${randomUUID().slice(0, 8)}`;
   await psql('postgres', `CREATE DATABASE ${name}`);
   return name;
@@ -31,13 +30,13 @@ export async function createScratchDatabase(prefix = 'scratch'): Promise<string>
 
 export const dropDatabase = (name: string) => psql('postgres', `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 
-/** Runs dbmate against `database`; `dir` must lie under the spike's db/ folder, which the container mounts. */
+/** Runs dbmate against `database`; `dir` must lie under db/, which the container mounts. */
 export function dbmate(database: string, args: string[], dir = migrationsDir): Promise<string> {
-  if (!dir.startsWith(`${spikeRoot}db/`)) throw new Error(`${dir} is not under db/, so the dbmate container can't see it`);
+  if (!dir.startsWith(dbRoot)) throw new Error(`${dir} is not under db/, so the dbmate container can't see it`);
   return compose([
     'run', '--rm', '-T',
     '-e', `DATABASE_URL=postgres://postgres:postgres@postgres:5432/${database}?sslmode=disable`,
-    'dbmate', '--no-dump-schema', '--migrations-dir', `/db/${dir.slice(`${spikeRoot}db/`.length)}`, ...args,
+    'dbmate', '--migrations-dir', `/db/${dir.slice(dbRoot.length)}`, ...args,
   ]);
 }
 

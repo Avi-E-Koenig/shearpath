@@ -1,4 +1,5 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { requiredFile } from './paths.ts';
 import type postgres from 'postgres';
 
 /** dbmate migration files in `dir`, oldest version first. */
@@ -12,6 +13,11 @@ export async function migrationFiles(dir: string): Promise<string[]> {
  */
 export async function requiredMigrations(dir: string): Promise<string[]> {
   return (await migrationFiles(dir)).map((file) => file.slice(0, file.indexOf('_')));
+}
+
+/** The set recorded with the build's schema snapshot (`pnpm db:snapshot`). */
+export async function recordedRequiredMigrations(): Promise<string[]> {
+  return (await readFile(requiredFile, 'utf8')).split('\n').filter(Boolean);
 }
 
 /** Required versions the database hasn't applied. Newer, unknown versions are fine. */
