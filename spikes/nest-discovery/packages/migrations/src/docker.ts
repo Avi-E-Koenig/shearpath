@@ -34,7 +34,7 @@ export const dropDatabase = (name: string) => psql('postgres', `DROP DATABASE IF
 export function dbmate(database: string, args: string[], dir = migrationsDir): Promise<string> {
   if (!dir.startsWith(dbRoot)) throw new Error(`${dir} is not under db/, so the dbmate container can't see it`);
   return compose([
-    'run', '--rm', '-T',
+    'run', '--rm', '--no-deps', '-T',
     '-e', `DATABASE_URL=postgres://postgres:postgres@postgres:5432/${database}?sslmode=disable`,
     'dbmate', '--migrations-dir', `/db/${dir.slice(dbRoot.length)}`, ...args,
   ]);

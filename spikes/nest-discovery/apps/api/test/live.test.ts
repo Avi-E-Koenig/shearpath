@@ -3,10 +3,11 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LiveClient } from '@spike/live-client';
-import { ConfirmedEmitterPool, connect, deliverBatch, numberOutbox, type Sql } from '@spike/platform';
+import { connect, deliverBatch, numberOutbox, type Sql } from '@spike/platform';
 import { loadConfig } from '../src/config.ts';
 import { EventsModule } from '../src/events/events.module.ts';
-import { createLiveEmitter } from '../src/live/live-emitter.ts';
+import { createLiveSender } from '../src/live/live-emitter.ts';
+import { LiveGateway } from '../src/live/live.module.ts';
 import { postReservation, seedSheet, until, useApp } from './harness.ts';
 
 // nginx (docker compose) proxies localhost:8418 to the app this file serves on API_PORT.
@@ -16,15 +17,13 @@ const THROUGH_NGINX = 'http://localhost:8418';
 describe('live updates through nginx', () => {
   const ctx = useApp({ listenOn: API_PORT });
   let events: Sql;
-  let pool: ConfirmedEmitterPool;
-  let emit: ReturnType<typeof createLiveEmitter>;
+  let sender: ReturnType<typeof createLiveSender>;
   let clients: LiveClient[] = [];
   let worker: INestApplicationContext | undefined;
 
   beforeAll(() => {
     events = connect(loadConfig().EVENTS_DATABASE_URL);
-    pool = new ConfirmedEmitterPool(events);
-    emit = createLiveEmitter(pool);
+    sender = createLiveSender(events);
   });
   afterEach(async () => {
     for (const client of clients) client.close();
@@ -33,7 +32,7 @@ describe('live updates through nginx', () => {
     worker = undefined;
   });
   afterAll(async () => {
-    await pool.release();
+    await sender.release();
     await events.end();
   });
 
@@ -54,10 +53,14 @@ describe('live updates through nginx', () => {
     return consumer;
   }
 
-  /** Numbers, then delivers until our consumer has caught up. */
+  /**
+   * Numbers, then delivers until our consumer has caught up. Another publisher (another test file's
+   * worker) may hold the lock for a moment; numbering is retried until it isn't skipped, or an
+   * event could miss both our delivery and the replay's boundary.
+   */
   async function publish(consumer: string, hooks: { afterEmit?: () => void } = {}) {
-    await numberOutbox(events);
-    while ((await deliverBatch(events, pool, emit, { consumer, ...hooks })) > 0);
+    await until(() => numberOutbox(events), (result) => !result.skipped);
+    while ((await deliverBatch(events, sender, { consumer, ...hooks })) > 0);
   }
 
   async function reserve(workspaceId: string, sheetId: string) {
@@ -142,9 +145,37 @@ describe('live updates through nginx', () => {
     expect(stockB.applied).toEqual([]);
   });
 
-  it('refuses a connection without a valid workspace', async () => {
+  it('refuses a connection without a valid workspace, and the client stops there', async () => {
     const c = client('not-a-uuid');
-    await until(() => c.socket.connected, (up) => !up, 1_000);
-    await expect(c.socket.timeout(500).emitWithAck('subscribe', { topic: 'stock', cursor: 0 })).rejects.toThrow();
+    const error = await new Promise<Error>((resolve) => c.socket.once('connect_error', resolve));
+    expect(error.message).toBe('workspace-required');
+    expect(c.socket.active).toBe(false); // no reconnect loop
+  });
+
+  it('allows no transport but WebSocket on the server', async () => {
+    // A long-polling handshake through nginx, as a client without transports: ['websocket'] would try.
+    const res = await fetch(`${THROUGH_NGINX}/socket.io/?EIO=4&transport=polling`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ message: 'Transport unknown' });
+  });
+
+  it('resumes after a server-side disconnect, which needs an explicit reconnect', async () => {
+    const consumer = await ownConsumer();
+    const workspaceId = randomUUID();
+    const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 5);
+    const c = client(workspaceId);
+    const stock = await c.subscribe('stock');
+    let serverDisconnects = 0;
+    c.socket.on('disconnect', (reason) => reason === 'io server disconnect' && serverDisconnects++);
+
+    ctx.app.get(LiveGateway).server.disconnectSockets();
+    await until(() => serverDisconnects, (n) => n === 1);
+    await until(() => c.socket.connected, (up) => up);
+
+    // Only a resumed subscription is back in its room to receive this live.
+    const id = await reserve(workspaceId, sheetId);
+    await publish(consumer);
+    const applied = await until(() => stock.applied, (a) => a.length === 1);
+    expect(applied[0]!.payload.id).toBe(id);
   });
 });

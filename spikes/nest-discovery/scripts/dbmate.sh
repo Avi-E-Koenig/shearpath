@@ -3,6 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 env="${1:?usage: scripts/dbmate.sh <env> <dbmate args...>}"; shift
-docker compose --progress quiet run --rm -T \
+docker compose --progress quiet run --rm --no-deps -T \
   -e "DATABASE_URL=postgres://postgres:postgres@postgres:5432/shearpath_${env}?sslmode=disable" \
   dbmate "$@"

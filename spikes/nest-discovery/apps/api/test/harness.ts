@@ -6,7 +6,7 @@ import { afterAll, beforeAll } from 'vitest';
 import { connect, type Sql } from '@spike/platform';
 import { AppModule } from '../src/app.module.ts';
 import { SQL } from '../src/database.module.ts';
-import { PostgresIoAdapter } from '../src/live/live.module.ts';
+import { PostgresIoAdapter } from '../src/live/postgres-io.adapter.ts';
 
 // The superuser seeds and inspects across workspaces; the app connects as shearpath_app.
 export const adminUrl =
