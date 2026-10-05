@@ -1,0 +1,18 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "agentGuidance": false,
+  "tasks": {
+    "typecheck": {},
+    "lint": {},
+    "test": {
+      "cache": false,
+      "passThroughEnv": [
+        "POSTGRES_PASSWORD",
+        "APP_DB_PASSWORD",
+        "READONLY_DB_PASSWORD",
+        "DATABASE_URL",
+        "ADMIN_DATABASE_URL"
+      ]
+    }
+  }
+}
