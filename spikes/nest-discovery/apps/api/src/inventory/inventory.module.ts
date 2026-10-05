@@ -10,7 +10,8 @@ import { Workspace } from '../workspace.decorator.ts';
 
 // The one thin NestJS module wiring the framework-free inventory package (ADR 0017).
 @ApiHeader({ name: 'x-workspace-id', required: true, schema: headerSchema(WorkspaceId) })
-@ApiProblems(400)
+// Every operation can fail validation (400) or hit an unexpected error (500, `internal-error`).
+@ApiProblems(400, 500)
 @Controller('api/v1/inventory')
 class InventoryController {
   constructor(@Inject(SQL) private readonly sql: Sql) {}

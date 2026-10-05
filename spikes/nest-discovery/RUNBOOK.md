@@ -44,7 +44,13 @@ Roles are cluster-wide, so they are not in a migration. Set their passwords per 
    pnpm verify $ENV
    ```
 
-4. **If step 2 or 3 fails, reverse only what this batch added.** Compare `status-after` with `status-before`. Run `scripts/dbmate.sh $ENV rollback` once per migration the batch added, newest first, and stop at the first reverse that fails. `rollback` reverses the **highest applied version**, not the last one applied, so if the batch added a migration older than one already there, reverse it with its `-- migrate:down` SQL by hand instead. If reversing fails, write a forward fix. If that fails, restore the *before* backup over the environment:
+4. **If step 2 or 3 fails, reverse only what this batch added.** Compare `status-after` with `status-before`. Run `scripts/dbmate.sh $ENV rollback` once per migration the batch added, newest first, and stop at the first reverse that fails. `rollback` reverses the **highest applied version**, not the last one applied, so if the batch added a migration older than one already there, reverse that one with
+
+   ```shell
+   pnpm db:reverse $ENV <version>
+   ```
+
+   which runs its `-- migrate:down` SQL **and** deletes its row from `schema_migrations` in one transaction. Running the `down` SQL alone would leave the version recorded as applied, so a later `dbmate up` would skip it and `deploy:check` would count it. Then compare `dbmate status` with `status-before`: the applied set must match it exactly. If reversing fails, write a forward fix. If that fails, restore the *before* backup over the environment:
 
    ```shell
    docker compose exec -T postgres psql -U postgres -c "DROP DATABASE shearpath_$ENV WITH (FORCE)" -c "CREATE DATABASE shearpath_$ENV"

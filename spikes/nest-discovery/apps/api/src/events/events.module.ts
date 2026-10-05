@@ -7,7 +7,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { numberOutbox, type Sql } from '@spike/platform';
-import { loadConfig } from '../config.ts';
+import { loadConfig, requireSetting } from '../config.ts';
 import { DatabaseModule, SQL } from '../database.module.ts';
 import { StartupCheckModule } from '../startup-check.module.ts';
 
@@ -51,7 +51,7 @@ export class OutboxPublisher implements OnApplicationBootstrap, BeforeApplicatio
 }
 
 @Module({
-  imports: [DatabaseModule.forRoot((config) => config.EVENTS_DATABASE_URL), StartupCheckModule],
+  imports: [DatabaseModule.forRoot((config) => requireSetting(config.EVENTS_DATABASE_URL, 'EVENTS_DATABASE_URL')), StartupCheckModule],
   providers: [OutboxPublisher],
 })
 export class EventsModule {}

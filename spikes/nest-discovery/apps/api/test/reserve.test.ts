@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { reserve } from '@spike/inventory';
+import { InsufficientFreeStock, reserve } from '@spike/inventory';
 import {
   inUnitOfWork,
   readInWorkspace,
@@ -8,7 +8,7 @@ import {
   WorkspaceId,
   type WorkspaceTx,
 } from '@spike/platform';
-import { postReservation, seedSheet, useApp } from './harness.ts';
+import { postReservation, reservedTotal, seedSheet, useApp, useRaceBarrier } from './harness.ts';
 
 describe('POST /api/v1/inventory/reservations', () => {
   const ctx = useApp();
@@ -21,12 +21,7 @@ describe('POST /api/v1/inventory/reservations', () => {
     `;
   }
 
-  async function reservedOf(sheetId: string) {
-    const [row] = await ctx.admin<{ total: number }[]>`
-      select coalesce(sum(quantity), 0)::int as total from inventory.reservation where sheet_id = ${sheetId}
-    `;
-    return row!.total;
-  }
+  const reservedOf = (sheetId: string) => reservedTotal(ctx.admin, sheetId);
 
   // Raises a real SQLSTATE 40001 from the server inside the transaction.
   const failSerialization = (tx: WorkspaceTx) =>
@@ -59,6 +54,25 @@ describe('POST /api/v1/inventory/reservations', () => {
     expect(attempts).toBe(3);
     expect(reservation.quantity).toBe(1);
     expect(await reservedOf(sheetId)).toBe(1);
+  });
+
+  it("rolls back a retried attempt's reservation and event, not just reruns it", async () => {
+    const workspaceId = WorkspaceId.parse(randomUUID());
+    const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 5);
+    let attempts = 0;
+
+    // The first attempt writes its reservation and outbox event, then hits a real 40001.
+    const reservation = await inUnitOfWork(ctx.sql, workspaceId, async (tx) => {
+      attempts++;
+      const made = await reserve(tx, { sheetId, quantity: 1 });
+      if (attempts === 1) await failSerialization(tx);
+      return made;
+    });
+
+    // At least the forced retry; a busy run can add a real 40001, which is retried too.
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(await reservedOf(sheetId)).toBe(1);
+    expect(await outboxOf(workspaceId)).toEqual([{ type: 'ReservationMade', payload: reservation }]);
   });
 
   it('fails with a clear error past the retry limit', async () => {
@@ -122,5 +136,32 @@ describe('POST /api/v1/inventory/reservations', () => {
 
   it('refuses an invalid command', async () => {
     await post(randomUUID(), { sheetId: 'nope', quantity: 0 }).expect(400);
+  });
+});
+
+/** The race with overlapping reads guaranteed by the barrier, not left to the scheduler. */
+describe('two reservations whose free-stock reads overlap', () => {
+  const ctx = useApp();
+  const barrier = useRaceBarrier(ctx);
+
+  it('lets exactly one take the last sheet; the other retries and is refused', async () => {
+    const workspaceId = WorkspaceId.parse(randomUUID());
+    const sheetId = await seedSheet(ctx.admin, workspaceId, 'steel 2mm', 1);
+    let attempts = 0;
+
+    const results = await barrier.race(workspaceId, 2, () =>
+      [1, 2].map(() =>
+        inUnitOfWork(ctx.sql, workspaceId, (tx) => {
+          attempts++;
+          return reserve(tx, { sheetId, quantity: 1 });
+        }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(refused.reason).toBeInstanceOf(InsufficientFreeStock);
+    expect(attempts).toBeGreaterThanOrEqual(3); // the loser saw a conflict and retried
+    expect(await reservedTotal(ctx.admin, sheetId)).toBe(1);
   });
 });

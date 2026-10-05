@@ -1,7 +1,7 @@
-import { cp, mkdir, readFile, rm } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import postgres from 'postgres';
 import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, psql } from './docker.ts';
-import { databaseUrl, dbRoot, schemaFile } from './paths.ts';
+import { databaseUrl, dbRoot, migrationsDir, schemaFile } from './paths.ts';
 import { assertMigrated, migrationFiles, MissingMigrations, recordedRequiredMigrations } from './required.ts';
 
 /** Lines only in `expected` (-) and only in `actual` (+): enough to see what drifted. */
@@ -64,4 +64,24 @@ export async function deployCheck(database: string, required?: string[]): Promis
     await sql.end();
   }
   await schemaCheck(database, 'shearpath_readonly');
+}
+
+/**
+ * Reverses one applied migration by hand (RUNBOOK step 4): its `-- migrate:down` SQL and the
+ * removal of its row from schema_migrations, in one transaction, so the database never shows the
+ * schema reversed but the version still applied, or the reverse. For the case `dbmate rollback`
+ * can't handle: it only reverses the highest applied version, and a batch can add an older one.
+ */
+export async function reverseMigration(database: string, version: string, dir = migrationsDir): Promise<void> {
+  if (!/^\d+$/.test(version)) throw new Error(`${version} is not a migration version`);
+  const file = (await readdir(dir)).find((f) => f.startsWith(`${version}_`) && f.endsWith('.sql'));
+  if (!file) throw new Error(`no migration file for ${version} in ${dir}`);
+  const down = /^-- migrate:down[^\n]*\n([\s\S]*)/m.exec(await readFile(`${dir}${file}`, 'utf8'))?.[1]?.trim();
+  if (!down) throw new Error(`${file} has no -- migrate:down section`);
+  const applied = await psql(database, `SELECT count(*) FROM public.schema_migrations WHERE version = '${version}'`);
+  if (applied.trim() !== '1') throw new Error(`${version} is not applied in ${database}`);
+  // The version is digits only (checked above), so it is safe in the statement text.
+  await psql(database, `${down}\n;\nDELETE FROM public.schema_migrations WHERE version = '${version}';`, {
+    singleTransaction: true,
+  });
 }
