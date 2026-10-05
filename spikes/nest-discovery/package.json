@@ -7,8 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "pnpm install && pnpm db:test && pnpm turbo",
+    "check": "pnpm install && pnpm env:init && pnpm db:test && pnpm turbo",
     "turbo": "turbo run typecheck lint test --concurrency=2",
+    "env:init": "bash scripts/env-init.sh",
     "db:test": "bash scripts/db-test.sh",
     "lint": "eslint .",
     "generate": "pnpm --filter @spike/api openapi && pnpm --filter @spike/api-client generate"

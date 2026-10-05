@@ -12,7 +12,9 @@ pnpm check    # install, start PostgreSQL 18, recreate and migrate the test data
 pnpm generate # regenerate the OpenAPI document from the controllers, then the typed client from it
 ```
 
-`pnpm check` is `pnpm install`, then `pnpm db:test` ([scripts/db-test.sh](scripts/db-test.sh)), then `turbo run typecheck lint test --concurrency=2`. PostgreSQL listens on `localhost:5418` and keeps its data in tmpfs. `docker compose down` stops it.
+`pnpm check` is `pnpm install`, then `pnpm env:init`, then `pnpm db:test` ([scripts/db-test.sh](scripts/db-test.sh)), then `turbo run typecheck lint test --concurrency=2`. PostgreSQL listens on `localhost:5418` only and keeps its data in tmpfs. `docker compose down` stops it.
+
+No password is committed, not even a local default (ADR 0021). `pnpm env:init` writes a gitignored `.env` with random values the first time; [.env.example](.env.example) lists the names. CI sets the same names from GitHub secrets, and variables already set win over `.env`.
 
 ## Layout
 

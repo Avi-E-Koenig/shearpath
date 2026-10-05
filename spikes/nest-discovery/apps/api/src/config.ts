@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 const Config = z.object({
-  DATABASE_URL: z.string().default('postgres://shearpath_app:app@localhost:5418/shearpath_test'),
+  // No default: credentials come only from the environment (ADR 0021).
+  DATABASE_URL: z.string(),
 });
 export type Config = z.infer<typeof Config>;
 

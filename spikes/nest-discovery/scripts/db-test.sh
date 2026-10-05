@@ -3,6 +3,7 @@
 # Test databases are fixtures, not environments (ADR 0019), so this runs unattended.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/env.sh
 
 docker compose up -d --wait postgres
 
@@ -15,4 +16,7 @@ docker compose run --rm dbmate --no-dump-schema create
 docker compose run --rm dbmate up   # also writes db/schema.sql
 
 # Login passwords are per environment, so they stay out of the migrations.
-psql_admin -q -c "ALTER ROLE shearpath_app PASSWORD 'app'" -c "ALTER ROLE shearpath_readonly PASSWORD 'readonly'"
+psql_admin -q -v app="$APP_DB_PASSWORD" -v readonly="$READONLY_DB_PASSWORD" <<'SQL'
+ALTER ROLE shearpath_app PASSWORD :'app';
+ALTER ROLE shearpath_readonly PASSWORD :'readonly';
+SQL
