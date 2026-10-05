@@ -1,25 +1,30 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Module, Post } from '@nestjs/common';
-import { listSheets, reserve, ReserveSheet, type Reservation, type Sheet } from '@spike/inventory';
+import { Body, Controller, Get, Inject, Module, Post } from '@nestjs/common';
+import { ApiHeader } from '@nestjs/swagger';
+import { ZodResponse } from 'nestjs-zod';
+import { listSheets, reserve } from '@spike/inventory';
 import { inUnitOfWork, readInWorkspace, type Sql, type WorkspaceId } from '@spike/platform';
 import { SQL } from '../database.module.ts';
+import { ApiProblems, Reservation, ReserveSheet, Sheet } from '../dtos.ts';
 import { Workspace } from '../workspace.decorator.ts';
 
 // The one thin NestJS module wiring the framework-free inventory package (ADR 0017).
+@ApiHeader({ name: 'x-workspace-id', required: true, schema: { type: 'string', format: 'uuid' } })
+@ApiProblems(400)
 @Controller('api/v1/inventory')
 class InventoryController {
   constructor(@Inject(SQL) private readonly sql: Sql) {}
 
   @Get('sheets')
-  sheets(@Workspace() workspaceId: WorkspaceId): Promise<Sheet[]> {
+  @ZodResponse({ status: 200, type: [Sheet] })
+  sheets(@Workspace() workspaceId: WorkspaceId) {
     return readInWorkspace(this.sql, workspaceId, listSheets);
   }
 
   @Post('reservations')
-  @HttpCode(201)
-  reserve(@Workspace() workspaceId: WorkspaceId, @Body() body: unknown): Promise<Reservation> {
-    const command = ReserveSheet.safeParse(body);
-    if (!command.success) throw new BadRequestException(command.error.issues);
-    return inUnitOfWork(this.sql, workspaceId, (tx) => reserve(tx, command.data));
+  @ZodResponse({ status: 201, type: Reservation })
+  @ApiProblems(404, 409, 503)
+  reserve(@Workspace() workspaceId: WorkspaceId, @Body() command: ReserveSheet) {
+    return inUnitOfWork(this.sql, workspaceId, (tx) => reserve(tx, command));
   }
 }
 

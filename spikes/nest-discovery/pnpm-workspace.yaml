@@ -16,3 +16,5 @@ minimumReleaseAgeExclude:
   - typescript-eslint@8.71.1
 allowBuilds:
   '@swc/core': true
+  # Download telemetry pulled in by swagger-ui-dist; not needed.
+  '@scarf/scarf': false

@@ -9,6 +9,7 @@ Needs Node 24, Corepack (for the pinned pnpm) and Docker.
 ```shell
 cd spikes/nest-discovery
 pnpm check    # install, start PostgreSQL 18, recreate and migrate the test database, then typecheck, lint and test
+pnpm generate # regenerate the OpenAPI document from the controllers, then the typed client from it
 ```
 
 `pnpm check` is `pnpm install`, then `pnpm db:test` ([scripts/db-test.sh](scripts/db-test.sh)), then `turbo run typecheck lint test --concurrency=2`. PostgreSQL listens on `localhost:5418` and keeps its data in tmpfs. `docker compose down` stops it.
@@ -17,6 +18,8 @@ pnpm check    # install, start PostgreSQL 18, recreate and migrate the test data
 
 ```text
 apps/api/             NestJS 12 on Express; one thin module per package
+packages/api-client/  the OpenAPI document and the typed client generated from it
+packages/contracts/   REST schemas in zod, including problem details (no NestJS)
 packages/platform/    connection and workspace-scoped transactions (no NestJS)
 packages/inventory/   the sheet slice: SQL and zod row schemas (no NestJS)
 checks/               lint-boundary and Turborepo checks
@@ -59,3 +62,15 @@ db/migrations/        dbmate migrations, each with a reverse
 | Command idempotency (ADRs 0006, 0011) | deferred to #50 | The reserve command takes no `Idempotency-Key` yet, so a resent POST reserves twice. Events carry no schema version yet either; that waits for the skeleton. |
 | Domain errors stay plain classes (ADR 0017) | **keep** | One NestJS exception filter in `api` maps them to HTTP statuses, so `inventory` imports nothing from NestJS. #48 turns the bodies into problem details. |
 | Migrations as `shearpath_migrator` (ADR 0020) | **change** (who creates schemas) | `shearpath_migrator` has no `CREATE` on the database, so `CREATE SCHEMA` under `SET ROLE` fails; the superuser has to create each schema `AUTHORIZATION shearpath_migrator`. dbmate also printed `Applied:` for the failing migration before reporting the error and rolling it back. Read the exit code, not the log. |
+
+### Contracts from zod to OpenAPI to a typed client ([#48](https://github.com/Avi-E-Koenig/shearpath/issues/48))
+
+Request and response schemas live once in `packages/contracts`. `api` turns them into nestjs-zod DTOs, which validate requests and serialize responses. The same DTOs produce [the OpenAPI document](packages/api-client/openapi.json), and openapi-typescript and openapi-fetch turn that into the client. [apps/api/test/contract.test.ts](apps/api/test/contract.test.ts) covers validation, problem details, drift and the client against a running app. [packages/api-client/test/breaking-change.test.ts](packages/api-client/test/breaking-change.test.ts) renames a response field and checks that the consumer code stops type-checking.
+
+| Item | Verdict | What surprised us |
+|---|---|---|
+| nestjs-zod validation and serialization (ADRs 0012, 0017) | **keep**, watch the peer range | nestjs-zod 5.5 declares peers only up to NestJS 11 and `@nestjs/swagger` 11, but it works unchanged on 12 (pnpm warns). `@ZodResponse` sets the status, the serializer and the OpenAPI response in one decorator; without an explicit `status` it documents the response as `default`, and openapi-fetch then types `data` as `never`. A `@Body()` DTO needs `design:paramtypes`, which also works without swc. |
+| zod schemas named once (ADR 0012) | **change** (where names come from) | A root `.meta({ id })` makes zod emit the root as a `$ref` into `$defs`, and nestjs-zod 5.5's `cleanupOpenApiDoc` then rejects it ("multiple schemas with name `Sheet_Output`"). OpenAPI component names come from the DTO class names instead, so the classes drop the `Dto` suffix. Response components get an `_Output` suffix. |
+| OpenAPI generated, one command (ADR 0012) | **keep** | `pnpm generate` boots the Nest app without listening (postgres.js connects lazily, so no database is needed), writes the document, then regenerates the client types. The script runs through `@swc-node/register`, because Node's own type stripping can't run decorators. A test fails when the committed document drifts from the code. pnpm also flagged `@scarf/scarf`, download telemetry pulled in by `swagger-ui-dist`; its install script is denied in `pnpm-workspace.yaml`. |
+| Typed client: openapi-typescript and openapi-fetch (ADR 0012) | **keep** | Both are small and explicit: one generated types file and a 6 kB fetch wrapper. Problem bodies come back typed in `error`. openapi-typescript 7 declares a peer of TypeScript 5 but runs fine on 6. |
+| Problem details for every error (ADR 0012) | **keep** | One catch-all filter in `api` turns validation errors, domain errors, a missing workspace and unknown routes into `application/problem+json` with a stable `code` from a zod enum in `contracts`. So clients branch on `code`, never on message text. |
