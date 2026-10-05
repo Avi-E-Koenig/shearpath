@@ -2,6 +2,43 @@
 
 Spike for [issue #38](https://github.com/Avi-E-Koenig/shearpath/issues/38): a small, throwaway proof that every technology the walking skeleton ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)) relies on works together end to end. It is its own pnpm workspace, outside any build graph. Each ticket adds a slice, and records a **keep** or **change** verdict for each item it covers.
 
+## Summary
+
+Every item from #38, the one command that runs it, and the verdict. All of them together: `pnpm check`. Each command starts PostgreSQL 18 and nginx in Docker and rebuilds the test database first where it needs one. The detail and the surprises are under [Verdicts](#verdicts), per ticket.
+
+| #38 item | Command | Verdict |
+|---|---|---|
+| NestJS structure: thin modules over framework-free packages, `@nestjs/*` banned in `packages/` | `pnpm item:structure` | **keep**, with NestJS pinned at 12 (ESM only) and packages limited to erasable syntax (D1, D14) |
+| Contracts: zod → nestjs-zod → OpenAPI → typed client, problem details, `Idempotency-Key` | `pnpm item:contracts` | **keep**; OpenAPI names come from DTO class names; event payloads need their own schemas (D8, D14) |
+| Data access: postgres.js, zod-parsed rows, `SERIALIZABLE` with retry, `SET LOCAL` workspace, `shearpath_app` | `pnpm item:data-access` | **keep**, with one RLS helper function (D3) and a decision on the reservation backstop (D4) |
+| Idempotency: key, request hash, stored response | `pnpm item:idempotency` | **change**: the interceptor can't store; the unit of work does (D9); refusals open (D10) |
+| Live updates: outbox → `events` → emitter → room, WebSocket only, nginx, replay, duplicates dropped | `pnpm item:live-updates` | **change**: the current emitter and adapter don't interoperate (D12) |
+| Standalone worker: shares config, logging and database; refuses to start without its migrations | `pnpm item:worker` | **keep**, with a fourth database role for the publisher (D11) |
+| Migrations: dbmate with reverses, round trip, `schema.sql` check, `deploy:check`, the manual flow | `pnpm item:migrations` | **change**: roles to a per-cluster bootstrap, snapshot by `pg_dump` with grants, who creates schemas (D5, D6, D7, D13) |
+| Tests: Vitest against PostgreSQL 18, the race for the last sheet | `pnpm item:tests` | **keep** Vitest; `unplugin-swc` turned out unnecessary (D2) |
+| Monorepo: pnpm workspaces and Turborepo with capped concurrency | `pnpm item:monorepo` | **keep** |
+
+### Decisions for #53
+
+Each **change** verdict needs your decision before it goes into its ADR and `docs/architecture.md`. My recommendation comes first.
+
+| | Decision | Recommendation | ADRs |
+|---|---|---|---|
+| D1 | Pin NestJS 12, which is ESM only | Yes | 0017 |
+| D2 | Drop `unplugin-swc` from Vitest; keep swc only to run the apps | Yes | 0017 |
+| D3 | Every policy and column default uses one SQL function, `platform.current_workspace_id()`, with the `nullif` fix | Yes | 0015, 0020 |
+| D4 | A backstop for reservations as claims: a `reserved` balance column with `check (reserved <= quantity)`, or `SERIALIZABLE` alone | Add the column, as ADR 0011's "second line" expects | 0004, 0011 |
+| D5 | Who creates schemas: the superuser inside migrations, or `shearpath_migrator` after the bootstrap grants it `CREATE` on the database | The bootstrap grant, so migrations run wholly as the migrator | 0019, 0020 |
+| D6 | Roles live in a per-cluster bootstrap (`db/roles.sql`), not a migration | Yes | 0019, 0020 |
+| D7 | The schema snapshot is a normalized `pg_dump` with owners and grants; dbmate's dump is off | Yes | 0019 |
+| D8 | Events get their own versioned payload schemas in `contracts`, separate from REST shapes | Yes | 0012, architecture |
+| D9 | Idempotency: the interceptor reads the key and target; storage happens inside the command's unit of work, hashing the parsed command | Yes | 0012, architecture |
+| D10 | Store domain refusals (for example `409`) under the key, so a retry gets the original answer | Yes, as ADR 0012's "returns the original result" | 0012 |
+| D11 | A fourth role, `shearpath_events`, with a cross-workspace policy on the outbox only | Yes | 0020 |
+| D12 | Live delivery: pin adapter 0.3.1 with emitter 0.1.1, or keep the current adapter and send its message with our own `pg_notify` | Our own sender: awaitable, current adapter, can share the checkpoint's transaction | 0013 |
+| D13 | Forced RLS applies to workspace data; transport and consumer tables are exempt | Yes | 0020 |
+| D14 | Rules for the skeleton: packages use erasable syntax only; OpenAPI names come from DTO class names; every `docker compose run` passes `--no-deps`; services take the workspace from the session, not the handshake | Yes | 0016, 0017, architecture |
+
 ## Run it
 
 Needs Node 24, Corepack (for the pinned pnpm) and Docker.
