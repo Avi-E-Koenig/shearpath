@@ -24,5 +24,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0018](0018-raw-sql-with-postgres-js.md) | Data access is raw SQL through postgres.js, with zod-checked rows | Accepted |
 | [0019](0019-manual-reversible-migrations-with-dbmate.md) | Migrations are reversible SQL files applied by a person, one environment at a time | Accepted |
 | [0020](0020-database-roles-and-forced-rls.md) | Separate database roles, with row-level security forced on every table | Accepted |
+| [0021](0021-secrets-from-the-environment.md) | Secrets come only from the environment: GitHub secrets for CI and deploys, a generated `.env` locally | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
