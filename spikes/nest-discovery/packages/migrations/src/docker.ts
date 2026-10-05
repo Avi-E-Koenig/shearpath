@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { dbRoot, migrationsDir, spikeRoot } from './paths.ts';
+import { dbRoot, migrationsDir, secret, spikeRoot } from './paths.ts';
 
 // The spike runs PostgreSQL and dbmate in Docker Compose, so every tool call goes through it.
 
@@ -35,7 +35,7 @@ export function dbmate(database: string, args: string[], dir = migrationsDir): P
   if (!dir.startsWith(dbRoot)) throw new Error(`${dir} is not under db/, so the dbmate container can't see it`);
   return compose([
     'run', '--rm', '-T',
-    '-e', `DATABASE_URL=postgres://postgres:postgres@postgres:5432/${database}?sslmode=disable`,
+    '-e', `DATABASE_URL=postgres://postgres:${secret('POSTGRES_PASSWORD')}@postgres:5432/${database}?sslmode=disable`,
     'dbmate', '--migrations-dir', `/db/${dir.slice(dbRoot.length)}`, ...args,
   ]);
 }
