@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./document": "./src/document.ts"
   },
   "scripts": {
-    "generate": "openapi-typescript openapi.json -o src/schema.ts",
+    "generate": "node scripts/generate-types.ts",
     "typecheck": "tsc -p .",
     "lint": "eslint .",
     "test": "vitest run"

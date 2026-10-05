@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient } from '@spike/api-client';
+import { openApiDocument } from '@spike/api-client/document';
 import { Problem } from '@spike/contracts';
 import { buildOpenApiDocument } from '../src/openapi.ts';
 import { seedSheet, useApp } from './harness.ts';
@@ -38,6 +39,16 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
       expect(Problem.parse(res.body)).toMatchObject({ code: 'insufficient-free-stock', status: 409 });
     });
 
+    it('keeps the status of a framework error, such as malformed JSON', async () => {
+      const res = await request(ctx.app.getHttpServer())
+        .post('/api/v1/inventory/reservations')
+        .set('x-workspace-id', randomUUID())
+        .set('content-type', 'application/json')
+        .send('{bad')
+        .expect(400);
+      expect(Problem.parse(res.body).code).toBe('bad-request');
+    });
+
     it('answers an unknown route with a problem too', async () => {
       const res = await request(ctx.app.getHttpServer()).get('/api/v1/nope').expect(404);
       expect(Problem.parse(res.body).code).toBe('not-found');
@@ -45,9 +56,7 @@ describe('contracts: zod → validation, OpenAPI and a typed client', () => {
   });
 
   it('matches the committed OpenAPI document (regenerate with `pnpm generate`)', async () => {
-    const committed = JSON.parse(
-      await readFile(new URL('../../../packages/api-client/openapi.json', import.meta.url), 'utf8'),
-    );
+    const committed = JSON.parse(await readFile(openApiDocument, 'utf8'));
     expect(buildOpenApiDocument(ctx.app)).toEqual(committed);
   });
 

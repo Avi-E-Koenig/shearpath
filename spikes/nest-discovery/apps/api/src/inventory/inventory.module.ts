@@ -1,14 +1,18 @@
 import { Body, Controller, Get, Inject, Module, Post } from '@nestjs/common';
-import { ApiHeader } from '@nestjs/swagger';
+import { ApiHeader, type ApiHeaderOptions } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 import { listSheets, reserve } from '@spike/inventory';
-import { inUnitOfWork, readInWorkspace, type Sql, type WorkspaceId } from '@spike/platform';
+import { inUnitOfWork, readInWorkspace, type Sql, WorkspaceId } from '@spike/platform';
+import { z } from 'zod';
 import { SQL } from '../database.module.ts';
 import { ApiProblems, Reservation, ReserveSheet, Sheet } from '../dtos.ts';
 import { Workspace } from '../workspace.decorator.ts';
 
 // The one thin NestJS module wiring the framework-free inventory package (ADR 0017).
-@ApiHeader({ name: 'x-workspace-id', required: true, schema: { type: 'string', format: 'uuid' } })
+// The header's schema comes from the same zod schema the decorator parses with.
+const workspaceHeader = z.toJSONSchema(WorkspaceId, { io: 'input' }) as ApiHeaderOptions['schema'];
+
+@ApiHeader({ name: 'x-workspace-id', required: true, schema: workspaceHeader })
 @ApiProblems(400)
 @Controller('api/v1/inventory')
 class InventoryController {

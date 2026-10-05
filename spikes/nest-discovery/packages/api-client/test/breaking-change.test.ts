@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import openapiTS, { astToString } from 'openapi-typescript';
 import { afterAll, describe, expect, it } from 'vitest';
+import { generateTypes } from '../scripts/generate-types.ts';
 
 const pkg = fileURLToPath(new URL('..', import.meta.url));
 const scratch = `${pkg}.break/`;
@@ -12,7 +12,8 @@ const scratch = `${pkg}.break/`;
 async function typecheckAgainst(doc: object): Promise<string> {
   await rm(scratch, { recursive: true, force: true });
   await mkdir(`${scratch}src`, { recursive: true });
-  await writeFile(`${scratch}src/schema.ts`, astToString(await openapiTS(doc as never)));
+  await writeFile(`${scratch}src/schema.ts`, await generateTypes(doc));
+  await cp(`${pkg}src/index.ts`, `${scratch}src/index.ts`);
   await cp(`${pkg}test/usage.ts`, `${scratch}test/usage.ts`);
   await writeFile(`${scratch}tsconfig.json`, JSON.stringify({ extends: '../tsconfig.json', include: ['src', 'test'] }));
   try {
@@ -25,6 +26,11 @@ async function typecheckAgainst(doc: object): Promise<string> {
 
 describe('the generated client', () => {
   afterAll(() => rm(scratch, { recursive: true, force: true }));
+
+  it('matches the committed document (regenerate with `pnpm generate`)', async () => {
+    const doc = JSON.parse(await readFile(`${pkg}openapi.json`, 'utf8'));
+    expect(await readFile(`${pkg}src/schema.ts`, 'utf8')).toBe(await generateTypes(doc));
+  });
 
   it('type-checks against the current document', async () => {
     const doc = JSON.parse(await readFile(`${pkg}openapi.json`, 'utf8'));

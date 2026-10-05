@@ -7,7 +7,7 @@ import { InsufficientFreeStock, SheetNotFound } from '@spike/inventory';
 import { SerializationRetriesExhausted } from '@spike/platform';
 import { WorkspaceRequired } from './workspace.decorator.ts';
 
-const known: [new (...args: never[]) => Error, number, ProblemCode][] = [
+const domainErrorProblems: [new (...args: never[]) => Error, number, ProblemCode][] = [
   [WorkspaceRequired, 400, 'workspace-required'],
   [SheetNotFound, 404, 'sheet-not-found'],
   [InsufficientFreeStock, 409, 'insufficient-free-stock'],
@@ -30,9 +30,14 @@ function toProblem(error: unknown): Problem {
       errors: issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     };
   }
-  const match = known.find(([type]) => error instanceof type);
+  const match = domainErrorProblems.find(([type]) => error instanceof type);
   if (match) return problem(match[1], match[2], (error as Error).message);
-  if (error instanceof HttpException && error.getStatus() === 404) return problem(404, 'not-found');
+  if (error instanceof HttpException) {
+    // Framework errors, such as malformed JSON (400) or an unknown route (404), keep their status.
+    const status = error.getStatus();
+    if (status === 404) return problem(404, 'not-found');
+    if (status < 500) return problem(status, 'bad-request', error.message);
+  }
   return problem(500, 'internal-error');
 }
 

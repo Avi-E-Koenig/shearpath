@@ -3,6 +3,7 @@ import { z } from 'zod';
 /** Stable, machine-readable error codes (ADR 0012). */
 export const ProblemCode = z.enum([
   'validation-failed',
+  'bad-request',
   'workspace-required',
   'sheet-not-found',
   'insufficient-free-stock',
