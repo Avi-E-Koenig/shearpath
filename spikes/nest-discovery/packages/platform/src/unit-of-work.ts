@@ -5,8 +5,10 @@ import { scopeToWorkspace, type WorkspaceId, type WorkspaceTx } from './workspac
 const SERIALIZATION_FAILURE = '40001';
 
 export class SerializationRetriesExhausted extends Error {
-  constructor(readonly attempts: number, options: { cause: unknown }) {
+  readonly attempts: number;
+  constructor(attempts: number, options: { cause: unknown }) {
     super(`Gave up after ${attempts} attempts: the transaction kept conflicting with concurrent ones`, options);
+    this.attempts = attempts;
   }
 }
 

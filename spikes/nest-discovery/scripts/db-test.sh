@@ -16,4 +16,5 @@ docker compose run --rm dbmate create
 docker compose run --rm dbmate up
 
 # Login passwords are per environment, so they stay out of the migrations.
-psql_admin -q -c "ALTER ROLE shearpath_app PASSWORD 'app'" -c "ALTER ROLE shearpath_readonly PASSWORD 'readonly'"
+psql_admin -q -c "ALTER ROLE shearpath_app PASSWORD 'app'" -c "ALTER ROLE shearpath_events PASSWORD 'events'" \
+  -c "ALTER ROLE shearpath_readonly PASSWORD 'readonly'"

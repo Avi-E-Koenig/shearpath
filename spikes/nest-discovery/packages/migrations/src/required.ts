@@ -26,3 +26,17 @@ export async function missingMigrations(sql: postgres.Sql, required: string[]): 
   const applied = new Set(rows.map((r) => r.version));
   return required.filter((version) => !applied.has(version));
 }
+
+export class MissingMigrations extends Error {
+  readonly missing: string[];
+  constructor(missing: string[]) {
+    super(`missing required migrations: ${missing.join(', ')}`);
+    this.missing = missing;
+  }
+}
+
+/** The services' startup check and the first half of deploy:check: every required version applied. */
+export async function assertMigrated(sql: postgres.Sql, required: string[]): Promise<void> {
+  const missing = await missingMigrations(sql, required);
+  if (missing.length > 0) throw new MissingMigrations(missing);
+}

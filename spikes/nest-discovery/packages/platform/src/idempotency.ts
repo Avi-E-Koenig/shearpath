@@ -10,8 +10,10 @@ export interface CommandTarget {
 }
 
 export class IdempotencyKeyReused extends Error {
-  constructor(readonly key: string) {
+  readonly key: string;
+  constructor(key: string) {
     super(`Idempotency-Key ${key} was already used for a different request`);
+    this.key = key;
   }
 }
 

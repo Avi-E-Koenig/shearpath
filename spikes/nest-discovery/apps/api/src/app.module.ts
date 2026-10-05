@@ -6,7 +6,7 @@ import { InventoryModule } from './inventory/inventory.module.ts';
 import { ProblemDetailsFilter } from './problem-details.filter.ts';
 
 @Module({
-  imports: [DatabaseModule, InventoryModule],
+  imports: [DatabaseModule.forRoot((config) => config.DATABASE_URL), InventoryModule],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },

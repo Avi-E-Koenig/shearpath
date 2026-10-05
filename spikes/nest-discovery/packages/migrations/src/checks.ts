@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import postgres from 'postgres';
 import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, psql } from './docker.ts';
 import { databaseUrl, dbRoot, schemaFile } from './paths.ts';
-import { migrationFiles, missingMigrations, recordedRequiredMigrations } from './required.ts';
+import { assertMigrated, migrationFiles, MissingMigrations, recordedRequiredMigrations } from './required.ts';
 
 /** Lines only in `expected` (-) and only in `actual` (+): enough to see what drifted. */
 function lineDiff(expected: string, actual: string): string {
@@ -57,8 +57,9 @@ export async function schemaCheck(database: string, user = 'postgres'): Promise<
 export async function deployCheck(database: string, required?: string[]): Promise<void> {
   const sql = postgres(databaseUrl(database, 'shearpath_readonly'), { max: 1 });
   try {
-    const missing = await missingMigrations(sql, required ?? (await recordedRequiredMigrations()));
-    if (missing.length > 0) throw new Error(`${database}: missing required migrations: ${missing.join(', ')}`);
+    await assertMigrated(sql, required ?? (await recordedRequiredMigrations()));
+  } catch (error) {
+    throw error instanceof MissingMigrations ? new Error(`${database}: ${error.message}`) : error;
   } finally {
     await sql.end();
   }

@@ -7,7 +7,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:no-swc": "NO_SWC=1 vitest run",
-    "openapi": "node --import @swc-node/register/esm-register scripts/openapi.ts"
+    "openapi": "node --import @swc-node/register/esm-register scripts/openapi.ts",
+    "start": "node --import @swc-node/register/esm-register src/main.ts",
+    "events": "node --import @swc-node/register/esm-register src/events/main.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.1.2",
@@ -16,6 +18,7 @@
     "@nestjs/swagger": "^12.0.2",
     "@spike/contracts": "workspace:*",
     "@spike/inventory": "workspace:*",
+    "@spike/migrations": "workspace:*",
     "@spike/platform": "workspace:*",
     "nestjs-zod": "^5.5.0",
     "reflect-metadata": "^0.2.2",

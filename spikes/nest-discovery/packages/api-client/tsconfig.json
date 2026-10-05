@@ -4,7 +4,8 @@
     "lib": [
       "es2024",
       "dom"
-    ]
+    ],
+    "erasableSyntaxOnly": true
   },
   "include": [
     "src",
