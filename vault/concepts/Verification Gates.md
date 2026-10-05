@@ -3,7 +3,7 @@ type: concept
 status: accepted
 release: A
 sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[First Demo PRD]]"]
-updated: 2026-09-29
+updated: 2026-10-05
 ---
 # Verification Gates
 
@@ -11,18 +11,22 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
 
 | Gate | Example |
 |---|---|
-| Conservation | 10 received, 2 issued and consumed, 8 remain; output geometry matches two sheets; scrap count typed separately |
+| Conservation | 10 taken in, 2 issued and consumed, 8 remain; output geometry matches two sheets; scrap count typed separately |
 | Two-sided transfer | Concurrent or retried dispatch and receipt cause one movement per side; station can't process before receipt |
 | Mixed output | One run links both orders to the same raw lot without deducting it twice |
 | Role and claim | Two competing claims yield one owner; a former owner can't act after an accepted takeover |
 | Failure isolation | Label or notification failure leaves committed stock intact, with a visible retryable exception |
 | Projection | Manager figures reconcile with ledger and reports after replay |
 | Evolution | Older import, movement and event fixtures stay readable after an additive schema change |
+| Live delivery | An event arriving during replay or subscription setup reaches the client once and in order; a sender crash before the emit or before its checkpoint still delivers; adapter loss forces a replay |
+| Database rules | Row-level security hides other workspaces; ledger lines can't be updated or deleted; the app role can't bypass row-level security |
+| Migrations | Every migration survives a round trip; a failed batch is reversed only as far as it got; the committed schema snapshot matches |
 
 ## Rules
-- The [[Two-Order Guillotine Scenario]] balance table is the primary reconciliation test; balances must match after every step.
+- The [[Two-Order Guillotine Scenario]] balance table is the primary reconciliation test; balances must match after every command that touches the ledger.
 - Also cover transaction rollback, unit-safe processing, and correction dependencies.
 
 ## Related
+- [Architecture §7, testing strategy](../../docs/architecture.md)
 - [[Idempotent Command]]
 - [[Contract Evolution]]

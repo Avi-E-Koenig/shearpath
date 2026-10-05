@@ -5,7 +5,6 @@ Questions settled or deliberately left open. Original decision numbers from the 
 ## Open or proposed
 - [[Assembly Scope]]
 - [[Dimension Units and Precision]]
-- [[Initial Technical Stack]]
 - [[Inventory Loss Approval Thresholds]]
 - [[Product Market Validation]]
 - [[Reject and Rework Disposition]]
@@ -22,6 +21,7 @@ Questions settled or deliberately left open. Original decision numbers from the 
 - [[Demo Material]]
 - [[External Labeling Service]]
 - [[First Exception Script]]
+- [[Initial Technical Stack]]
 - [[Label Outage Policy]]
 - [[Layout Optimization Objective]]
 - [[Lot Consolidation Rule]]

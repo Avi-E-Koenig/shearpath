@@ -3,7 +3,7 @@ type: concept
 status: accepted
 release: A
 sources: ["[[Original Draft PRD]]", "[[Technical Specification]]"]
-updated: 2026-09-29
+updated: 2026-10-05
 ---
 # Contract Evolution
 
@@ -17,7 +17,7 @@ New fields, station types, routes, rules and integrations should normally arrive
 - Core stock, geometry, allocation and lineage stay typed and queryable; genuinely variable attributes may use validated namespaced extensions.
 - **API:** versioned (`/api/v1`) with explicit schemas, error codes, pagination, idempotency and unit conventions. Additive changes only within a version; breaking changes get a new version and a migration window. Clients tolerate unknown optional fields and states but never act on an unknown state.
 - **Events:** versioned payloads with upcasters, so current projections can be rebuilt from history.
-- **Change procedure:** classify each change as additive, new revision or breaking. Migrations preserve old IDs and values, backfill only reliably derivable facts, and mark unknown history as unknown. Keep old and new readers during rollout.
+- **Change procedure:** classify each change as additive, new revision or breaking. Migrations preserve old IDs and values, backfill only reliably derivable facts, and mark unknown history as unknown. Keep old and new readers during rollout. Schema migrations are reversible SQL files that a person applies per batch to dev, then staging, then prod; in prod a migration only adds what the running code tolerates, and removal waits for a later release ([ADR 0019](../../docs/adr/0019-manual-reversible-migrations-with-dbmate.md)).
 - Keep small contract fixtures (an old imported order, an old movement, an old layout, and newer records) that must still render and reconcile.
 
 ## Related
