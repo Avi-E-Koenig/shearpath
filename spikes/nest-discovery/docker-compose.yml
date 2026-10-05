@@ -1,0 +1,31 @@
+name: nest-discovery
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5418:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  # dbmate on top of the postgres:18 image, so pg_dump matches the server version.
+  dbmate:
+    build: docker/dbmate
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    working_dir: /db
+    volumes:
+      - ./db:/db
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/shearpath_test?sslmode=disable}
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      DBMATE_SCHEMA_FILE: /db/schema.sql

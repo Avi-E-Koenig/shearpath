@@ -1,0 +1,23 @@
+{
+  "name": "nest-discovery",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "pnpm install && pnpm db:test && pnpm turbo",
+    "turbo": "turbo run typecheck lint test --concurrency=2",
+    "db:test": "bash scripts/db-test.sh",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.12.0",
+    "turbo": "^2.11.7",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.71.1"
+  }
+}
