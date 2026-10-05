@@ -3,3 +3,6 @@ dist/
 .turbo/
 .env
 packages/api-client/.break/
+db/.roundtrip/
+db/.fixtures/
+backups/

@@ -51,6 +51,7 @@ GRANT SELECT ON platform.outbox_event TO shearpath_readonly;
 RESET ROLE;
 
 -- migrate:down
+-- Loses data: every reservation and outbox event. Restore from the backup to keep them.
 
 DROP SCHEMA platform CASCADE;
 DROP TABLE inventory.reservation;
