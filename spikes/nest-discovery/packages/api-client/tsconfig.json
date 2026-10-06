@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.packages.json",
+  "compilerOptions": {
+    "lib": [
+      "es2024",
+      "dom"
+    ]
+  },
+  "include": [
+    "src",
+    "test",
+    "scripts"
+  ]
+}

@@ -1,0 +1,43 @@
+name: nest-discovery
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm env:init}
+    ports:
+      - "127.0.0.1:5418:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  # nginx runs in Docker; api runs on the host (in the tests, inside Vitest) on API_PORT.
+  nginx:
+    image: nginx:1.29
+    ports:
+      - "8418:80"
+    environment:
+      API_PORT: ${API_PORT:-3100}
+    volumes:
+      - ./docker/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  dbmate:
+    image: ghcr.io/amacneil/dbmate:2.36.0   # ships pg_dump 18, matching the server
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    working_dir: /db
+    volumes:
+      - ./db:/db
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/shearpath_test?sslmode=disable}
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      # db/schema.sql is written by `pnpm db:dump-schema`, with owners and grants, not by dbmate.
+      DBMATE_NO_DUMP_SCHEMA: "true"
