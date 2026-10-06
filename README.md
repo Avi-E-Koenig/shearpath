@@ -18,6 +18,10 @@ Shearpath is a portfolio demo of production operations software for a fictional 
 | [Context map](GLOSSARY-MAP.md) | The contexts, their glossaries and how work passes between them |
 | [Knowledge vault](vault/_index.md) | The full model as linked notes: every concept, decision and where it came from |
 
+## For hiring managers
+
+This repo shows how I approach a real operational domain: modeling, correctness under concurrency, and honest data. The [design overview](docs/design.md) and the [architecture decisions](docs/adr/README.md) are the quickest way in.
+
 ## The demo in one paragraph
 
 Two orders, **O-101** (8 panels, cut then folded) and **O-102** (6 blanks, cut only), share one cutting job on 2 aluminum sheets. The warehouse sends the sheets and the station confirms they arrived; the operator reports the cut; the panels are folded; the manager traces both orders back to the same sheets. Every step has known numbers, so the story is also the first acceptance test. In release B, the customer cuts O-101 to 6 panels mid-production, and the change reaches the folding station before it's too late.
@@ -51,4 +55,5 @@ TypeScript backend, PostgreSQL, Vue 3 + TypeScript frontend. Hosting, solver pac
 
 - Branches: work happens on short-lived branches merged into `staging`; `main` holds released versions and only changes through pull requests.
 - Versions follow [SemVer](https://semver.org) and are cut by [release-please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org). See the [changelog](CHANGELOG.md).
+- Secrets: no credential is committed, not even a local default ([ADR 0021](docs/adr/0021-secrets-from-the-environment.md)). After cloning, install GitGuardian's [ggshield](https://github.com/GitGuardian/ggshield) as this repository's pre-commit hook, so a secret is caught before it enters history: `pipx install ggshield`, `ggshield auth login`, then `ggshield install --mode local` in the clone. Install it per repository, not globally (`--mode global` would send every repository's commits on the machine to GitGuardian). `pnpm check` in the spike also fails on secret-shaped text that scanners misread.
 - The knowledge vault opens in [Obsidian](https://obsidian.md): choose **Open folder as vault** and pick `vault/`. The original design documents are kept unchanged in [`vault/sources/`](<vault/Sources Index.md>).

@@ -4,8 +4,8 @@ subsystem: [events]
 status: accepted
 aliases: [Domain Event]
 release: A
-sources: ["[[Original Draft PRD]]", "[[Technical Specification]]"]
-updated: 2026-10-05
+sources: ["[[Original Draft PRD]]", "[[Technical Specification]]", "[[NestJS Discovery Spike]]"]
+updated: 2026-10-06
 ---
 # Event
 
@@ -24,7 +24,8 @@ A durable, versioned business fact produced by an accepted transaction. Separate
 ## Rules
 - Written to a durable **outbox in the same commit** as the business change; retries never create a second event.
 - Published after commit, at least once, to idempotent consumers.
-- Live delivery to browsers is one more consumer: emits are retried until its checkpoint commits, and clients drop duplicates by publication number. A browser that missed something recovers by replay, not by trusting the live stream ([ADR 0013](../../docs/adr/0013-websocket-live-updates.md)).
+- Live delivery to browsers is one more consumer: emits are retried until its checkpoint commits, and clients drop duplicates by publication number. A browser that missed something recovers by replay, not by trusting the live stream ([ADR 0013](../../docs/adr/0013-websocket-live-updates.md)). The sender confirms each emit before the checkpoint moves, which the off-the-shelf Socket.IO emitter couldn't do.
+- Each event type has its **own versioned payload schema**, separate from the API's request and response shapes, so changing an endpoint never silently changes a stored event.
 - Corrections produce new events; history is never rewritten. Old event versions stay readable through upcasters ([[Contract Evolution]]).
 - Consumers ignore unknown optional fields and don't assume a closed list of event types.
 - Core event meaning can't be redefined or suppressed by configuration.

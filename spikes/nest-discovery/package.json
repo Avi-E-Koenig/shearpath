@@ -1,0 +1,40 @@
+{
+  "name": "nest-discovery",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "pnpm install && pnpm env:init && pnpm db:test && pnpm turbo",
+    "turbo": "turbo run typecheck lint test --concurrency=2",
+    "env:init": "bash scripts/env-init.sh",
+    "db:test": "bash scripts/db-test.sh",
+    "lint": "eslint .",
+    "generate": "pnpm --filter @spike/api openapi && pnpm --filter @spike/api-client generate",
+    "db:round-trip": "node packages/migrations/src/cli.ts round-trip",
+    "db:schema-check": "node packages/migrations/src/cli.ts schema-check",
+    "db:snapshot": "node packages/migrations/src/cli.ts snapshot",
+    "deploy:check": "node packages/migrations/src/cli.ts deploy-check",
+    "verify": "bash scripts/verify.sh",
+    "db:reverse": "node packages/migrations/src/cli.ts reverse",
+    "item:structure": "pnpm --filter @spike/checks test",
+    "item:contracts": "pnpm env:init && pnpm db:test && pnpm --filter @spike/api exec vitest run test/contract.test.ts && pnpm --filter @spike/api-client test",
+    "item:data-access": "pnpm env:init && pnpm db:test && pnpm --filter @spike/api exec vitest run test/sheets.test.ts test/reserve.test.ts",
+    "item:idempotency": "pnpm env:init && pnpm db:test && pnpm --filter @spike/api exec vitest run test/idempotency.test.ts",
+    "item:live-updates": "pnpm env:init && pnpm db:test && pnpm --filter @spike/api exec vitest run test/live.test.ts && pnpm --filter @spike/live-client test",
+    "item:worker": "pnpm env:init && pnpm db:test && pnpm --filter @spike/api exec vitest run test/events.test.ts",
+    "item:migrations": "pnpm env:init && pnpm db:test && pnpm db:round-trip && pnpm --filter @spike/migrations test",
+    "item:tests": "pnpm env:init && pnpm db:test && pnpm --filter @spike/api test && pnpm --filter @spike/api test:no-swc",
+    "item:monorepo": "turbo run typecheck lint --concurrency=2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.12.0",
+    "turbo": "^2.11.7",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.71.1"
+  }
+}
