@@ -57,7 +57,7 @@ The manual migration flow is in [RUNBOOK.md](RUNBOOK.md).
 
 `pnpm check` is `pnpm install`, then `pnpm env:init`, then `pnpm db:test` (which also starts nginx on `localhost:8418`) ([scripts/db-test.sh](scripts/db-test.sh)), then `turbo run typecheck lint test --concurrency=2`. PostgreSQL listens on `localhost:5418` only and keeps its data in tmpfs. `docker compose down` stops it.
 
-No password is committed, not even a local default (ADR 0021). `pnpm env:init` writes a gitignored `.env` with random values the first time; [.env.example](.env.example) lists the names. CI sets the same names from GitHub secrets, and variables already set win over `.env`.
+No password is committed, not even a local default (ADR 0021). Secret scanners also match the *shape* of a secret, so [checks/secret-patterns.test.ts](checks/secret-patterns.test.ts) fails `pnpm check` on secret-shaped text anywhere in the repo: a message after `${…PASSWORD:?`, a literal assigned to a secret name, credentials in a URL, or a quoted word after `PASSWORD` in SQL. `pnpm env:init` writes a gitignored `.env` with random values the first time; [.env.example](.env.example) lists the names. CI sets the same names from GitHub secrets, and variables already set win over `.env`.
 
 ## Layout
 
