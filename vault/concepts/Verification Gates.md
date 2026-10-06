@@ -3,7 +3,7 @@ type: concept
 status: accepted
 release: A
 sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[First Demo PRD]]"]
-updated: 2026-10-05
+updated: 2026-10-06
 ---
 # Verification Gates
 
@@ -25,6 +25,9 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
 ## Rules
 - The [[Two-Order Guillotine Scenario]] balance table is the primary reconciliation test; balances must match after every command that touches the ledger.
 - Also cover transaction rollback, unit-safe processing, and correction dependencies.
+- **The gates run on every pull request (2026-10-06, user).** The backend suite runs in CI as the required **Backend tests** check ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)). A pull request into `staging` or `main` can't merge until it passes. Only the post-release back-merge may bypass it.
+  - It starts a real PostgreSQL 18 and nginx, so the database, migration and live-delivery gates run against the real services, not mocks.
+  - Until the walking skeleton lands, the suite is the [[NestJS Discovery Spike]]'s.
 
 ## Related
 - [Architecture §7, testing strategy](../../docs/architecture.md)
