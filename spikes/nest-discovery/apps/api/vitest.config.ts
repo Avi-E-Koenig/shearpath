@@ -6,6 +6,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: process.env.NO_SWC ? [] : [swc.vite({ module: { type: 'es6' } })],
   test: {
+    globalSetup: ['./test/global-setup.ts'],
     setupFiles: ['reflect-metadata', './test/env.ts'],
     testTimeout: 15_000,
   },
