@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LiveClient } from '@spike/live-client';
 import { connect, deliverBatch, numberOutbox, type Sql } from '@spike/platform';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, requireSetting } from '../src/config.ts';
 import { EventsModule } from '../src/events/events.module.ts';
 import { createLiveSender } from '../src/live/live-emitter.ts';
 import { LiveGateway } from '../src/live/live.module.ts';
@@ -22,7 +22,7 @@ describe('live updates through nginx', () => {
   let worker: INestApplicationContext | undefined;
 
   beforeAll(() => {
-    events = connect(loadConfig().EVENTS_DATABASE_URL);
+    events = connect(requireSetting(loadConfig().EVENTS_DATABASE_URL, 'EVENTS_DATABASE_URL'));
     sender = createLiveSender(events);
   });
   afterEach(async () => {

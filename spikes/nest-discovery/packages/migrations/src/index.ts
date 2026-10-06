@@ -1,5 +1,5 @@
-export { deployCheck, roundTrip, schemaCheck } from './checks.ts';
-export { createScratchDatabase, dbmate, dropDatabase, dumpSchema, psql } from './docker.ts';
+export { deployCheck, reverseMigration, roundTrip, schemaCheck } from './checks.ts';
+export { createScratchDatabase, dbmate, dropDatabase, dumpSchema, normalizeDump, psql, redact } from './docker.ts';
 export { databaseUrl, dbRoot, migrationsDir, requiredFile, schemaFile, spikeRoot } from './paths.ts';
 export {
   assertMigrated,

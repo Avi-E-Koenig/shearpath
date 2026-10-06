@@ -22,6 +22,7 @@ export async function recordedRequiredMigrations(): Promise<string[]> {
 
 /** Required versions the database hasn't applied. Newer, unknown versions are fine. */
 export async function missingMigrations(sql: postgres.Sql, required: string[]): Promise<string[]> {
+  if (required.length === 0) return [];
   const rows = await sql<{ version: string }[]>`select version from public.schema_migrations`;
   const applied = new Set(rows.map((r) => r.version));
   return required.filter((version) => !applied.has(version));

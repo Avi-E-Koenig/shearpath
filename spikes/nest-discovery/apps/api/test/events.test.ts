@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MissingMigrations, recordedRequiredMigrations } from '@spike/migrations';
 import { connect, numberOutbox, OUTBOX_PUBLISHER_LOCK, type Sql } from '@spike/platform';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, requireSetting } from '../src/config.ts';
 import { EventsModule } from '../src/events/events.module.ts';
 import { REQUIRED_MIGRATIONS } from '../src/startup-check.module.ts';
 import { adminUrl, postReservation, seedSheet, until, useApp } from './harness.ts';
@@ -22,7 +22,7 @@ describe('the events worker', () => {
   let workers: INestApplicationContext[] = [];
 
   beforeAll(() => {
-    events = connect(loadConfig().EVENTS_DATABASE_URL);
+    events = connect(requireSetting(loadConfig().EVENTS_DATABASE_URL, 'EVENTS_DATABASE_URL'));
   });
   afterEach(async () => {
     await Promise.all(workers.map((w) => w.close()));

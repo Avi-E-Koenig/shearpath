@@ -1,7 +1,7 @@
 // The migration operations as commands (ADR 0019), wired up as root scripts in package.json.
 import { writeFile } from 'node:fs/promises';
-import { deployCheck, roundTrip, schemaCheck } from './checks.ts';
-import { createScratchDatabase, dbmate, dropDatabase, dumpSchema } from './docker.ts';
+import { deployCheck, reverseMigration, roundTrip, schemaCheck } from './checks.ts';
+import { createScratchDatabase, dbmate, dropDatabase, dumpSchema, redact } from './docker.ts';
 import { migrationsDir, requiredFile, schemaFile, spikeRoot } from './paths.ts';
 import { requiredMigrations } from './required.ts';
 
@@ -11,7 +11,7 @@ const databaseOf = (env: string | undefined) => {
   return `shearpath_${env}`;
 };
 
-const commands: Record<string, (arg?: string) => Promise<string>> = {
+const commands: Record<string, (arg?: string, arg2?: string) => Promise<string>> = {
   'round-trip': async (dir) => {
     const versions = await roundTrip(dir ? `${spikeRoot}${dir.replace(/\/?$/, '/')}` : migrationsDir);
     return `round trip passed: ${versions.join(', ')}`;
@@ -25,6 +25,13 @@ const commands: Record<string, (arg?: string) => Promise<string>> = {
     const database = databaseOf(env);
     await deployCheck(database);
     return `${database}: every required migration is applied and the schema matches; ready to deploy`;
+  },
+  // RUNBOOK step 4: reverse one migration that `dbmate rollback` can't reach, with its record.
+  reverse: async (env, version) => {
+    const database = databaseOf(env);
+    if (!version) throw new Error('usage: reverse <env> <version>');
+    await reverseMigration(database, version);
+    return `${database}: reversed ${version} and removed it from schema_migrations`;
   },
   // What a build records: the schema snapshot and the full set of migrations it requires.
   snapshot: async () => {
@@ -40,15 +47,15 @@ const commands: Record<string, (arg?: string) => Promise<string>> = {
   },
 };
 
-const [command, arg] = process.argv.slice(2);
+const [command, arg, arg2] = process.argv.slice(2);
 const run = command ? commands[command] : undefined;
 if (!run) {
   console.error(`usage: cli.ts <${Object.keys(commands).join('|')}> [arg]`);
   process.exit(2);
 }
 try {
-  console.log(await run(arg));
+  console.log(await run(arg, arg2));
 } catch (error) {
-  console.error((error as Error).message);
+  console.error(redact((error as Error).message));
   process.exit(1);
 }
