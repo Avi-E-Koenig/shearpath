@@ -2,8 +2,8 @@
 type: decision
 status: accepted
 release: A
-sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[Solver Packaging Spike]]"]
-updated: 2026-10-05
+sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[Solver Packaging Spike]]", "[[NestJS Discovery Spike]]"]
+updated: 2026-10-06
 ---
 # Initial Technical Stack
 
@@ -13,8 +13,20 @@ updated: 2026-10-05
 - **Hosting (2026-10-04, user):** deferred as long as possible. Everything runs in Docker under one Compose file and stays host-agnostic; a host is chosen, with a migration plan, only when the project goes commercial ([ADR 0008](../../docs/adr/0008-docker-everywhere-host-deferred.md)). Solves run in solver worker containers fed by a PostgreSQL job queue, in parallel and scalable by replicas ([ADR 0010](../../docs/adr/0010-solver-workers-with-postgres-queue.md)). This supersedes the 2026-10-03 self-hosted-VM direction.
 - **Settled in the release A HLD (2026-10-04):** ADRs 0010–0016 and [architecture.md](../../docs/architecture.md).
 - **Settled for the walking skeleton (2026-10-05, user):** NestJS ([ADR 0017](../../docs/adr/0017-nestjs-backend-framework.md)), raw SQL through postgres.js ([ADR 0018](../../docs/adr/0018-raw-sql-with-postgres-js.md)), reversible migrations with dbmate applied by a person per environment ([ADR 0019](../../docs/adr/0019-manual-reversible-migrations-with-dbmate.md)), separate database roles with forced row-level security ([ADR 0020](../../docs/adr/0020-database-roles-and-forced-rls.md)), Socket.IO for live updates (ADR 0013, amended), nginx as the reverse proxy and PostgreSQL 18. The user prefers established, explicit tools. Still open: authentication for prod ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)).
-- **Secrets (2026-10-05, user):** no credential in a committed file, not even a local default. CI and deploys read GitHub Actions secrets, scoped per environment; local runs use a gitignored `.env` that `pnpm env:init` fills with random values ([ADR 0021](../../docs/adr/0021-secrets-from-the-environment.md)). Prompted by a GitGuardian alert on #54's throwaway local PostgreSQL password.
+- **Settled by the NestJS discovery spike (2026-10-05, user, D1–D14, all as recommended)** ([[NestJS Discovery Spike]]):
+  - **Framework and tooling (ADR 0017):** NestJS 12 (ESM only). Vitest's own transform instead of `unplugin-swc`; the apps run through swc. Packages use erasable TypeScript syntax only. OpenAPI component names come from DTO class names.
+  - **Workspace scoping (ADRs 0015, 0020):** one SQL function, `platform.current_workspace_id()`, in every policy and default. The workspace comes from the session, for HTTP and sockets alike.
+  - **Roles and migrations (ADRs 0019, 0020):**
+    - A per-cluster bootstrap creates the roles and grants the migrator `CREATE`, so migrations run wholly as `shearpath_migrator`.
+    - A fourth role, `shearpath_events`, numbers and delivers the outbox across workspaces.
+    - Forced row-level security covers workspace data.
+    - The schema snapshot is a `pg_dump` with owners and grants.
+  - **Live updates (ADR 0013):** `events` sends the Socket.IO postgres adapter's message with its own awaited `pg_notify`, replacing the incompatible emitter. The adapter keeps a small node-postgres pool, the one exception to ADR 0018.
+- **Secrets (2026-10-05, user):** no credential in a committed file, not even a local default ([ADR 0021](../../docs/adr/0021-secrets-from-the-environment.md)). Prompted by a GitGuardian alert on #54's throwaway local PostgreSQL password.
+  - CI and deploys read GitHub Actions secrets, scoped per environment.
+  - Local runs use a gitignored `.env` that `pnpm env:init` fills with random values, adding any secret it lacks.
+  - Since 2026-10-06, `pnpm check` fails on secret-*shaped* text that scanners misread, and the README asks each clone to install ggshield as the repository's own pre-commit hook, never globally.
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]
-- **Revisit when:** choosing hosting, deciding authentication for prod, or after the NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) if it changes a choice.
+- **Revisit when:** choosing hosting, deciding authentication for prod, or if the walking skeleton ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)) contradicts a spike decision.
