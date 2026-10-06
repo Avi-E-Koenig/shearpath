@@ -4,9 +4,9 @@ services:
   postgres:
     image: postgres:18
     environment:
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm env:init}
     ports:
-      - "5418:5432"
+      - "127.0.0.1:5418:5432"
     tmpfs:
       - /var/lib/postgresql
     healthcheck:
@@ -37,7 +37,7 @@ services:
     volumes:
       - ./db:/db
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/shearpath_test?sslmode=disable}
+      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/shearpath_test?sslmode=disable}
       DBMATE_MIGRATIONS_DIR: /db/migrations
       # db/schema.sql is written by `pnpm db:dump-schema`, with owners and grants, not by dbmate.
       DBMATE_NO_DUMP_SCHEMA: "true"

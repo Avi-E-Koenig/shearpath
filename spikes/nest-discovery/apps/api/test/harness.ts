@@ -9,8 +9,8 @@ import { SQL } from '../src/database.module.ts';
 import { PostgresIoAdapter } from '../src/live/postgres-io.adapter.ts';
 
 // The superuser seeds and inspects across workspaces; the app connects as shearpath_app.
-export const adminUrl =
-  process.env.ADMIN_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5418/shearpath_test';
+// test/env.ts sets it before any test file loads.
+export const adminUrl = process.env.ADMIN_DATABASE_URL as string;
 
 /**
  * Boots the whole app once per test file, plus a superuser connection. With `listenOn`, it also
@@ -60,6 +60,48 @@ export function postReservation(
   if (headers.key !== null) req = req.set('idempotency-key', headers.key ?? randomUUID());
   if (typeof body === 'string') req = req.set('content-type', 'application/json');
   return req.send(body);
+}
+
+/** The total reserved from a sheet, read as the superuser across workspaces. */
+export async function reservedTotal(admin: Sql, sheetId: string): Promise<number> {
+  const [row] = await admin<{ total: number }[]>`
+    select coalesce(sum(quantity), 0)::int as total from inventory.reservation where sheet_id = ${sheetId}
+  `;
+  return row!.total;
+}
+
+/**
+ * A test-only race barrier. The trigger from test/global-setup.ts parks every reservation insert
+ * for a registered workspace on that workspace's advisory lock, which the test holds, so each
+ * racer's first attempt has done all its reads before any of them writes; released, the inserts
+ * go ahead together, and retries pass straight through. Each use gets its own lock key.
+ */
+export function useRaceBarrier(ctx: { admin: Sql }) {
+  return {
+    /** Starts the racers with `workspaceId`'s inserts parked, waits until `count` are parked, then releases them. */
+    async race<T>(workspaceId: string, count: number, start: () => Promise<T>[]): Promise<PromiseSettledResult<T>[]> {
+      const key = Number.parseInt(randomUUID().replaceAll('-', '').slice(0, 7), 16);
+      await ctx.admin`insert into public.test_race_barrier (workspace_id, lock_key) values (${workspaceId}, ${key})`;
+      const gate = await ctx.admin.reserve();
+      await gate`select pg_advisory_lock(${key})`;
+      const racers = start();
+      try {
+        for (const begun = Date.now(); ; ) {
+          const [row] = await ctx.admin<{ waiting: number }[]>`
+            select count(*)::int as waiting from pg_locks
+            where locktype = 'advisory' and objid = ${key} and not granted
+          `;
+          if (row!.waiting === count) break;
+          if (Date.now() - begun > 5_000) throw new Error(`only ${row!.waiting} of ${count} racers reached the barrier`);
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      } finally {
+        await gate`select pg_advisory_unlock(${key})`;
+        gate.release();
+      }
+      return Promise.allSettled(racers);
+    },
+  };
 }
 
 /** Polls `read` until `done` holds, and fails after `ms`, so a missed wait can't pass silently. */

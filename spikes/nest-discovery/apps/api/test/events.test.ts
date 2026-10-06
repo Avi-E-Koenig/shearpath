@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MissingMigrations, recordedRequiredMigrations } from '@spike/migrations';
 import { connect, numberOutbox, OUTBOX_PUBLISHER_LOCK, type Sql } from '@spike/platform';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, requireSetting } from '../src/config.ts';
 import { EventsModule } from '../src/events/events.module.ts';
 import { REQUIRED_MIGRATIONS } from '../src/startup-check.module.ts';
 import { adminUrl, postReservation, seedSheet, until, useApp } from './harness.ts';
@@ -22,7 +22,7 @@ describe('the events worker', () => {
   let workers: INestApplicationContext[] = [];
 
   beforeAll(() => {
-    events = connect(loadConfig().EVENTS_DATABASE_URL);
+    events = connect(requireSetting(loadConfig().EVENTS_DATABASE_URL, 'EVENTS_DATABASE_URL'));
   });
   afterEach(async () => {
     await Promise.all(workers.map((w) => w.close()));
@@ -59,14 +59,18 @@ describe('the events worker', () => {
   });
 
   it('never numbers while another publisher holds the lock', async () => {
-    const id = await insertEvent(ctx.admin);
+    let id = '';
     await events.begin(async (holder) => {
+      // Lock first, then insert: another test file's worker may be running and would otherwise
+      // number the event before the lock is held.
       await holder`select pg_advisory_xact_lock(${OUTBOX_PUBLISHER_LOCK})`;
+      id = await insertEvent(ctx.admin);
       expect(await numberOutbox(events)).toEqual({ skipped: true });
       expect(await seqOf(id)).toBeNull();
     });
-    expect(await numberOutbox(events)).toMatchObject({ skipped: false });
-    expect(await seqOf(id)).not.toBeNull();
+    // Released: this call or any running worker numbers it.
+    await numberOutbox(events);
+    expect(await until(() => seqOf(id), (seq) => seq !== null)).not.toBeNull();
   });
 
   // The UNIQUE constraint alone would keep numbers distinct; the lock test above is what shows

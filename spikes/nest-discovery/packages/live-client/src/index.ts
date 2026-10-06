@@ -15,6 +15,13 @@ export interface SubscribeChannel {
   emitWithAck(event: 'subscribe', body: { topic: Topic; cursor: number }): Promise<unknown>;
 }
 
+export interface LiveClientOptions {
+  /** A socket to use instead of connecting to `url`; tests pass a fake. */
+  socket?: Socket;
+  /** Told about a resume that failed on reconnect; the next connection retries it. */
+  onResumeError?: (topic: Topic, error: unknown) => void;
+}
+
 /**
  * A Socket.IO client for one workspace, WebSocket transport only (ADR 0013). Every (re)connection
  * resumes each topic from its cursor before live events are trusted again, whatever caused the
@@ -22,17 +29,30 @@ export interface SubscribeChannel {
  */
 export class LiveClient {
   readonly socket: Socket;
+  /** Resumes that failed on reconnect. Each one leaves its topic buffering until the next succeeds. */
+  readonly resumeErrors: { topic: Topic; error: unknown }[] = [];
   private readonly subscriptions = new Map<Topic, Subscription>();
   private connectedBefore = false;
 
-  constructor(url: string, workspaceId: string) {
-    this.socket = io(url, { transports: ['websocket'], auth: { workspaceId }, reconnectionDelay: 100 });
+  constructor(url: string, workspaceId: string, options: LiveClientOptions = {}) {
+    this.socket =
+      options.socket ?? io(url, { transports: ['websocket'], auth: { workspaceId }, reconnectionDelay: 100 });
     this.socket.on('event', (raw: unknown) => {
       const event = LiveEvent.parse(raw);
       this.subscriptions.get(event.topic)?.receive(event);
     });
     this.socket.on('connect', () => {
-      if (this.connectedBefore) for (const subscription of this.subscriptions.values()) void subscription.resume();
+      if (this.connectedBefore) {
+        for (const [topic, subscription] of this.subscriptions) {
+          // Nobody awaits an automatic resume, so its failure is caught here; otherwise Node would
+          // exit on the unhandled rejection. The topic keeps buffering, and the next connection
+          // resumes it from the cursor.
+          subscription.resume().catch((error: unknown) => {
+            this.resumeErrors.push({ topic, error });
+            options.onResumeError?.(topic, error);
+          });
+        }
+      }
       this.connectedBefore = true;
     });
     this.socket.on('disconnect', (reason) => {
