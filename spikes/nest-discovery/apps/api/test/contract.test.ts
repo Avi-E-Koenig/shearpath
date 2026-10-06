@@ -107,7 +107,7 @@ describe('an unexpected failure', () => {
   let broken: ReturnType<typeof connect>;
 
   beforeAll(async () => {
-    broken = connect('postgres://nobody:nothing@127.0.0.1:1/none');
+    broken = connect('postgres://127.0.0.1:1/none');
     // With no required migrations, the startup check has nothing to query, so the app starts.
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(SQL)

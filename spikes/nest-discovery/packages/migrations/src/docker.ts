@@ -10,8 +10,8 @@ const run = promisify(execFile);
 const SECRET_NAMES = ['POSTGRES_PASSWORD', 'APP_DB_PASSWORD', 'READONLY_DB_PASSWORD'] as const;
 
 /**
- * Hides credentials before anything reaches a terminal or CI log: the password in any
- * `scheme://user:password@` URL, and every known secret's value wherever else it appears.
+ * Hides credentials before anything reaches a terminal or CI log: the password part of any
+ * connection URL, and every known secret's value wherever else it appears.
  */
 export function redact(text: string): string {
   let out = text.replace(/(\/\/[^\s:/@]+:)[^\s@]+@/g, '$1***@');
