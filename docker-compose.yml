@@ -4,7 +4,7 @@
 # a person applies them before `docker compose up` (ADR 0019).
 name: shearpath
 
-x-node-health: &node-health
+x-health: &health
   interval: 2s
   timeout: 3s
   retries: 30
@@ -20,13 +20,20 @@ services:
       api:
         condition: service_healthy
       web:
-        condition: service_started
+        condition: service_healthy
+    # Both routes, so a healthy proxy also proves it reaches web and api.
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ && curl -fsS -o /dev/null http://127.0.0.1/api/v1/health"]
     restart: unless-stopped
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
     restart: unless-stopped
 
   api:
@@ -36,7 +43,7 @@ services:
     environment:
       PORT: 3000
     healthcheck:
-      <<: *node-health
+      <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
     restart: unless-stopped
 
@@ -49,7 +56,7 @@ services:
     environment:
       HEALTH_PORT: 8081
     healthcheck:
-      <<: *node-health
+      <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
     restart: unless-stopped
 
@@ -61,7 +68,7 @@ services:
       HEALTH_PORT: 8081
       SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
     healthcheck:
-      <<: *node-health
+      <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
     restart: unless-stopped
 
