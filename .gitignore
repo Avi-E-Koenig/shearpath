@@ -9,3 +9,6 @@ graphify-out/
 outbox/
 # Turborepo caches at the git root, even for the spike workspace
 .turbo/
+
+# GitHub App secrets
+.env
