@@ -28,7 +28,7 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
 - **The gates run on every pull request (2026-10-06, user).** The backend suite runs in CI as the required **Backend tests** check ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)). A pull request into `staging` or `main` can't merge until it passes. Only the post-release back-merge may bypass it.
   - It starts a real PostgreSQL 18 and nginx, so the database, migration and live-delivery gates run against the real services, not mocks.
   - Until the walking skeleton lands, the suite is the [[NestJS Discovery Spike]]'s.
-  - Release-please PRs get the check too (2026-10-07). GitHub doesn't start workflows for PRs opened with the default `GITHUB_TOKEN`, so release-please opens them with a token from the `shearpath-release-bot` GitHub App ([.github/workflows/release-please.yml](../../.github/workflows/release-please.yml)), read from the `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` repository secrets. Before this, v0.1.5's release PR had no checks and needed the bypass (#74).
+  - Release-please PRs get the check too (2026-10-07). GitHub doesn't start workflows for PRs opened with the default `GITHUB_TOKEN`, so release-please opens them with a token from the `shearpath-release-bot` GitHub App ([.github/workflows/release-please.yml](../../.github/workflows/release-please.yml)), read from the `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` repository secrets. Before this, v0.1.5's release PR had no checks and needed the bypass (#74). See [[Release Automation]].
 
 ## Related
 - [Architecture §7, testing strategy](../../docs/architecture.md)
