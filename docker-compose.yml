@@ -1,0 +1,85 @@
+# The whole stack (architecture.md §1, ADR 0008). Staging and prod run this same file with
+# different environment files (ADR 0014). Secrets come only from the environment, which is .env
+# locally (`pnpm env:init`) and GitHub secrets in CI (ADR 0021). Migrations are not a service:
+# a person applies them before `docker compose up` (ADR 0019).
+name: shearpath
+
+x-node-health: &node-health
+  interval: 2s
+  timeout: 3s
+  retries: 30
+
+services:
+  proxy:
+    image: nginx:1.29
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-8420}:80"
+    volumes:
+      - ./docker/proxy/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      PORT: 3000
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    restart: unless-stopped
+
+  # The same image as api, running its second command (ADR 0017).
+  events:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "--import", "@swc-node/register/esm-register", "src/events/main.ts"]
+    environment:
+      HEALTH_PORT: 8081
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    restart: unless-stopped
+
+  solver-worker:
+    build:
+      context: .
+      dockerfile: apps/solver-worker/Dockerfile
+    environment:
+      HEALTH_PORT: 8081
+      SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18
+    environment:
+      # A bare :? stops Compose when it's unset; run pnpm env:init.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5420}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

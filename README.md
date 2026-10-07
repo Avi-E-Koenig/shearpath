@@ -4,7 +4,7 @@
 
 Shearpath is a portfolio demo of production operations software for a fictional sheet-metal plant. It follows customer orders through a shared cutting job, tracks the physical stock as it moves between stations, and records what was actually produced, so that everyone on the floor works from one current picture and any finished part can be traced back to the sheet it came from.
 
-> **Status:** design phase, before release A. No application code yet. The documents below are living drafts and will change as the build progresses.
+> **Status:** building release A's walking skeleton ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)). The documents below are living drafts and will change as the build progresses.
 >
 > **Fictional data only.** Shearpath is a demonstration, not a production MES (manufacturing execution system). Its role switching is not authentication.
 
@@ -47,13 +47,24 @@ Two orders, **O-101** (8 panels, cut then folded) and **O-102** (6 blanks, cut o
 
 What's modeled but not yet scheduled, and why, is in the [release map](<vault/Release Map.md>).
 
-## Proposed stack
+## Stack
 
-TypeScript backend, PostgreSQL, Vue 3 + TypeScript frontend. Hosting, solver packaging and the live-update transport are still open; see the [design overview](docs/design.md#technical-stack-proposed).
+A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events` and the solver worker, raw SQL through postgres.js on PostgreSQL 18, Socket.IO for live updates, and Vue 3 for the web app, all behind nginx under one Docker Compose file. Hosting is deferred. The reasons are in the [architecture decisions](docs/adr/README.md), and how it fits together in [architecture.md](docs/architecture.md).
+
+## Run it
+
+Needs Node 24, Corepack (for the pinned pnpm) and Docker.
+
+```shell
+pnpm check        # install, then typecheck, lint, test and build every package (Turborepo, capped concurrency)
+pnpm stack:smoke  # write local passwords to .env, build and start the Compose stack, check the proxy's routes
+```
+
+The stack listens on `localhost:8420` (`PROXY_PORT`): the web app at `/`, the API at `/api/v1`. `docker compose down` stops it. The layout is in [architecture.md §2](docs/architecture.md#2-code-structure): deployable services in `apps/`, one package per context and the shared kernel in `packages/`, and repository-wide checks (package boundaries, secret-shaped text) in `checks/`.
 
 ## Working on this repo
 
 - Branches: work happens on short-lived branches merged into `staging`; `main` holds released versions and only changes through pull requests.
 - Versions follow [SemVer](https://semver.org) and are cut by [release-please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org). See the [changelog](CHANGELOG.md).
-- Secrets: no credential is committed, not even a local default ([ADR 0021](docs/adr/0021-secrets-from-the-environment.md)). After cloning, install GitGuardian's [ggshield](https://github.com/GitGuardian/ggshield) as this repository's pre-commit hook, so a secret is caught before it enters history: `pipx install ggshield`, `ggshield auth login`, then `ggshield install --mode local` in the clone. Install it per repository, not globally (`--mode global` would send every repository's commits on the machine to GitGuardian). `pnpm check` in the spike also fails on secret-shaped text that scanners misread.
+- Secrets: no credential is committed, not even a local default ([ADR 0021](docs/adr/0021-secrets-from-the-environment.md)). After cloning, install GitGuardian's [ggshield](https://github.com/GitGuardian/ggshield) as this repository's pre-commit hook, so a secret is caught before it enters history: `pipx install ggshield`, `ggshield auth login`, then `ggshield install --mode local` in the clone. Install it per repository, not globally (`--mode global` would send every repository's commits on the machine to GitGuardian). `pnpm check` also fails on secret-shaped text that scanners misread.
 - The knowledge vault opens in [Obsidian](https://obsidian.md): choose **Open folder as vault** and pick `vault/`. The original design documents are kept unchanged in [`vault/sources/`](<vault/Sources Index.md>).

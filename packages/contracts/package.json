@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/contracts",
+  "private": true,
+  "type": "module",
+  "description": "REST, event and WebSocket schemas (zod): the source of OpenAPI and the typed client.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}
