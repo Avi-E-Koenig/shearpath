@@ -3,7 +3,7 @@ type: decision
 status: accepted
 release: A
 sources: ["[[Technical Specification]]", "[[Original Draft PRD]]", "[[Solver Packaging Spike]]", "[[NestJS Discovery Spike]]"]
-updated: 2026-10-06
+updated: 2026-10-07
 ---
 # Initial Technical Stack
 
@@ -26,7 +26,7 @@ updated: 2026-10-06
   - CI and deploys read GitHub Actions secrets, scoped per environment.
   - Local runs use a gitignored `.env` that `pnpm env:init` fills with random values, adding any secret it lacks.
   - Since 2026-10-06, `pnpm check` fails on secret-*shaped* text that scanners misread, and the README asks each clone to install ggshield as the repository's own pre-commit hook, never globally.
-- **Test gate (2026-10-06, user):** every pull request into `staging` or `main` must pass the backend suite in CI before it merges. GitHub Actions runs it as the required check **Backend tests**, starting PostgreSQL 18 and nginx in Docker. A ruleset enforces the check, and repository admins may bypass it only for the post-release back-merge. See [[Verification Gates]].
+- **Test gate (2026-10-06, user):** every pull request into `staging` or `main` must pass the backend suite in CI before it merges. GitHub Actions runs it as the required check **Backend tests**, starting PostgreSQL 18 and nginx in Docker. A ruleset enforces the check, and repository admins may bypass it only for the post-release back-merge. See [[Verification Gates]]. Release PRs get the check through a GitHub App token (2026-10-07); see [[Release Automation]].
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]

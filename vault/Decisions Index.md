@@ -34,6 +34,7 @@ Questions settled or deliberately left open. Original decision numbers from the 
 - [[Output Variance Handling]]
 - [[Production Correction Policy]]
 - [[Raw Stock Intake]]
+- [[Release Automation]]
 - [[Release Slices]]
 - [[Remnant Handling]]
 - [[Replacement Material Flow]]
