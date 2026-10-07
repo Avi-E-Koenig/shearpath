@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.5...v0.1.6) (2026-10-07)
+
+
+### Documentation
+
+* **vault:** record the release-please App token ([#76](https://github.com/Avi-E-Koenig/shearpath/issues/76)) ([448d58f](https://github.com/Avi-E-Koenig/shearpath/commit/448d58f72822236fdf004364624c582da4c1c1d0))
+
 ## [0.1.5](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.4...v0.1.5) (2026-10-06)
 
 
