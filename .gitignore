@@ -10,5 +10,9 @@ outbox/
 # Turborepo caches at the git root, even for the spike workspace
 .turbo/
 
-# GitHub App secrets
+# Local secrets: the release GitHub App ids, and the passwords pnpm env:init writes (ADR 0021)
 .env
+
+# Workspace
+node_modules/
+dist/

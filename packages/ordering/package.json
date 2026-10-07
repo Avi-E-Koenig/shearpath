@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/ordering",
+  "private": true,
+  "type": "module",
+  "description": "The Ordering context: import, validation, approval, order items and revisions.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}

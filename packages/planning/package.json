@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/planning",
+  "private": true,
+  "type": "module",
+  "description": "The Planning context: work orders, routes, cutting profiles, cutting jobs, solve jobs and layouts.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}

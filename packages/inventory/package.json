@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/inventory",
+  "private": true,
+  "type": "module",
+  "description": "The Inventory context: lots, receipt, reservations, issue and free quantity.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}

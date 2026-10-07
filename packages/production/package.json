@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/production",
+  "private": true,
+  "type": "module",
+  "description": "The Production context: runs, production reports, part groups, lineage and variance.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}

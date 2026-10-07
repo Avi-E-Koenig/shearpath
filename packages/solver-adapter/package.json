@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/solver-adapter",
+  "private": true,
+  "type": "module",
+  "description": "Solver instance building, certificate parsing and independent validation. Knows nothing about the database.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}

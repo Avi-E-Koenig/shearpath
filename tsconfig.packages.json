@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // Packages run under Node's own type stripping too (CLIs, scripts), which rejects
+    // TypeScript-only syntax such as parameter properties and enums (ADR 0017).
+    "erasableSyntaxOnly": true
+  }
+}

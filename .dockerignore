@@ -1,0 +1,13 @@
+# The build context is the monorepo; images need only the workspace sources and lockfile.
+**/node_modules
+**/dist
+**/.turbo
+.git
+.env
+.claude
+benchmarks
+docs
+graphify-out
+outbox
+spikes
+vault

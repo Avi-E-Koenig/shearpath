@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+  - checks
+allowBuilds:
+  '@swc/core': true

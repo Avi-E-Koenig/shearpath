@@ -1,0 +1,17 @@
+{
+  "name": "@shearpath/coordination",
+  "private": true,
+  "type": "module",
+  "description": "The Coordination context: tasks and notifications (minimal in release A).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
+  }
+}
