@@ -1,4 +1,5 @@
-import type { Sql } from './database.ts';
+import type { Database } from './database.ts';
+import { json, sql } from './sql.ts';
 import type { WorkspaceTx } from './workspace.ts';
 
 /** An event as a command records it. Its payload has its own versioned schema in contracts (D8). */
@@ -14,10 +15,10 @@ export interface NewEvent {
  * events but not read them, so nothing is returned.
  */
 export async function recordEvent(tx: WorkspaceTx, event: NewEvent): Promise<void> {
-  await tx`
+  await tx.query(sql`
     insert into platform.outbox_event (type, schema_version, payload)
-    values (${event.type}, ${event.schemaVersion}, ${tx.json(event.payload as never)})
-  `;
+    values (${event.type}, ${event.schemaVersion}, ${json(event.payload)}::jsonb)
+  `);
 }
 
 /** One outbox publisher at a time, across every events process (ADR 0006). */
@@ -32,11 +33,11 @@ export type PublishResult = { readonly skipped: true } | { readonly skipped: fal
  * publisher killed mid-batch leaves its whole batch unnumbered for the next run (ADR 0006). This
  * is publication order, not commit order. If another publisher holds the lock, it does nothing.
  */
-export async function numberOutbox(sql: Sql, batchSize = 500): Promise<PublishResult> {
-  return sql.begin(async (tx) => {
-    const [lock] = await tx<{ held: boolean }[]>`select pg_try_advisory_xact_lock(${OUTBOX_PUBLISHER_LOCK}) as held`;
+export function numberOutbox(db: Database, batchSize = 500): Promise<PublishResult> {
+  return db.transaction('read committed', async (tx) => {
+    const [lock] = await tx.query<{ held: boolean }>(sql`select pg_try_advisory_xact_lock(${OUTBOX_PUBLISHER_LOCK}) as held`);
     if (!lock!.held) return { skipped: true } as const;
-    const numbered = await tx`
+    const numbered = await tx.query(sql`
       with base as (
         select coalesce(max(publication_seq), 0) as seq from platform.outbox_event
       ), pending as (
@@ -51,7 +52,7 @@ export async function numberOutbox(sql: Sql, batchSize = 500): Promise<PublishRe
       from base, pending
       where e.id = pending.id
       returning e.id
-    `;
+    `);
     return { skipped: false, numbered: numbered.length } as const;
-  }) as Promise<PublishResult>;
+  });
 }

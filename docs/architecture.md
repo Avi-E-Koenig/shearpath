@@ -73,7 +73,7 @@ spikes/             throwaway experiments, outside the build graph
 **Inside a context package**, in three layers:
 - `domain/`: pure types and rules, with no I/O. Unit-tested.
 - `application/`: command and query handlers. They open a unit of work, or join the caller's, then call the domain, write their own context's rows (ledger lines, balances, outbox events), and return the result. Only the outermost unit of work commits and retries ([ADR 0011](adr/0011-serializable-stock-commands.md)).
-- `infrastructure/`: SQL repositories: raw SQL through postgres.js tagged templates, each query's rows parsed with zod ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)).
+- `infrastructure/`: SQL repositories: raw SQL through node-postgres with `platform`'s `sql` tagged template, each query's rows parsed with zod ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)).
 
 **Dependency rules**, enforced by a lint rule:
 - A context may depend on `platform`, `stock-ledger` and `contracts`, and on another context's **published API only**: its exported command and query functions and its event types, never its tables or internals. This is how [the context map](../GLOSSARY-MAP.md) relationships become code: for example, Planning calls Inventory's `reserve` command.
@@ -181,7 +181,7 @@ sequenceDiagram
 | **Roles** | The demo role is chosen in the UI and sent with each request. It shapes the views and allowed actions but is not security ([ADR 0007](adr/0007-demo-role-switching.md)). |
 | **Errors** | Problem details with stable domain codes. Domain refusals record nothing except the idempotency key with its problem response. OpenAPI component names come from the DTO class names. |
 | **Observability** | Structured JSON logs to stdout with request id, workspace, role, command and outcome. Health endpoints per service. Solve jobs record timings, stop reason and peak memory. |
-| **Data access** | Raw SQL through postgres.js tagged templates, rows parsed with zod, transactions from `platform` ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)). |
+| **Data access** | Raw SQL through node-postgres with `platform`'s `sql` tagged template, rows parsed with zod, transactions from `platform` ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)). |
 | **Schema evolution** | Reversible dbmate migrations, applied by a person to dev, then staging, then prod, with a backup before and a testing phase after each. Migrations go in per batch; on failure, only the migrations the batch actually added are reversed, newest first. New code deploys only after its batch passes on that environment: `pnpm deploy:check <env>` requires the exact target schema, and the startup check requires the build's full set of migrations but allows newer compatible ones. In prod a migration may only add what the running code tolerates ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md)). Events carry a schema version, and old fixtures must keep loading ([Contract Evolution](<../vault/concepts/Contract Evolution.md>)). |
 
 ## 7. Testing strategy

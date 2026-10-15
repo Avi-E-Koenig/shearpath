@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
-import type { Sql } from '@shearpath/platform';
+import type { Database } from '@shearpath/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SQL } from '../src/database.ts';
+import { DATABASE } from '../src/database.ts';
 import { WorkerHealth, WorkerModule } from '../src/worker.module.ts';
 
 describe('solver-worker health', () => {
@@ -11,12 +11,13 @@ describe('solver-worker health', () => {
     vi.stubEnv('HEALTH_PORT', '0');
     let down = false;
     // Stands in for the pool: every query resolves, or rejects while the database is down.
-    const sql = Object.assign(() => (down ? Promise.reject(new Error('connection refused')) : Promise.resolve([])), {
+    const db = {
+      query: () => (down ? Promise.reject(new Error('connection refused')) : Promise.resolve([])),
       end: () => Promise.resolve(),
-    }) as unknown as Sql;
+    } as unknown as Database;
     const module = await Test.createTestingModule({ imports: [WorkerModule] })
-      .overrideProvider(SQL)
-      .useValue(sql)
+      .overrideProvider(DATABASE)
+      .useValue(db)
       .compile();
     await module.init();
     const port = module.get(WorkerHealth).port;

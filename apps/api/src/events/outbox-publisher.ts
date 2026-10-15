@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { numberOutbox, type PublishResult, type Sql } from '@shearpath/platform';
+import { type Database, numberOutbox, type PublishResult } from '@shearpath/platform';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SQL } from '../database.ts';
+import { DATABASE } from '../database.ts';
 
 /** One numbering pass: `numberOutbox` on the events pool, swapped out by the tests. */
 export const NUMBER_OUTBOX = Symbol('NumberOutbox');
@@ -10,8 +10,8 @@ export const BATCH_SIZE = 500;
 
 export const numberOutboxProvider = {
   provide: NUMBER_OUTBOX,
-  inject: [SQL],
-  useFactory: (sql: Sql): NumberOutbox => () => numberOutbox(sql, BATCH_SIZE),
+  inject: [DATABASE],
+  useFactory: (db: Database): NumberOutbox => () => numberOutbox(db, BATCH_SIZE),
 };
 
 /** Milliseconds between passes while the outbox is drained, from the environment. */

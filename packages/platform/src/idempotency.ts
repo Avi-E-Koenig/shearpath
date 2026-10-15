@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DomainRefusal, type Refusal } from './refusal.ts';
+import { json, sql } from './sql.ts';
 import type { WorkspaceTx } from './workspace.ts';
 
 /** Where a command was sent: its key, the method, and the route template with its target ids. */
@@ -56,9 +57,9 @@ export async function idempotent<C, T>(
 ): Promise<Outcome<T>> {
   // The parsed command, so a field the schema drops or a different key order is the same request.
   const requestHash = hashRequest(target, command);
-  const [stored] = await tx<{ request_hash: string; outcome: 'done' | 'refused'; response: unknown }[]>`
+  const [stored] = await tx.query<{ request_hash: string; outcome: 'done' | 'refused'; response: unknown }>(sql`
     select request_hash, outcome, response from platform.idempotency_key where key = ${target.key}
-  `;
+  `);
   if (stored) {
     if (stored.request_hash !== requestHash) throw new IdempotencyKeyReused(target.key);
     return stored.outcome === 'done'
@@ -68,16 +69,16 @@ export async function idempotent<C, T>(
 
   let outcome: Outcome<T>;
   try {
-    const value = (await tx.savepoint(async (sp) => work(sp as WorkspaceTx, command))) as T;
+    const value = await tx.savepoint(() => work(tx, command));
     outcome = { ok: true, value };
   } catch (error) {
     if (!(error instanceof DomainRefusal)) throw error;
     outcome = { ok: false, refusal: error.refusal };
   }
   const response = outcome.ok ? outcome.value : outcome.refusal;
-  await tx`
+  await tx.query(sql`
     insert into platform.idempotency_key (key, request_hash, outcome, response)
-    values (${target.key}, ${requestHash}, ${outcome.ok ? 'done' : 'refused'}, ${tx.json(response as never)})
-  `;
+    values (${target.key}, ${requestHash}, ${outcome.ok ? 'done' : 'refused'}, ${json(response)}::jsonb)
+  `);
   return outcome;
 }

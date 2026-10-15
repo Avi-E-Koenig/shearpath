@@ -1,5 +1,5 @@
 import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { connect, MissingMigrations, openDatabase, readRequiredMigrations } from '@shearpath/platform';
+import { connect, MissingMigrations, openDatabase, readRequiredMigrations, sql } from '@shearpath/platform';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   createScratchDatabase,
@@ -101,9 +101,9 @@ describe("the services' startup check", () => {
   it('opens the pool when every required migration is applied, newer ones included', async () => {
     const db = await migratedScratch();
     await psql(db, "INSERT INTO public.schema_migrations VALUES ('29990101000000')");
-    const sql = await openDatabase(await databaseConfig(db, 'shearpath_app'));
-    await expect(sql`select 1 as ok`).resolves.toEqual([{ ok: 1 }]);
-    await sql.end();
+    const pool = await openDatabase(await databaseConfig(db, 'shearpath_app'));
+    await expect(pool.query(sql`select 1 as ok`)).resolves.toEqual([{ ok: 1 }]);
+    await pool.end();
   });
 
   it('refuses to start when a required migration is missing', async () => {
@@ -173,34 +173,37 @@ describe('workspace scoping in the database (ADR 0015, ADR 0020)', () => {
     const db = await migratedScratch();
     const [a, b] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'];
     await psql(db, `INSERT INTO platform.workspace (id, name, fictional) VALUES ('${a}', 'A', true), ('${b}', 'B', true)`);
-    const sql = connect(await databaseConfig(db, 'shearpath_app'));
+    // One connection, so the last query reuses the transaction's connection.
+    const pool = connect(await databaseConfig(db, 'shearpath_app'), { max: 1 });
     try {
-      await expect(sql`select id from platform.workspace`).resolves.toEqual([]);
-      const seen = await sql.begin(async (tx) => {
-        await tx`select set_config('app.workspace_id', ${a}, true)`;
-        return tx`select id from platform.workspace`;
+      await expect(pool.query(sql`select id from platform.workspace`)).resolves.toEqual([]);
+      const seen = await pool.transaction('read committed', async (tx) => {
+        await tx.query(sql`select set_config('app.workspace_id', ${a}, true)`);
+        return tx.query(sql`select id from platform.workspace`);
       });
       expect(seen).toEqual([{ id: a }]);
       // Transaction-local: the next transaction on the same connection sees nothing again.
-      await expect(sql`select id from platform.workspace`).resolves.toEqual([]);
+      await expect(pool.query(sql`select id from platform.workspace`)).resolves.toEqual([]);
     } finally {
-      await sql.end();
+      await pool.end();
     }
   });
 
   it("shearpath_app can't write workspaces yet, and can't switch off row-level security", async () => {
     const db = await migratedScratch();
-    const sql = connect(await databaseConfig(db, 'shearpath_app'));
+    const pool = connect(await databaseConfig(db, 'shearpath_app'));
     try {
-      await expect(sql`insert into platform.workspace (name, fictional) values ('x', true)`).rejects.toThrow(/permission denied/);
+      await expect(pool.query(sql`insert into platform.workspace (name, fictional) values ('x', true)`)).rejects.toThrow(
+        /permission denied/,
+      );
       // Without BYPASSRLS, switching it off makes every query on a policy table fail, not see more.
-      const unscoped = sql.begin(async (tx) => {
-        await tx`set local row_security = off`;
-        return tx`select id from platform.workspace`;
+      const unscoped = pool.transaction('read committed', async (tx) => {
+        await tx.query(sql`set local row_security = off`);
+        return tx.query(sql`select id from platform.workspace`);
       });
       await expect(unscoped).rejects.toThrow(/would be affected by row-level security policy/);
     } finally {
-      await sql.end();
+      await pool.end();
     }
   });
 });

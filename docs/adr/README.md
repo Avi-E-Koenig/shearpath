@@ -21,7 +21,7 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0015](0015-workspace-scoped-data.md) | All data is scoped by workspace from day one | Accepted (amended) |
 | [0016](0016-pnpm-turborepo-monorepo.md) | The code is one TypeScript monorepo, managed with pnpm workspaces and Turborepo | Accepted |
 | [0017](0017-nestjs-backend-framework.md) | The backend runs on NestJS, with the domain kept framework-free | Accepted (amended) |
-| [0018](0018-raw-sql-with-postgres-js.md) | Data access is raw SQL through postgres.js, with zod-checked rows | Accepted (amended) |
+| [0018](0018-raw-sql-with-postgres-js.md) | Data access is raw SQL through node-postgres, with zod-checked rows | Accepted (amended) |
 | [0019](0019-manual-reversible-migrations-with-dbmate.md) | Migrations are reversible SQL files applied by a person, one environment at a time | Accepted (amended) |
 | [0020](0020-database-roles-and-forced-rls.md) | Separate database roles, with row-level security forced on every workspace table | Accepted (amended) |
 | [0021](0021-secrets-from-the-environment.md) | Secrets come only from the environment: GitHub secrets for CI and deploys, a generated `.env` locally | Accepted |

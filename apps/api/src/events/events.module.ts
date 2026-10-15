@@ -1,7 +1,7 @@
 import { Inject, Injectable, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { type HealthServer, type Sql, startHealthServer } from '@shearpath/platform';
+import { type Database, type HealthServer, sql, startHealthServer } from '@shearpath/platform';
 import { loadConfig } from '../config.ts';
-import { DatabaseModule, SQL } from '../database.ts';
+import { DATABASE, DatabaseModule } from '../database.ts';
 import { numberOutboxProvider, OUTBOX_POLL_MS, OutboxPublisher } from './outbox-publisher.ts';
 
 /** GET /health for the events command, which has no HTTP API of its own: healthy while the database answers. */
@@ -9,7 +9,7 @@ import { numberOutboxProvider, OUTBOX_POLL_MS, OutboxPublisher } from './outbox-
 export class EventsHealth implements OnApplicationBootstrap, OnApplicationShutdown {
   private server?: HealthServer;
 
-  constructor(@Inject(SQL) private readonly sql: Sql) {}
+  constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   /** The bound port, once started (HEALTH_PORT=0 picks a free one). */
   get port() {
@@ -18,7 +18,7 @@ export class EventsHealth implements OnApplicationBootstrap, OnApplicationShutdo
 
   async onApplicationBootstrap() {
     this.server = await startHealthServer(loadConfig().HEALTH_PORT, async () => {
-      await this.sql`select 1`;
+      await this.db.query(sql`select 1`);
     });
   }
 

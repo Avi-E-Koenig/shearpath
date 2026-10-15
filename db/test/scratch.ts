@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { connect, type Sql, WorkspaceId } from '@shearpath/platform';
+import { connect, type Database, WorkspaceId } from '@shearpath/platform';
 import { createScratchDatabase, databaseConfig, dbmate, dropDatabase, psql } from '../src/index.ts';
 import type { LoginRole } from '../src/paths.ts';
 
@@ -9,7 +9,7 @@ import type { LoginRole } from '../src/paths.ts';
  */
 export function scratchDatabases() {
   const databases: string[] = [];
-  const pools: Sql[] = [];
+  const pools: Database[] = [];
 
   return {
     async migrated(): Promise<string> {
@@ -19,11 +19,11 @@ export function scratchDatabases() {
       return db;
     },
 
-    /** A pool as `user`, closed by `cleanUp`. */
-    async pool(db: string, user: LoginRole): Promise<Sql> {
-      const sql = connect(await databaseConfig(db, user));
-      pools.push(sql);
-      return sql;
+    /** A pool as `user` (`max` connections, 5 by default), closed by `cleanUp`. */
+    async pool(db: string, user: LoginRole, max?: number): Promise<Database> {
+      const pool = connect(await databaseConfig(db, user), { max });
+      pools.push(pool);
+      return pool;
     },
 
     /** A new workspace, inserted as the superuser: services can't create one yet. */
@@ -34,7 +34,7 @@ export function scratchDatabases() {
     },
 
     async cleanUp() {
-      await Promise.all(pools.map((sql) => sql.end()));
+      await Promise.all(pools.map((pool) => pool.end()));
       for (const db of databases) await dropDatabase(db);
     },
   };

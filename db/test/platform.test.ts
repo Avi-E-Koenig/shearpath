@@ -12,7 +12,10 @@ import {
   recordEvent,
   scopeToWorkspace,
   SerializationRetriesExhausted,
-  type Sql,
+  TransactionClosed,
+  type Database,
+  json,
+  sql,
   type WorkspaceId,
   type WorkspaceTx,
 } from '@shearpath/platform';
@@ -27,7 +30,7 @@ const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
 
 let db: string;
-let app: Sql;
+let app: Database;
 beforeAll(async () => {
   db = await scratch.migrated();
   app = await scratch.pool(db, 'shearpath_app');
@@ -43,7 +46,7 @@ function barrier(n: number) {
   };
 }
 
-const count = async (sql: string) => Number((await psql(db, sql)).trim());
+const count = async (query: string, database = db) => Number((await psql(database, query)).trim());
 
 const probe = { type: 'ProbeRecorded', schemaVersion: 1, payload: { probe: true } };
 
@@ -52,12 +55,12 @@ describe('the unit of work (ADR 0011)', () => {
   function skewedCommand(arrive: () => Promise<void>, attempts: { n: number }) {
     return async (tx: WorkspaceTx) => {
       attempts.n++;
-      const [{ keys }] = await tx<{ keys: number }[]>`select count(*)::int as keys from platform.idempotency_key`;
+      const [row] = await tx.query<{ keys: number }>(sql`select count(*)::int as keys from platform.idempotency_key`);
       if (attempts.n <= 2) await arrive(); // only the first attempts overlap
-      await tx`
+      await tx.query(sql`
         insert into platform.idempotency_key (key, request_hash, outcome, response)
-        values (${`k-${attempts.n}`}, 'h', 'done', ${tx.json({ sawKeys: keys })})
-      `;
+        values (${`k-${attempts.n}`}, 'h', 'done', ${json({ sawKeys: row!.keys })}::jsonb)
+      `);
     };
   }
 
@@ -93,6 +96,52 @@ describe('the unit of work (ADR 0011)', () => {
     });
     await expect(failing).rejects.toThrow('handler bug');
     expect(await count(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}'`)).toBe(0);
+  });
+
+  it('refuses a statement from a handler branch that outlives its transaction', async () => {
+    const workspace = await scratch.workspace(db);
+    // One connection, so the stray statement would otherwise run inside the next command's transaction.
+    const single = await scratch.pool(db, 'shearpath_app', 1);
+    const branchDone = gate();
+    let stray: unknown;
+    const command = inUnitOfWork(single, workspace, async (tx) => {
+      const lingering = (async () => {
+        await sleep(100);
+        await recordEvent(tx, probe).catch((error: unknown) => (stray = error));
+        branchDone.open();
+      })();
+      void lingering;
+      throw new Error('the other branch failed');
+    });
+    await expect(command).rejects.toThrow('the other branch failed');
+    // The next command takes the same connection while the stray branch is about to write.
+    await inUnitOfWork(single, workspace, async (tx) => {
+      await branchDone.opened;
+      await recordEvent(tx, probe);
+    });
+    expect(stray).toBeInstanceOf(TransactionClosed);
+    expect(await count(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}'`)).toBe(1);
+  });
+
+  it('commits no part of a command whose connection is lost, even when the handler carries on (#90)', async () => {
+    const workspace = await scratch.workspace(db);
+    const admin = await scratch.pool(db, 'postgres', 1);
+    let later: unknown;
+    const command = inUnitOfWork(app, workspace, async (tx) => {
+      const [{ pid }] = (await tx.query<{ pid: number }>(sql`select pg_backend_pid() as pid`)) as [{ pid: number }];
+      await recordEvent(tx, probe);
+      await admin.query(sql`select pg_terminate_backend(${pid})`);
+      // Other work on the pool meanwhile, so a reconnected session could take the next statement.
+      await app.query(sql`select 1`);
+      // A handler that swallows the failure and carries on (postgres.js #1248 committed this part).
+      await recordEvent(tx, probe).catch((error: unknown) => (later = error));
+    });
+    await expect(command).rejects.toThrow();
+    expect(later).toBeInstanceOf(Error);
+    expect(await count(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}'`)).toBe(0);
+    // The broken connection was dropped, and the pool serves the next command.
+    await inUnitOfWork(app, workspace, (tx) => recordEvent(tx, probe));
+    expect(await count(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}'`)).toBe(1);
   });
 });
 
@@ -183,9 +232,9 @@ describe('idempotency keys (ADR 0012, D9, D10)', () => {
 describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
   // Numbering spans every workspace, so these tests get a database of their own.
   let outboxDb: string;
-  let appPool: Sql;
-  let eventsPool: Sql;
-  let admin: Sql;
+  let appPool: Database;
+  let eventsPool: Database;
+  let admin: Database;
   beforeAll(async () => {
     outboxDb = await scratch.migrated();
     appPool = await scratch.pool(outboxDb, 'shearpath_app');
@@ -198,18 +247,20 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
       for (let i = 0; i < n; i++) await recordEvent(tx, probe);
     });
   const numbering = () =>
-    admin<{ id: string; seq: string | null }[]>`
+    admin.query<{ id: string; seq: string | null }>(sql`
       select id::text, publication_seq::text as seq from platform.outbox_event order by outbox_event.id
-    `;
-  const reset = () => admin`truncate platform.outbox_event`;
+    `);
+  const reset = () => admin.query(sql`truncate platform.outbox_event`);
 
   it('lets shearpath_app write events but not read them, and shearpath_events change nothing but the number', async () => {
     const workspace = await scratch.workspace(outboxDb);
     await record(workspace);
-    await expect(appPool`select id from platform.outbox_event`).rejects.toThrow(/permission denied/);
-    await expect(eventsPool`update platform.outbox_event set payload = '{}'`).rejects.toThrow(/permission denied/);
-    await expect(eventsPool`select id from platform.workspace`).rejects.toThrow(/permission denied/);
-    await expect(eventsPool`select count(*)::int as n from platform.outbox_event`).resolves.toEqual([{ n: expect.any(Number) }]);
+    await expect(appPool.query(sql`select id from platform.outbox_event`)).rejects.toThrow(/permission denied/);
+    await expect(eventsPool.query(sql`update platform.outbox_event set payload = '{}'`)).rejects.toThrow(/permission denied/);
+    await expect(eventsPool.query(sql`select id from platform.workspace`)).rejects.toThrow(/permission denied/);
+    await expect(eventsPool.query(sql`select count(*)::int as n from platform.outbox_event`)).resolves.toEqual([
+      { n: expect.any(Number) },
+    ]);
   });
 
   it('numbers events from every workspace in one sequence', async () => {
@@ -227,7 +278,7 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
     // A holds the lower id but commits last.
     const { open, opened } = gate();
     const recorded = gate();
-    const slow = appPool.begin(async (tx) => {
+    const slow = appPool.transaction('read committed', async (tx) => {
       await recordEvent(await scopeToWorkspace(tx, workspace), probe);
       recorded.open();
       await opened;
@@ -249,8 +300,8 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
     await record(await scratch.workspace(outboxDb));
     const { open, opened } = gate();
     const locked = gate();
-    const holder = admin.begin(async (tx) => {
-      await tx`select pg_advisory_xact_lock(${OUTBOX_PUBLISHER_LOCK})`;
+    const holder = admin.transaction('read committed', async (tx) => {
+      await tx.query(sql`select pg_advisory_xact_lock(${OUTBOX_PUBLISHER_LOCK})`);
       locked.open();
       await opened;
     });
@@ -269,8 +320,8 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
     // Lock one row in the middle, so the publisher's update stops there with part of its batch done.
     const { open, opened } = gate();
     const locked = gate();
-    const blocker = admin.begin(async (tx) => {
-      await tx`select 1 from platform.outbox_event where id = ${ids[5]!} for update`;
+    const blocker = admin.transaction('read committed', async (tx) => {
+      await tx.query(sql`select 1 from platform.outbox_event where id = ${ids[5]!} for update`);
       locked.open();
       await opened;
     });
@@ -284,10 +335,10 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
     const exited = new Promise((resolve) => publisher.once('exit', resolve));
     const waitingPublisher = async () =>
       (
-        await admin<{ pid: number }[]>`
+        await admin.query<{ pid: number }>(sql`
           select pid from pg_stat_activity
           where usename = 'shearpath_events' and datname = ${outboxDb} and wait_event_type = 'Lock'
-        `
+        `)
       )[0]?.pid;
     let pid: number | undefined;
     try {
@@ -299,7 +350,7 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
       await blocker;
     }
     // The server rolls back the dead client's transaction once its backend notices the client is gone.
-    await until(async () => (await admin`select 1 from pg_stat_activity where pid = ${pid!}`).length === 0);
+    await until(async () => (await admin.query(sql`select 1 from pg_stat_activity where pid = ${pid!}`)).length === 0);
     expect((await numbering()).every((row) => row.seq === null)).toBe(true);
 
     const restarted = await scratch.pool(outboxDb, 'shearpath_events');

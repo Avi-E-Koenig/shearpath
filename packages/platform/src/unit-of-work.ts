@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Sql } from './database.ts';
+import type { Database } from './database.ts';
 import { scopeToWorkspace, type WorkspaceId, type WorkspaceTx } from './workspace.ts';
 
 const SERIALIZATION_FAILURE = '40001';
@@ -27,16 +27,14 @@ const defaultRetry: RetryPolicy = { attempts: 5, baseDelayMs: 5 };
  * join by taking `tx`; they never open or retry a transaction of their own.
  */
 export async function inUnitOfWork<T>(
-  sql: Sql,
+  db: Database,
   workspaceId: WorkspaceId,
   work: (tx: WorkspaceTx) => Promise<T>,
   retry: RetryPolicy = defaultRetry,
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return (await sql.begin('isolation level serializable', async (tx) =>
-        work(await scopeToWorkspace(tx, workspaceId)),
-      )) as T;
+      return await db.transaction('serializable', async (tx) => work(await scopeToWorkspace(tx, workspaceId)));
     } catch (error) {
       if ((error as { code?: string }).code !== SERIALIZATION_FAILURE) throw error;
       if (attempt >= retry.attempts) throw new SerializationRetriesExhausted(attempt, { cause: error });
