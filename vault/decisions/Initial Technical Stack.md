@@ -12,7 +12,7 @@ updated: 2026-10-07
 - **Solver hosting needs** ([[Solver Packaging Spike]]): a host that runs a container and can start a child process. Serverless functions without container support won't fit. Allow long-running jobs (minutes), one solver per physical core, and memory headroom. Run-time CPU and memory for small jobs are trivial.
 - **Hosting (2026-10-04, user):** deferred as long as possible. Everything runs in Docker under one Compose file and stays host-agnostic; a host is chosen, with a migration plan, only when the project goes commercial ([ADR 0008](../../docs/adr/0008-docker-everywhere-host-deferred.md)). Solves run in solver worker containers fed by a PostgreSQL job queue, in parallel and scalable by replicas ([ADR 0010](../../docs/adr/0010-solver-workers-with-postgres-queue.md)). This supersedes the 2026-10-03 self-hosted-VM direction.
 - **Settled in the release A HLD (2026-10-04):** ADRs 0010–0016 and [architecture.md](../../docs/architecture.md).
-- **Settled for the walking skeleton (2026-10-05, user):** NestJS ([ADR 0017](../../docs/adr/0017-nestjs-backend-framework.md)), raw SQL through postgres.js ([ADR 0018](../../docs/adr/0018-raw-sql-with-postgres-js.md)), reversible migrations with dbmate applied by a person per environment ([ADR 0019](../../docs/adr/0019-manual-reversible-migrations-with-dbmate.md)), separate database roles with forced row-level security ([ADR 0020](../../docs/adr/0020-database-roles-and-forced-rls.md)), Socket.IO for live updates (ADR 0013, amended), nginx as the reverse proxy and PostgreSQL 18. The user prefers established, explicit tools. Still open: authentication for prod ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)).
+- **Settled for the walking skeleton (2026-10-05, user):** NestJS ([ADR 0017](../../docs/adr/0017-nestjs-backend-framework.md)), raw SQL through postgres.js, since 2026-10-15 node-postgres ([ADR 0018](../../docs/adr/0018-raw-sql-with-postgres-js.md)), reversible migrations with dbmate applied by a person per environment ([ADR 0019](../../docs/adr/0019-manual-reversible-migrations-with-dbmate.md)), separate database roles with forced row-level security ([ADR 0020](../../docs/adr/0020-database-roles-and-forced-rls.md)), Socket.IO for live updates (ADR 0013, amended), nginx as the reverse proxy and PostgreSQL 18. The user prefers established, explicit tools. Still open: authentication for prod ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)).
 - **Settled by the NestJS discovery spike (2026-10-05, user, D1–D14, all as recommended)** ([[NestJS Discovery Spike]]):
   - **Framework and tooling (ADR 0017):** NestJS 12 (ESM only). Vitest's own transform instead of `unplugin-swc`; the apps run through swc. Packages use erasable TypeScript syntax only. OpenAPI component names come from DTO class names.
   - **Workspace scoping (ADRs 0015, 0020):** one SQL function, `platform.current_workspace_id()`, in every policy and default. The workspace comes from the session, for HTTP and sockets alike.
@@ -21,7 +21,7 @@ updated: 2026-10-07
     - A fourth role, `shearpath_events`, numbers and delivers the outbox across workspaces.
     - Forced row-level security covers workspace data.
     - The schema snapshot is a `pg_dump` with owners and grants.
-  - **Live updates (ADR 0013):** `events` sends the Socket.IO postgres adapter's message with its own awaited `pg_notify`, replacing the incompatible emitter. The adapter keeps a small node-postgres pool, the one exception to ADR 0018.
+  - **Live updates (ADR 0013):** `events` sends the Socket.IO postgres adapter's message with its own awaited `pg_notify`, replacing the incompatible emitter. The adapter keeps a small node-postgres pool, which was the one exception to ADR 0018 until node-postgres became the only driver (2026-10-15).
 - **Secrets (2026-10-05, user):** no credential in a committed file, not even a local default ([ADR 0021](../../docs/adr/0021-secrets-from-the-environment.md)). Prompted by a GitGuardian alert on #54's throwaway local PostgreSQL password.
   - CI and deploys read GitHub Actions secrets, scoped per environment.
   - Local runs use a gitignored `.env` that `pnpm env:init` fills with random values, adding any secret it lacks.
@@ -35,6 +35,17 @@ updated: 2026-10-07
   - `@shearpath/db`, in `db/`, holds the spike's migration tooling (round trip, snapshot, schema check, `deploy:check`, reverse), with the spike's changes applied.
   - On a fresh machine, `pnpm db:setup dev`, then `docker compose up`. Every other environment follows [the migration runbook](../../docs/runbooks/migrations.md).
   - `api`, `events` and `solver-worker` each connect with their own role. They refuse to start while a migration in `db/required-migrations.txt` is missing, and report the database in their health checks.
+- **Walking skeleton, PR 2b (2026-10-15, #89):**
+  - `platform` has the unit of work: SERIALIZABLE, scoped to a workspace, retried on serialization failures.
+  - Idempotency keys are stored inside the command's unit of work. A domain refusal is stored too, its effects rolled back to a savepoint (D9, D10).
+  - Outbox events carry a schema version. The `events` command runs the outbox publisher in a loop, one publisher at a time.
+  - The migration adds `platform.outbox_event` and `platform.idempotency_key`. Only `shearpath_events` sees every workspace's events, and it may change nothing but `publication_seq`.
+  - The consumer checkpoint and Socket.IO tables move to PR 5, next to the live sender.
+- **Driver switched to node-postgres (2026-10-15, user, #90, in #89):** postgres.js 3.4.9 can commit half of a transaction when its connection drops inside `sql.begin()` (upstream #1248). It also crashes the process and can leave its pool stuck. No fix had been released.
+  - node-postgres 8.23 handled the same scenarios cleanly when tested first, and replaced it while only `platform` and the migration tooling used the driver ([ADR 0018](../../docs/adr/0018-raw-sql-with-postgres-js.md), amended).
+  - `platform`'s `sql` tagged template keeps every value a bound parameter.
+  - A transaction refuses statements once it has ended, and a broken connection is discarded.
+  - The user also suggested a separate query service in Python or C#. It was rejected because it moves the same failure onto a network hop and splits the in-process unit of work.
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]
