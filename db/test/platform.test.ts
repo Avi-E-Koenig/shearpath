@@ -23,8 +23,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { databaseConfig, psql } from '../src/index.ts';
-import { gate, scratchDatabases } from './scratch.ts';
+import { databaseConfig, gate, psql, scratchDatabases } from '../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());

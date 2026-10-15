@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { connect, type Database, WorkspaceId } from '@shearpath/platform';
-import { createScratchDatabase, databaseConfig, dbmate, dropDatabase, psql } from '../src/index.ts';
-import type { LoginRole } from '../src/paths.ts';
+import { createScratchDatabase, databaseConfig, dbmate, dropDatabase, psql } from './docker.ts';
+import type { LoginRole } from './paths.ts';
+
+// The database test harness for every package's integration tests (test/ folders only, by lint).
 
 /**
  * Scratch databases for one test file: each migrated from empty, every pool closed and every

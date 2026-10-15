@@ -18,3 +18,4 @@ export {
   redact,
 } from './docker.ts';
 export { databaseOf, dbRoot, migrationsDir, requiredFile, schemaFile } from './paths.ts';
+export { gate, scratchDatabases } from './testing.ts';
