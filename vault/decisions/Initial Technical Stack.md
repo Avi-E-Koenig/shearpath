@@ -46,6 +46,14 @@ updated: 2026-10-07
   - `platform`'s `sql` tagged template keeps every value a bound parameter.
   - A transaction refuses statements once it has ended, and a broken connection is discarded.
   - The user also suggested a separate query service in Python or C#. It was rejected because it moves the same failure onto a network hop and splits the in-process unit of work.
+- **Walking skeleton, PR 2c (2026-10-15, #93), which completes PR 2:**
+  - The `ledger` schema has locations, stock items, transactions, ledger lines and balances. Each stock item counts in one unit (sheets, pieces or strips), so quantities of different kinds are never added together.
+  - Ledger lines are append-only through grants. Balances never go below zero, and are updated, or inserted when new, in the same transaction as their lines. An upsert can't work here: PostgreSQL checks the would-be inserted row against `quantity >= 0` before it finds the existing row.
+  - The `inventory` schema has lots and reservations. A lot stores a reserved total under `CHECK (reserved <= on_hand)` (ADR 0011).
+  - **Reservations are pinned to one lot in release A (user, 2026-10-15).** Flexible claims, on any lot of a spec and bound at issue, come later with their own typed reference.
+  - The commands are intake, reserve and cancel, each with a versioned event checked in `contracts` before it's recorded.
+  - Issue and transfers come with PR 3.
+  - `@shearpath/db` publishes the database test harness, and lint lets only a package's `test/` folder import it.
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]

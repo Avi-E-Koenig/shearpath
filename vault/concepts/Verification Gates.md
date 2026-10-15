@@ -42,6 +42,12 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
     - an event that commits late, numbered later instead of skipped
     - an outbox publisher SIGKILLed mid-batch and restarted, which gives every event exactly one number (two of #34's done-when items)
     - a database connection lost mid-command, which commits nothing even when the handler carries on (#90)
+  - Since #93 (2026-10-15), each context package has its own database tests in `test/integration/`, run by `pnpm test:integration`:
+    - two reservations racing for the last sheet, of which exactly one wins (one of #34's done-when items)
+    - append-only ledger grants
+    - no negative balance
+    - the reserved-total backstop
+    - a replay of the ledger lines that matches the stored balances
   - New tests are mutation-checked, judged by the test run's exit code: unhandled errors fail a run without failing any single test.
   - Lint enforces the package boundaries: a package is reached only through its published API, the shared kernel and `solver-adapter` depend on no context, packages never import apps or `@nestjs/*`, and any new folder in `packages/` is treated as a context.
   - Release-please PRs get the check too (2026-10-07). GitHub doesn't start workflows for PRs opened with the default `GITHUB_TOKEN`, so release-please opens them with a token from the `shearpath-release-bot` GitHub App ([.github/workflows/release-please.yml](../../.github/workflows/release-please.yml)), read from the `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` repository secrets. Before this, v0.1.5's release PR had no checks and needed the bypass (#74). See [[Release Automation]].
