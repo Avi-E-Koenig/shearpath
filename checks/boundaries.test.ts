@@ -51,6 +51,15 @@ describe('context boundaries (ADR 0016, architecture.md §2)', () => {
     expect(await lint('packages/stock-ledger/src/ledger.ts', imports('@shearpath/platform'))).toEqual([]);
   });
 
+  it('lets only tests import the database test harness, from any package', async () => {
+    expect(await lint('packages/stock-ledger/test/ledger.test.ts', imports('@shearpath/db'))).toEqual([]);
+    expect(await lint('packages/inventory/test/reserve.test.ts', imports('@shearpath/db'))).toEqual([]);
+    expect(await lint('packages/inventory/src/application/reserve.ts', imports('@shearpath/db'))).toEqual([
+      "shearpath/package-boundaries: `@shearpath/db` is the database test harness: only files under a package's test/ folder may import it.",
+    ]);
+    expect(await lint('apps/api/src/main.ts', imports('@shearpath/db'))).toHaveLength(1);
+  });
+
   it('treats a new directory in packages/ as a context', async () => {
     expect(await lint('packages/quality/src/x.ts', imports('@shearpath/inventory'))).toEqual([]);
     expect(await lint('packages/stock-ledger/src/x.ts', imports('@shearpath/quality'))).toHaveLength(1);

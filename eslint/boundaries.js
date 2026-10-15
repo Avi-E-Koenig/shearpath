@@ -9,6 +9,8 @@
 // - A context may depend on any other package's published API: the kernel, solver-adapter and
 //   the other contexts.
 // - web may depend only on the client-side packages.
+// - `@shearpath/db`, the migration tooling and database test harness, is for tests only: any
+//   package's test/ folder may import it, and nothing else may.
 import path from 'node:path';
 
 const SCOPE = '@shearpath/';
@@ -22,6 +24,8 @@ const LIMITED = {
   'solver-adapter': ['contracts'],
 };
 const WEB = ['contracts', 'api-client', 'live-client'];
+/** Workspace packages only a package's tests may import. */
+const TEST_ONLY = new Set(['db']);
 
 /** `{ kind, name, root }` for the workspace package holding `file`, or null outside one. */
 function owner(file, cwd) {
@@ -48,12 +52,14 @@ const rule = {
       deep: 'Import `{{target}}`, its published API, not its internals (ADR 0016).',
       app: 'Packages never import apps (ADR 0016).',
       forbidden: '`{{from}}` may not depend on `{{target}}` (architecture.md §2).',
+      testOnly: '`{{target}}` is the database test harness: only files under a package\'s test/ folder may import it.',
     },
   },
   create(context) {
     const from = owner(context.filename, context.cwd);
     if (!from) return {};
     const allowed = allowedFor(from);
+    const inTests = path.relative(from.root, context.filename).split(path.sep)[0] === 'test';
 
     function check(node, source) {
       if (typeof source !== 'string') return;
@@ -73,6 +79,10 @@ const rule = {
       if (rest.length > 0) context.report({ node, messageId: 'deep', data: { target } });
       if (from.kind === 'packages' && APPS.has(name)) {
         context.report({ node, messageId: 'app' });
+        return;
+      }
+      if (TEST_ONLY.has(name)) {
+        if (!inTests) context.report({ node, messageId: 'testOnly', data: { target } });
         return;
       }
       if (name === from.name || allowed === null || allowed.includes(name)) return;

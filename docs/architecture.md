@@ -65,7 +65,8 @@ db/
   migrations/       dbmate migrations: plain SQL, each with a reverse
   schema.sql        committed schema snapshot with owners and grants, checked in CI and in every environment
   required-migrations.txt  every migration the build requires, written with the snapshot
-  src/, test/       the migration safeguards: round trip, snapshot, schema check, deploy:check, reverse
+  src/, test/       the migration safeguards (round trip, snapshot, schema check, deploy:check, reverse) and
+                    the database test harness, which only a package's test/ folder may import (lint)
 benchmarks/         public and real-case layout data (fixtures for solver-adapter)
 spikes/             throwaway experiments, outside the build graph
 ```
@@ -189,7 +190,7 @@ sequenceDiagram
 | Level | What | Where it runs |
 |---|---|---|
 | Unit | Domain rules in each context: conservation, free quantity, transfer states, revisions | `pnpm test`, no database |
-| Integration | Command handlers and every repository query against a real PostgreSQL, each test in its own workspace, each run in a fresh database cloned from a migrated template, so tests run in parallel. Vitest, whose own transform emits NestJS's decorator metadata | `pnpm test:integration`, Compose Postgres (every `docker compose run` with `--no-deps`), locally and in CI |
+| Integration | Command handlers and every repository query against a real PostgreSQL, each test in its own workspace, each test file in a scratch database migrated from empty by `@shearpath/db`'s harness (a clone of a migrated template once that gets slow), each package's tests in `test/integration/`. Vitest, whose own transform emits NestJS's decorator metadata | `pnpm test:integration`, Compose Postgres (every `docker compose run` with `--no-deps`), locally and in CI |
 | Database rules | Row-level security hides other workspaces; ledger lines can't be updated or deleted; negative balances are rejected; the app role can't bypass row-level security | integration |
 | Migrations | All migrations apply from empty; each one survives a round trip (apply, reverse, compare the schema, apply again); `db/schema.sql` matches what the migrations produce; a batch whose later migration fails is reversed only as far as it got | CI |
 | **Balance-table scenario** | The demo's 7 steps through the REST API, checking the [balance table](<../vault/concepts/Two-Order Guillotine Scenario.md>) after each step. **The first gate: release A is done when it passes.** | CI and staging |
