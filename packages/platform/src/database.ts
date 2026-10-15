@@ -1,8 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import postgres from 'postgres';
-
-export type Sql = postgres.Sql;
+import pg from 'pg';
+import { sql, type SqlQuery } from './sql.ts';
 
 /** Where a service's role connects. Each service has its own role (ADR 0020). */
 export interface DatabaseConfig {
@@ -34,9 +33,124 @@ export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env): Databa
   };
 }
 
-/** A postgres.js pool (ADR 0018). */
-export function connect(config: DatabaseConfig): Sql {
-  return postgres({ ...config, max: 5, onnotice: () => {} });
+/** Anything that runs a statement and returns its rows: the pool or a transaction. */
+export interface Queryable {
+  query<R extends object = Record<string, unknown>>(query: SqlQuery): Promise<R[]>;
+}
+
+/** A statement on a transaction that has already committed or rolled back. */
+export class TransactionClosed extends Error {
+  constructor() {
+    super('the transaction is over: its statements can no longer run');
+    this.name = 'TransactionClosed';
+  }
+}
+
+/**
+ * One transaction on a checked-out connection. Once the transaction ends, by commit, rollback or
+ * a lost connection, every later statement throws instead of running, so code that carries on
+ * after a failure can't commit half of its work on another session (#90).
+ */
+export class Transaction implements Queryable {
+  #client: pg.PoolClient;
+  #open = true;
+  #savepoints = 0;
+
+  constructor(client: pg.PoolClient) {
+    this.#client = client;
+  }
+
+  async query<R extends object = Record<string, unknown>>(query: SqlQuery): Promise<R[]> {
+    if (!this.#open) throw new TransactionClosed();
+    return (await this.#client.query<R>(query.text, query.values as unknown[])).rows;
+  }
+
+  /** Runs `work` in a savepoint: rolled back to it if `work` throws, then rethrown. */
+  async savepoint<T>(work: () => Promise<T>): Promise<T> {
+    const name = `sp_${++this.#savepoints}`; // generated here, never input
+    await this.query({ text: `savepoint ${name}`, values: [] });
+    try {
+      const result = await work();
+      await this.query({ text: `release savepoint ${name}`, values: [] });
+      return result;
+    } catch (error) {
+      await this.query({ text: `rollback to savepoint ${name}`, values: [] });
+      throw error;
+    }
+  }
+
+  /** Ends the transaction's use: called by `Database.transaction` once it commits or rolls back. */
+  close() {
+    this.#open = false;
+  }
+}
+
+export type TransactionMode = 'serializable' | 'read committed' | 'read only';
+
+const BEGIN: Record<TransactionMode, string> = {
+  serializable: 'begin isolation level serializable',
+  'read committed': 'begin isolation level read committed',
+  'read only': 'begin read only',
+};
+
+/** A node-postgres pool with transactions (ADR 0018). */
+export class Database implements Queryable {
+  readonly #pool: pg.Pool;
+
+  constructor(pool: pg.Pool) {
+    this.#pool = pool;
+  }
+
+  async query<R extends object = Record<string, unknown>>(query: SqlQuery): Promise<R[]> {
+    return (await this.#pool.query<R>(query.text, query.values as unknown[])).rows;
+  }
+
+  /**
+   * Runs `work` in one transaction on one connection: committed if it returns, rolled back if it
+   * throws. A connection that broke along the way is destroyed, not returned to the pool.
+   */
+  async transaction<T>(mode: TransactionMode, work: (tx: Transaction) => Promise<T>): Promise<T> {
+    const client = await this.#pool.connect();
+    // A checked-out client that loses its connection emits `error`; unhandled, that would be an
+    // uncaught exception. The statement in flight rejects as well, so recording it is enough.
+    let broken: Error | undefined;
+    const onError = (error: Error) => (broken ??= error);
+    client.on('error', onError);
+    const tx = new Transaction(client);
+    try {
+      await client.query(BEGIN[mode]);
+      const result = await work(tx);
+      await client.query('commit');
+      return result;
+    } catch (error) {
+      if (!broken) await client.query('rollback').catch((rollbackError: Error) => (broken = rollbackError));
+      throw error;
+    } finally {
+      tx.close();
+      client.off('error', onError);
+      client.release(broken);
+    }
+  }
+
+  end(): Promise<void> {
+    return this.#pool.end();
+  }
+}
+
+export interface ConnectOptions {
+  /** Pool size; defaults to 5. */
+  readonly max?: number;
+  /**
+   * An idle pooled connection that dies emits `error` on the pool; node-postgres drops it and
+   * reconnects on demand, but without a listener the event would crash the process.
+   */
+  readonly onIdleError?: (error: Error) => void;
+}
+
+export function connect(config: DatabaseConfig, options: ConnectOptions = {}): Database {
+  const pool = new pg.Pool({ ...config, max: options.max ?? 5 });
+  pool.on('error', options.onIdleError ?? ((error) => console.error(`idle database connection lost: ${error.message}`)));
+  return new Database(pool);
 }
 
 /** The build's recorded set, written with db/schema.sql by `pnpm db:snapshot` (ADR 0019). */
@@ -48,9 +162,9 @@ export async function readRequiredMigrations(file = requiredMigrationsFile): Pro
 }
 
 /** Required versions the database hasn't applied. Newer, unknown versions are fine. */
-export async function missingMigrations(sql: Sql, required: readonly string[]): Promise<string[]> {
+export async function missingMigrations(db: Queryable, required: readonly string[]): Promise<string[]> {
   if (required.length === 0) return [];
-  const rows = await sql<{ version: string }[]>`select version from public.schema_migrations`;
+  const rows = await db.query<{ version: string }>(sql`select version from public.schema_migrations`);
   const applied = new Set(rows.map((row) => row.version));
   return required.filter((version) => !applied.has(version));
 }
@@ -65,8 +179,8 @@ export class MissingMigrations extends Error {
 }
 
 /** The startup check, and the first half of deploy:check: every required version is applied. */
-export async function assertMigrated(sql: Sql, required: readonly string[]): Promise<void> {
-  const missing = await missingMigrations(sql, required);
+export async function assertMigrated(db: Queryable, required: readonly string[]): Promise<void> {
+  const missing = await missingMigrations(db, required);
   if (missing.length > 0) throw new MissingMigrations(missing);
 }
 
@@ -74,13 +188,17 @@ export async function assertMigrated(sql: Sql, required: readonly string[]): Pro
  * Connects and runs the startup check (ADR 0019): `api`, `events` and `solver-worker` refuse to
  * start if a migration the build requires is missing. Closes the pool if the check fails.
  */
-export async function openDatabase(config: DatabaseConfig, required?: readonly string[]): Promise<Sql> {
-  const sql = connect(config);
+export async function openDatabase(
+  config: DatabaseConfig,
+  required?: readonly string[],
+  options?: ConnectOptions,
+): Promise<Database> {
+  const db = connect(config, options);
   try {
-    await assertMigrated(sql, required ?? (await readRequiredMigrations()));
-    return sql;
+    await assertMigrated(db, required ?? (await readRequiredMigrations()));
+    return db;
   } catch (error) {
-    await sql.end();
+    await db.end();
     throw error;
   }
 }

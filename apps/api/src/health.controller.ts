@@ -1,16 +1,16 @@
 import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
-import type { Sql } from '@shearpath/platform';
-import { SQL } from './database.ts';
+import { type Database, sql } from '@shearpath/platform';
+import { DATABASE } from './database.ts';
 
 /** `200 {"status":"ok"}` while the database answers, `503 {"status":"unavailable"}` when it doesn't. */
 @Controller('health')
 export class HealthController {
-  constructor(@Inject(SQL) private readonly sql: Sql) {}
+  constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   @Get()
   async health() {
     try {
-      await this.sql`select 1`;
+      await this.db.query(sql`select 1`);
     } catch {
       throw new ServiceUnavailableException({ status: 'unavailable' });
     }

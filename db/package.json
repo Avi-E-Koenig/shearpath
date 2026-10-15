@@ -9,8 +9,7 @@
     "test:integration": "vitest run"
   },
   "dependencies": {
-    "@shearpath/platform": "workspace:*",
-    "postgres": "^3.4.9"
+    "@shearpath/platform": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
