@@ -28,6 +28,13 @@ updated: 2026-10-07
   - Since 2026-10-06, `pnpm check` fails on secret-*shaped* text that scanners misread, and the README asks each clone to install ggshield as the repository's own pre-commit hook, never globally.
 - **Test gate (2026-10-06, user):** every pull request into `staging` or `main` must pass the backend suite in CI before it merges. GitHub Actions runs it as the required check **Backend tests**; since #82 (2026-10-07) that is the root workspace's `pnpm check` plus a smoke test of the whole Compose stack. A ruleset enforces the check, and repository admins may bypass it only for the post-release back-merge. See [[Verification Gates]]. Release PRs get the check through a GitHub App token (2026-10-07); see [[Release Automation]].
 - **Walking skeleton, PR 1 (2026-10-07, #82):** the repo root is the pnpm and Turborepo workspace from architecture.md §2, with one package per context, and `docker-compose.yml` runs `proxy`, `web`, `api`, `events`, `solver-worker` and `postgres`, each with a health check (`web` and `proxy` since #85). Apps run from source through swc inside their images. The database bootstrap and the migration command come with PR 2.
+- **Walking skeleton, PR 2 split in three (2026-10-15, user):** 2a is the database and its migration safeguards, 2b the platform's unit of work, idempotency and outbox publisher, and 2c the ledger and inventory tables with the race for the last sheet. Each context's tables arrive with the PR that first uses them, not all at once.
+- **Walking skeleton, PR 2a (2026-10-15, #87):**
+  - The bootstrap in `db/bootstrap/` creates the four roles; the migrator can log in and has `CREATE` on each environment's database.
+  - The first migration adds the `platform` schema, `platform.current_workspace_id()` and the `workspace` table, with forced row-level security.
+  - `@shearpath/db`, in `db/`, holds the spike's migration tooling (round trip, snapshot, schema check, `deploy:check`, reverse), with the spike's changes applied.
+  - On a fresh machine, `pnpm db:setup dev`, then `docker compose up`. Every other environment follows [the migration runbook](../../docs/runbooks/migrations.md).
+  - `api`, `events` and `solver-worker` each connect with their own role. They refuse to start while a migration in `db/required-migrations.txt` is missing, and report the database in their health checks.
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]
