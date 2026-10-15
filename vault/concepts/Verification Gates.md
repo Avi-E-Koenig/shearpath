@@ -35,6 +35,14 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
     - a failed batch reversed only as far as it got
     - `shearpath_app` seeing only its transaction's workspace
   - The smoke test now starts with `pnpm db:setup dev`, so it also proves the fresh-machine path.
+  - Since #89 (2026-10-15), the integration tests also cover the platform:
+    - serialization retries
+    - racing duplicate idempotency keys, which run once
+    - stored refusals
+    - an event that commits late, numbered later instead of skipped
+    - an outbox publisher SIGKILLed mid-batch and restarted, which gives every event exactly one number (two of #34's done-when items)
+    - a database connection lost mid-command, which commits nothing even when the handler carries on (#90)
+  - New tests are mutation-checked, judged by the test run's exit code: unhandled errors fail a run without failing any single test.
   - Lint enforces the package boundaries: a package is reached only through its published API, the shared kernel and `solver-adapter` depend on no context, packages never import apps or `@nestjs/*`, and any new folder in `packages/` is treated as a context.
   - Release-please PRs get the check too (2026-10-07). GitHub doesn't start workflows for PRs opened with the default `GITHUB_TOKEN`, so release-please opens them with a token from the `shearpath-release-bot` GitHub App ([.github/workflows/release-please.yml](../../.github/workflows/release-please.yml)), read from the `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` repository secrets. Before this, v0.1.5's release PR had no checks and needed the bypass (#74). See [[Release Automation]].
 - **Browser checks with Playwright (2026-10-07, user).** The web app is tested in a real browser with Playwright against the Compose stack, and the agent uses Playwright to inspect the UI while it works on any issue that changes what the browser shows, adding a test and putting a screenshot or the run in the PR. The setup is [#84](https://github.com/Avi-E-Koenig/shearpath/issues/84); the tests for the demo's role views arrive with the views (#34, PR 5). This starts the "end to end" level of [architecture §7](../../docs/architecture.md) early, against the local stack instead of staging.
