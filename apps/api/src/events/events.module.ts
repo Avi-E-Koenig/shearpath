@@ -2,6 +2,7 @@ import { Inject, Injectable, Module, type OnApplicationBootstrap, type OnApplica
 import { type HealthServer, type Sql, startHealthServer } from '@shearpath/platform';
 import { loadConfig } from '../config.ts';
 import { DatabaseModule, SQL } from '../database.ts';
+import { numberOutboxProvider, OUTBOX_POLL_MS, OutboxPublisher } from './outbox-publisher.ts';
 
 /** GET /health for the events command, which has no HTTP API of its own: healthy while the database answers. */
 @Injectable()
@@ -26,9 +27,14 @@ export class EventsHealth implements OnApplicationBootstrap, OnApplicationShutdo
   }
 }
 
-/** The events command: the outbox publisher, consumers and the live sender, which arrive with #34's later PRs. */
+/** The events command: the outbox publisher; the consumers and the live sender arrive with #34's later PRs. */
 @Module({
   imports: [DatabaseModule],
-  providers: [EventsHealth],
+  providers: [
+    EventsHealth,
+    numberOutboxProvider,
+    { provide: OUTBOX_POLL_MS, useFactory: () => loadConfig().OUTBOX_POLL_MS },
+    OutboxPublisher,
+  ],
 })
 export class EventsModule {}

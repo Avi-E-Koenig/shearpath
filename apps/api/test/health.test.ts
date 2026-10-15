@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppModule, configureApp } from '../src/app.module.ts';
 import { SQL } from '../src/database.ts';
 import { EventsHealth, EventsModule } from '../src/events/events.module.ts';
+import { NUMBER_OUTBOX } from '../src/events/outbox-publisher.ts';
 
 /** Stands in for the pool: every query resolves, or rejects when the database is down. */
 const fakeSql = (isDown = () => false) =>
@@ -51,6 +52,8 @@ describe('health', () => {
     const module = await Test.createTestingModule({ imports: [EventsModule] })
       .overrideProvider(SQL)
       .useValue(fakeSql(() => down))
+      .overrideProvider(NUMBER_OUTBOX)
+      .useValue(() => Promise.resolve({ skipped: false, numbered: 0 }))
       .compile();
     app = module;
     await module.init();
