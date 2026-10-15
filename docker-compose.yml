@@ -1,13 +1,24 @@
 # The whole stack (architecture.md §1, ADR 0008). Staging and prod run this same file with
 # different environment files (ADR 0014). Secrets come only from the environment, which is .env
 # locally (`pnpm env:init`) and GitHub secrets in CI (ADR 0021). Migrations are not a service:
-# a person applies them before `docker compose up` (ADR 0019).
+# a person applies them before `docker compose up` (ADR 0019); on a fresh machine,
+# `pnpm db:setup dev` does it. SHEARPATH_ENV picks the environment's database, shearpath_<env>.
 name: shearpath
 
 x-health: &health
   interval: 2s
   timeout: 3s
   retries: 30
+
+# api, events and solver-worker each connect with their own role (ADR 0020), and refuse to start
+# if a migration they require is missing (ADR 0019).
+x-database: &database
+  DB_HOST: postgres
+  DB_NAME: shearpath_${SHEARPATH_ENV:-dev}
+
+x-needs-postgres: &needs-postgres
+  postgres:
+    condition: service_healthy
 
 services:
   proxy:
@@ -41,7 +52,11 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     environment:
+      <<: *database
       PORT: 3000
+      DB_USER: shearpath_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    depends_on: *needs-postgres
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -54,7 +69,11 @@ services:
       dockerfile: apps/api/Dockerfile
     command: ["node", "--import", "@swc-node/register/esm-register", "src/events/main.ts"]
     environment:
+      <<: *database
       HEALTH_PORT: 8081
+      DB_USER: shearpath_events
+      DB_PASSWORD: ${EVENTS_DB_PASSWORD:?}
+    depends_on: *needs-postgres
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -65,8 +84,12 @@ services:
       context: .
       dockerfile: apps/solver-worker/Dockerfile
     environment:
+      <<: *database
       HEALTH_PORT: 8081
       SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
+      DB_USER: shearpath_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    depends_on: *needs-postgres
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
@@ -81,12 +104,27 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5420}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
+      # The per-cluster bootstrap, run by scripts/db-bootstrap.sh (ADR 0020).
+      - ./db/bootstrap:/bootstrap:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 1s
       timeout: 3s
       retries: 30
     restart: unless-stopped
+
+  # A tool, not a service: `pnpm dbmate <env> <command>` runs it as shearpath_migrator, always with
+  # --no-deps (ADR 0019). `up` never starts it.
+  dbmate:
+    image: ghcr.io/amacneil/dbmate:2.36.0   # ships pg_dump 18, matching the server
+    profiles: [tools]
+    working_dir: /db
+    volumes:
+      - ./db:/db
+    environment:
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      # db/schema.sql is written by `pnpm db:snapshot`, with owners and grants, not by dbmate.
+      DBMATE_NO_DUMP_SCHEMA: "true"
 
 volumes:
   postgres-data:

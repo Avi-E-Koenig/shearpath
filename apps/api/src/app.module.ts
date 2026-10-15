@@ -1,7 +1,9 @@
 import { type INestApplication, Module } from '@nestjs/common';
+import { DatabaseModule } from './database.ts';
 import { HealthController } from './health.controller.ts';
 
 @Module({
+  imports: [DatabaseModule],
   controllers: [HealthController],
 })
 export class AppModule {}

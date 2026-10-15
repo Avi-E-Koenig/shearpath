@@ -10,8 +10,17 @@
     "check": "pnpm install && pnpm turbo",
     "turbo": "turbo run typecheck lint test build --concurrency=2",
     "lint": "eslint .",
+    "test:integration": "bash scripts/env-init.sh && bash scripts/db-bootstrap.sh && turbo run test:integration --concurrency=2",
     "env:init": "bash scripts/env-init.sh",
-    "stack:smoke": "bash scripts/stack-smoke.sh"
+    "stack:smoke": "bash scripts/stack-smoke.sh",
+    "db:setup": "bash scripts/db-setup.sh",
+    "db:bootstrap": "bash scripts/db-bootstrap.sh",
+    "dbmate": "bash scripts/dbmate.sh",
+    "db:round-trip": "node db/src/cli.ts round-trip",
+    "db:schema-check": "node db/src/cli.ts schema-check",
+    "db:snapshot": "node db/src/cli.ts snapshot",
+    "db:reverse": "node db/src/cli.ts reverse",
+    "deploy:check": "node db/src/cli.ts deploy-check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

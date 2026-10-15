@@ -1,0 +1,20 @@
+{
+  "name": "@shearpath/db",
+  "private": true,
+  "type": "module",
+  "description": "The migration safeguards (ADR 0019): round trip, schema snapshot and check, deploy:check, reverse.",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test:integration": "vitest run"
+  },
+  "dependencies": {
+    "@shearpath/platform": "workspace:*",
+    "postgres": "^3.4.9"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  }
+}

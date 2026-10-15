@@ -7,6 +7,10 @@
     "test": {
       "cache": false
     },
+    "test:integration": {
+      "cache": false,
+      "passThroughEnv": ["COMPOSE_PROJECT_NAME", "*_PASSWORD"]
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]

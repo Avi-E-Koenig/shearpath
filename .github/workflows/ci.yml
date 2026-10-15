@@ -37,9 +37,16 @@ jobs:
       - name: pnpm check
         run: pnpm check
 
-      # Write .env with a throwaway password for this run (ADR 0021: no stored secret is needed),
-      # build and start the whole Compose stack, wait for every service to be healthy, and check
-      # the proxy's routes (ADR 0008).
+      # Write .env with throwaway passwords for this run (ADR 0021: no stored secret is needed),
+      # bootstrap the cluster's roles, then run the tests that need PostgreSQL: the migration
+      # round trip, the schema snapshot check, deploy:check, the partial-batch reverse and the
+      # database rules (ADR 0019, ADR 0020).
+      - name: Integration tests
+        run: pnpm test:integration
+
+      # Set up and migrate the dev database with the one documented command, build and start the
+      # whole Compose stack, wait for every service to be healthy, and check the proxy's routes
+      # (ADR 0008).
       - name: Compose stack smoke test
         run: pnpm stack:smoke
 
