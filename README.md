@@ -56,11 +56,13 @@ A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events
 Needs Node 24, Corepack (for the pinned pnpm) and Docker.
 
 ```shell
-pnpm check        # install, then typecheck, lint, test and build every package (Turborepo, capped concurrency)
-pnpm stack:smoke  # write local passwords to .env, build and start the Compose stack, check the proxy's routes
+pnpm check             # install, then typecheck, lint, test and build every package (Turborepo, capped concurrency)
+pnpm test:integration  # the database tests against PostgreSQL in Docker: migrations, snapshot, deploy gate, row-level security
+pnpm db:setup dev      # a fresh machine's one migration command: local passwords, roles, then every migration
+docker compose up      # the whole stack; `pnpm stack:smoke` does the last two steps and checks every service is healthy
 ```
 
-The stack listens on `localhost:8420` (`PROXY_PORT`): the web app at `/`, the API at `/api/v1`. `docker compose down` stops it. The layout is in [architecture.md §2](docs/architecture.md#2-code-structure): deployable services in `apps/`, one package per context and the shared kernel in `packages/`, and repository-wide checks (package boundaries, secret-shaped text) in `checks/`.
+Migrations are applied by a person, one environment at a time ([runbook](docs/runbooks/migrations.md)). The stack listens on `localhost:8420` (`PROXY_PORT`): the web app at `/`, the API at `/api/v1`. `docker compose down` stops it. The layout is in [architecture.md §2](docs/architecture.md#2-code-structure): deployable services in `apps/`, one package per context and the shared kernel in `packages/`, and repository-wide checks (package boundaries, secret-shaped text) in `checks/`.
 
 ## Working on this repo
 

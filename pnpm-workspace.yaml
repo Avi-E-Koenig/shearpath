@@ -2,5 +2,6 @@ packages:
   - apps/*
   - packages/*
   - checks
+  - db
 allowBuilds:
   '@swc/core': true

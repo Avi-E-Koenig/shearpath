@@ -1,18 +1,30 @@
 import { Test } from '@nestjs/testing';
+import type { Sql } from '@shearpath/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SQL } from '../src/database.ts';
 import { WorkerHealth, WorkerModule } from '../src/worker.module.ts';
 
 describe('solver-worker health', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('serves GET /health on HEALTH_PORT until shutdown', async () => {
+  it('serves GET /health on HEALTH_PORT until shutdown, healthy while the database answers', async () => {
     vi.stubEnv('HEALTH_PORT', '0');
-    const module = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+    let down = false;
+    // Stands in for the pool: every query resolves, or rejects while the database is down.
+    const sql = Object.assign(() => (down ? Promise.reject(new Error('connection refused')) : Promise.resolve([])), {
+      end: () => Promise.resolve(),
+    }) as unknown as Sql;
+    const module = await Test.createTestingModule({ imports: [WorkerModule] })
+      .overrideProvider(SQL)
+      .useValue(sql)
+      .compile();
     await module.init();
     const port = module.get(WorkerHealth).port;
 
     try {
       expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
+      down = true;
+      expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(503);
     } finally {
       await module.close();
     }

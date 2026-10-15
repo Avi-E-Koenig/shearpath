@@ -16,3 +16,7 @@ outbox/
 # Workspace
 node_modules/
 dist/
+
+# Scratch migration folders the db tests and the round trip write under db/
+db/.roundtrip/
+db/.fixtures/

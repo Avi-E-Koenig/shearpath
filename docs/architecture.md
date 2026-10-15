@@ -29,7 +29,7 @@ flowchart LR
 | `solver-worker` | `apps/solver-worker` | NestJS standalone. Claims solve jobs and runs each as a PackingSolver child process ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)) | replicas; `SOLVER_CONCURRENCY` solves each |
 | `postgres` | PostgreSQL 18 | All state: business data, ledger, outbox, solve queue, and the Socket.IO adapter's channel | 1 |
 
-**Migrations are not a service.** A person applies them with dbmate, one environment at a time: dev, then staging, then prod, with a backup before and a testing phase after each ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md); the runbook, `docs/runbooks/migrations.md`, lands with the first migration). `api`, `events` and `solver-worker` refuse to start if any migration in their required set is missing. Newer, compatible migrations are allowed. The database roles, and the migrator's right to create schemas, come from a bootstrap run once per cluster, not from a migration ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)).
+**Migrations are not a service.** A person applies them with dbmate, one environment at a time: dev, then staging, then prod, with a backup before and a testing phase after each ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md), [runbook](runbooks/migrations.md)). `api`, `events` and `solver-worker` refuse to start if any migration in their required set is missing. Newer, compatible migrations are allowed. The database roles, and the migrator's right to create schemas, come from a bootstrap run once per cluster, not from a migration ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)).
 
 **Environments** ([ADR 0014](adr/0014-staging-and-prod-environments.md)). The same Compose file runs **staging** and **prod**, with different environment files:
 
@@ -65,6 +65,7 @@ db/
   migrations/       dbmate migrations: plain SQL, each with a reverse
   schema.sql        committed schema snapshot with owners and grants, checked in CI and in every environment
   required-migrations.txt  every migration the build requires, written with the snapshot
+  src/, test/       the migration safeguards: round trip, snapshot, schema check, deploy:check, reverse
 benchmarks/         public and real-case layout data (fixtures for solver-adapter)
 spikes/             throwaway experiments, outside the build graph
 ```
@@ -209,7 +210,7 @@ CI runs the same Turborepo pipeline as local development, with capped concurrenc
 
 ## 9. Next: discovery, then the walking skeleton
 
-The NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) proved every integration above end to end. Its keep and change verdicts, and the surprises behind them, are in [its README](../spikes/nest-discovery/README.md); each change is carried into the ADRs and this document. Its draft migration runbook ([RUNBOOK.md](../spikes/nest-discovery/RUNBOOK.md)) seeds `docs/runbooks/migrations.md`. Next is the walking skeleton.
+The NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) proved every integration above end to end. Its keep and change verdicts, and the surprises behind them, are in [its README](../spikes/nest-discovery/README.md); each change is carried into the ADRs and this document. Its draft migration runbook ([RUNBOOK.md](../spikes/nest-discovery/RUNBOOK.md)) became [the migration runbook](runbooks/migrations.md). Next is the walking skeleton.
 
 A thin end-to-end slice that proves this design. It covers:
 - `docker compose up` on a fresh machine
