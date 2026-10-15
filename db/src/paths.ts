@@ -33,10 +33,12 @@ const PASSWORD_OF = {
   shearpath_app: 'APP_DB_PASSWORD',
   shearpath_events: 'EVENTS_DB_PASSWORD',
   shearpath_readonly: 'READONLY_DB_PASSWORD',
+  // Tests only: to arrange rows and locks that no service role may touch.
+  postgres: 'POSTGRES_PASSWORD',
 } as const;
 export type LoginRole = keyof typeof PASSWORD_OF;
 
-/** A service role's credentials; the host and port come from the Compose cluster (`databaseConfig`). */
+/** A role's credentials; the host and port come from the Compose cluster (`databaseConfig`). */
 export const login = (user: LoginRole) => ({ user, password: secret(PASSWORD_OF[user]) });
 
 /** Each environment is a database on its cluster: dev → shearpath_dev (ADR 0014). */

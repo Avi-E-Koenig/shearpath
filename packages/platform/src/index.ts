@@ -3,13 +3,24 @@
 export {
   assertMigrated,
   connect,
+  type ConnectOptions,
+  Database,
   type DatabaseConfig,
   loadDatabaseConfig,
   MissingMigrations,
   missingMigrations,
   openDatabase,
+  type Queryable,
   readRequiredMigrations,
   requiredMigrationsFile,
-  type Sql,
+  Transaction,
+  TransactionClosed,
+  type TransactionMode,
 } from './database.ts';
+export { json, sql, type SqlQuery } from './sql.ts';
 export { type HealthCheck, type HealthServer, startHealthServer } from './health.ts';
+export { type CommandTarget, idempotent, IdempotencyKeyReused, type Outcome } from './idempotency.ts';
+export { type NewEvent, numberOutbox, OUTBOX_PUBLISHER_LOCK, type PublishResult, recordEvent } from './outbox.ts';
+export { DomainRefusal, type Refusal } from './refusal.ts';
+export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';
+export { readInWorkspace, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';

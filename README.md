@@ -49,7 +49,7 @@ What's modeled but not yet scheduled, and why, is in the [release map](<vault/Re
 
 ## Stack
 
-A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events` and the solver worker, raw SQL through postgres.js on PostgreSQL 18, Socket.IO for live updates, and Vue 3 for the web app, all behind nginx under one Docker Compose file. Hosting is deferred. The reasons are in the [architecture decisions](docs/adr/README.md), and how it fits together in [architecture.md](docs/architecture.md).
+A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events` and the solver worker, raw SQL through node-postgres on PostgreSQL 18, Socket.IO for live updates, and Vue 3 for the web app, all behind nginx under one Docker Compose file. Hosting is deferred. The reasons are in the [architecture decisions](docs/adr/README.md), and how it fits together in [architecture.md](docs/architecture.md).
 
 ## Run it
 

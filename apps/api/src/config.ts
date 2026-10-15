@@ -8,6 +8,8 @@ const Config = z.object({
   PORT: z.coerce.number().int().default(3000),
   // The events command has no HTTP API of its own, only GET /health.
   HEALTH_PORT: z.coerce.number().int().default(8081),
+  // How often the events command's outbox publisher looks for new events once it has drained them.
+  OUTBOX_POLL_MS: z.coerce.number().int().positive().default(250),
 });
 export type Config = z.infer<typeof Config>;
 
