@@ -9,3 +9,16 @@ export {
   ReservationCancelledV1,
   StockReservedV1,
 } from './events.ts';
+export { apiProblemCodes, IdempotencyKey, Problem, ProblemCode } from './problem.ts';
+export {
+  Balance,
+  BalanceList,
+  Location,
+  LocationList,
+  LocationType,
+  Lot,
+  LotList,
+  RecordIntakeRequest,
+  RecordIntakeResponse,
+  Session,
+} from './rest.ts';

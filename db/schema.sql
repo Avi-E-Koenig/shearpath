@@ -308,6 +308,8 @@ CREATE POLICY workspace_isolation ON ledger.stock_line USING ((workspace_id = pl
 
 CREATE POLICY workspace_isolation ON ledger.stock_txn USING ((workspace_id = platform.current_workspace_id()));
 
+CREATE POLICY demo_visible ON platform.workspace FOR SELECT TO shearpath_app USING ((fictional AND (retired_at IS NULL)));
+
 ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
@@ -374,7 +376,7 @@ GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
 
-GRANT SELECT ON TABLE platform.workspace TO shearpath_app;
+GRANT SELECT,INSERT ON TABLE platform.workspace TO shearpath_app;
 GRANT SELECT ON TABLE platform.workspace TO shearpath_readonly;
 
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;

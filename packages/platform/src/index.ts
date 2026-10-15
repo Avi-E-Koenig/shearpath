@@ -24,3 +24,4 @@ export { type NewEvent, numberOutbox, OUTBOX_PUBLISHER_LOCK, type PublishResult,
 export { DomainRefusal, type Refusal } from './refusal.ts';
 export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';
 export { readInWorkspace, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';
+export { createWorkspace, currentDemoWorkspace, workspaceStatus, type WorkspaceStatus } from './workspaces.ts';
