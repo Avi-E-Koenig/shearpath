@@ -7,10 +7,11 @@ map $http_upgrade $connection_upgrade {
 }
 
 # Upstreams are looked up through Docker's DNS when a request needs them, not once at startup, so a
-# recreated api or web container (a new IP) is reached without restarting the proxy (#91). A
+# recreated api or web container (a new IP) is reached without restarting the proxy (#91). Answers are
+# cached for 1 s only: a longer cache answers 502 for that long after a redeploy moves a container. A
 # variable in proxy_pass is what makes nginx resolve at request time. With no URI part, the
 # request's path still passes through unchanged.
-resolver 127.0.0.11 valid=10s ipv6=off;
+resolver 127.0.0.11 valid=1s ipv6=off;
 
 server {
   listen 80;
