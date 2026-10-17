@@ -217,6 +217,19 @@ describe('idempotency keys (ADR 0012, D9, D10)', () => {
     expect(await events(workspace)).toBe(1);
   });
 
+  it('stores and replays a command that answers with nothing', async () => {
+    const workspace = await scratch.workspace(db);
+    let runs = 0;
+    const silent = async (tx: WorkspaceTx) => {
+      runs++;
+      await recordEvent(tx, probe);
+    };
+    const send = () => inUnitOfWork(app, workspace, (tx) => idempotent(tx, target('k-void'), {}, silent));
+    expect(await send()).toEqual({ ok: true, value: undefined });
+    expect(await send()).toEqual({ ok: true, value: null });
+    expect(runs).toBe(1);
+  });
+
   it('keeps keys per workspace', async () => {
     const [one, two] = [await scratch.workspace(db), await scratch.workspace(db)];
     const work = counted();

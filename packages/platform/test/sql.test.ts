@@ -21,4 +21,8 @@ describe('the sql tag (ADR 0018)', () => {
   it('serializes jsonb values, arrays included, as JSON text', () => {
     expect(json([1, { a: 'b' }])).toBe('[1,{"a":"b"}]');
   });
+
+  it('serializes undefined as JSON null, not as a missing value', () => {
+    expect(json(undefined)).toBe('null');
+  });
 });

@@ -15,6 +15,14 @@ export class Lot extends createZodDto(contracts.Lot) {}
 export class LotList extends createZodDto(contracts.LotList) {}
 export class RecordIntakeRequest extends createZodDto(contracts.RecordIntakeRequest) {}
 export class RecordIntakeResponse extends createZodDto(contracts.RecordIntakeResponse) {}
+export class RequestTransferRequest extends createZodDto(contracts.RequestTransferRequest) {}
+export class RequestTransferResponse extends createZodDto(contracts.RequestTransferResponse) {}
+export class Transfer extends createZodDto(contracts.Transfer) {}
+export class TransferList extends createZodDto(contracts.TransferList) {}
+export class ReceiveTransferRequest extends createZodDto(contracts.ReceiveTransferRequest) {}
+export class ReceiveTransferResponse extends createZodDto(contracts.ReceiveTransferResponse) {}
+export class IssueReservationRequest extends createZodDto(contracts.IssueReservationRequest) {}
+export class IssueReservationResponse extends createZodDto(contracts.IssueReservationResponse) {}
 export class Problem extends createZodDto(contracts.Problem) {}
 
 /** A header's OpenAPI schema from the zod schema that parses it. */

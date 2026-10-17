@@ -20,7 +20,7 @@ async function setUp() {
   const ids = await run(async (tx) => ({
     warehouse: await createLocation(tx, { code: 'rack-a1', name: 'Raw warehouse rack A1', type: 'warehouse' }),
     guillotine: await createLocation(tx, { code: 'guillotine-in', name: 'Guillotine input', type: 'station_input' }),
-    sheets: await createStockItem(tx, 'sheets'),
+    sheets: await createStockItem(tx, 'sheets', 'production'),
   }));
   return { workspace, run, ...ids };
 }

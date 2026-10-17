@@ -55,3 +55,34 @@ export const Lot = z.object({
   free: z.number().int().nonnegative(),
 });
 export const LotList = z.array(Lot);
+
+export const TransferState = z.enum(['requested', 'in_transit', 'partially_arrived', 'arrived']);
+
+/** POST /ledger/transfers: a requested move; nothing moves until it's dispatched. */
+export const RequestTransferRequest = z.object({
+  itemId: Id,
+  fromLocationId: Id,
+  toLocationId: Id,
+  quantity: z.number().int().positive().max(1_000_000),
+});
+export const RequestTransferResponse = z.object({ transferId: Id });
+
+export const Transfer = z.object({
+  id: Id,
+  itemId: Id,
+  fromLocationId: Id,
+  transitLocationId: Id,
+  toLocationId: Id,
+  quantity: z.number().int().positive(),
+  state: TransferState,
+  receivedQuantity: z.number().int().nonnegative(),
+});
+export const TransferList = z.array(Transfer);
+
+/** POST /ledger/transfers/{id}/receive: the part of the transfer confirmed at its destination. */
+export const ReceiveTransferRequest = z.object({ quantity: z.number().int().positive().max(1_000_000) });
+export const ReceiveTransferResponse = z.object({ state: TransferState, receivedQuantity: z.number().int().positive() });
+
+/** POST /inventory/reservations/{id}/issue: demo step 4, the reservation's sheets leave on a transfer. */
+export const IssueReservationRequest = z.object({ transferId: Id });
+export const IssueReservationResponse = z.object({ reservationId: Id, transferId: Id });

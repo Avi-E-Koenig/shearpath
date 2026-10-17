@@ -1,7 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { psql, scratchDatabases } from '@shearpath/db';
-import type { Database } from '@shearpath/platform';
+import { reserve } from '@shearpath/inventory';
+import { type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
@@ -144,5 +146,68 @@ describe('a demo reset retires the workspace (ADR 0015)', () => {
     const rejoined = await agent.get('/api/v1/session').expect(200);
     expect(rejoined.body.workspaceId).toBe(replacement);
     await agent.get('/api/v1/inventory/lots').expect(200);
+  });
+});
+
+describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §4)', () => {
+  it('issues 2 reserved sheets to the guillotine and receives them, moving the balances as the table says', async () => {
+    const { agent, at, workspaceId } = await visitor();
+    const { lotId } = (
+      await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'step4-intake').send(intake(at('rack-a1'))).expect(201)
+    ).body;
+    // Planning reserves through Inventory's command (3c gives it a route); here the test calls it.
+    const { reservationId } = await inUnitOfWork(pool, WorkspaceId.parse(workspaceId), (tx) =>
+      reserve(tx, { lotId, sheets: 2, cuttingJobId: randomUUID() }),
+    );
+    const lot = (await agent.get('/api/v1/inventory/lots').expect(200)).body[0];
+    const held = async () =>
+      Object.fromEntries(
+        ((await agent.get('/api/v1/ledger/balances').expect(200)).body as { locationId: string; quantity: number }[]).map((b) => [
+          b.locationId,
+          b.quantity,
+        ]),
+      );
+
+    const { transferId } = (
+      await agent
+        .post('/api/v1/ledger/transfers')
+        .set('Idempotency-Key', 'step4-transfer')
+        .send({ itemId: lot.stockItemId, fromLocationId: at('rack-a1'), toLocationId: at('guillotine-in'), quantity: 2 })
+        .expect(201)
+    ).body;
+
+    // Reserved raw stock leaves only through the issue, never the ledger's own dispatch.
+    const direct = await agent.post(`/api/v1/ledger/transfers/${transferId}/dispatch`).set('Idempotency-Key', 'step4-direct').expect(409);
+    expect(direct.body.code).toBe('issue-through-inventory');
+
+    const issued = await agent
+      .post(`/api/v1/inventory/reservations/${reservationId}/issue`)
+      .set('Idempotency-Key', 'step4-issue')
+      .send({ transferId })
+      .expect(200);
+    expect(issued.body).toEqual({ reservationId, transferId });
+    expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('in-transit')]: 2 });
+    expect((await agent.get('/api/v1/inventory/lots').expect(200)).body[0]).toMatchObject({ onHand: 8, reserved: 0, free: 8 });
+
+    const receipt = () =>
+      agent.post(`/api/v1/ledger/transfers/${transferId}/receive`).set('Idempotency-Key', 'step4-receive').send({ quantity: 2 });
+    expect((await receipt().expect(200)).body).toEqual({ state: 'arrived', receivedQuantity: 2 });
+    expect((await receipt().expect(200)).body).toEqual({ state: 'arrived', receivedQuantity: 2 }); // a resend changes nothing
+    expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('guillotine-in')]: 2 });
+
+    const more = await agent
+      .post(`/api/v1/ledger/transfers/${transferId}/receive`)
+      .set('Idempotency-Key', 'step4-receive-again')
+      .send({ quantity: 1 })
+      .expect(422);
+    expect(more.body.code).toBe('receipt-exceeds-transit');
+    const [listed] = (await agent.get('/api/v1/ledger/transfers').expect(200)).body;
+    expect(listed).toMatchObject({ id: transferId, state: 'arrived', quantity: 2, receivedQuantity: 2 });
+  });
+
+  it('answers a malformed transfer id with 400', async () => {
+    const { agent } = await visitor();
+    const response = await agent.post('/api/v1/ledger/transfers/not-a-uuid/dispatch').set('Idempotency-Key', 'bad-id').expect(400);
+    expect(response.body.code).toBe('bad-request');
   });
 });

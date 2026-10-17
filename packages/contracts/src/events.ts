@@ -33,11 +33,39 @@ export const ReservationCancelledV1 = z.object({
   sheets: Sheets,
 });
 
+/** A transfer left its source: its whole quantity is now in transit (Stock Ledger, ADR 0003). */
+export const TransferDispatchedV1 = z.object({
+  transferId: Id,
+  itemId: Id,
+  fromLocationId: Id,
+  toLocationId: Id,
+  quantity: z.number().int().positive(),
+});
+
+/** Part or all of a transfer arrived and was confirmed at its destination (Stock Ledger). */
+export const TransferReceivedV1 = z.object({
+  transferId: Id,
+  quantity: z.number().int().positive(),
+  receivedQuantity: z.number().int().positive(),
+  arrived: z.boolean(),
+});
+
+/** A reservation's sheets left the warehouse on a transfer; the reservation is issued (Inventory). */
+export const StockIssuedV1 = z.object({
+  reservationId: Id,
+  lotId: Id,
+  transferId: Id,
+  sheets: Sheets,
+});
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
   StockReserved: { 1: StockReservedV1 },
   ReservationCancelled: { 1: ReservationCancelledV1 },
+  TransferDispatched: { 1: TransferDispatchedV1 },
+  TransferReceived: { 1: TransferReceivedV1 },
+  StockIssued: { 1: StockIssuedV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;
