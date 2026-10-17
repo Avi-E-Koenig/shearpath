@@ -35,6 +35,7 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
     - a failed batch reversed only as far as it got
     - `shearpath_app` seeing only its transaction's workspace
   - The smoke test now starts with `pnpm db:setup dev`, so it also proves the fresh-machine path.
+  - Since #97 (2026-10-15), the API is tested end to end against a scratch database: the session cookie, idempotent intake, stored refusals, per-field validation, and a retired workspace. The smoke test also seeds the demo and joins it through the cookie via the proxy.
   - Since #95 (2026-10-15), the smoke test ends by moving `api` to a new IP and checking that the proxy still reaches it. nginx now resolves its upstreams through Docker's DNS at request time (#91). A throwaway container takes the freed address, because Docker otherwise hands a recreated container its old IP and the check would prove nothing.
   - Since #89 (2026-10-15), the integration tests also cover the platform:
     - serialization retries

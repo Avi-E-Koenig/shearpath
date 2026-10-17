@@ -54,6 +54,14 @@ updated: 2026-10-07
   - The commands are intake, reserve and cancel, each with a versioned event checked in `contracts` before it's recorded.
   - Issue and transfers come with PR 3.
   - `@shearpath/db` publishes the database test harness, and lint lets only a package's `test/` folder import it.
+- **Walking skeleton, PR 3 split in four (2026-10-15, user):** 3a is the API foundation; 3b transfers and issue; 3c ordering and planning, with the precomputed layout and release → reserve; 3d production reports, lineage and the balance-table test through REST.
+- **Walking skeleton, PR 3a (2026-10-15, #97):**
+  - REST shapes come from zod contracts through nestjs-zod. The OpenAPI document is committed (`apps/api/openapi.json`), and a test fails while it differs from the generated one.
+  - Every error leaves the API as problem details with a stable code.
+  - Commands require an `Idempotency-Key`. The interceptor only records where the command went; the key is stored in the command's unit of work.
+  - **The workspace comes from a cookie only, never a header.** `GET /session` pins a visitor to the newest active fictional workspace. A retired one answers `409 workspace-retired`, and `GET /session` then joins its replacement. `api` finds the demo workspace through a read-only policy limited to active fictional rows, which are public demo data.
+  - `SEED_ALLOWED=true pnpm db:seed <env>` creates the demo workspace and the scenario's locations. It runs in the api image and is refused elsewhere.
+  - The first endpoints are intake (demo step 1), and the lot, location and balance queries.
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]
