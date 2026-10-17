@@ -3,13 +3,15 @@
 # migrates the dev database, builds and starts the whole Compose stack, waits until every service
 # is healthy, then checks the proxy's routes: / to web and /api to api. `--wait` accepts a service
 # without a health check as merely running, so the script also fails if any service lacks one.
-# Last, it recreates api and checks the proxy still reaches it.
+# Then it seeds the demo and joins it through the session cookie. Last, it recreates api and
+# checks the proxy still reaches it.
 # The stack keeps running; `docker compose down` stops it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 bash scripts/db-setup.sh dev
 docker compose up --detach --build --wait --wait-timeout 180
+SEED_ALLOWED=true bash scripts/db-seed.sh dev
 
 unhealthy=$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "healthy" { print $1 }')
 [[ -z $unhealthy ]] || { echo "not healthy (or no health check): $unhealthy" >&2; exit 1; }
@@ -18,6 +20,12 @@ base="http://127.0.0.1:${PROXY_PORT:-8420}"
 health=$(curl --fail --silent --show-error "$base/api/v1/health")
 [[ $health == '{"status":"ok"}' ]] || { echo "unexpected /api/v1/health: $health" >&2; exit 1; }
 curl --fail --silent --show-error "$base/" | grep -q '<div id="app">' || { echo "/ is not the web build" >&2; exit 1; }
+# A visitor joins the seeded demo through the session cookie, and sees its plant (ADR 0015).
+jar=$(mktemp)
+trap 'rm -f "$jar"' EXIT
+curl --fail --silent --show-error -c "$jar" "$base/api/v1/session" >/dev/null
+curl --fail --silent --show-error -b "$jar" "$base/api/v1/ledger/locations" | grep -q '"code":"rack-a1"' \
+  || { echo "the session cookie doesn't reach the seeded demo plant" >&2; exit 1; }
 # A rebuilt api can come back with a new IP; the proxy must reach it without a restart (#91).
 # Docker hands a recreated container its old address when it's free, so a placeholder takes that
 # freed address first, and the check refuses to pass unless api's IP really changed.
@@ -26,7 +34,7 @@ network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$
 old_ip=$(api_ip)
 docker compose rm --stop --force api >/dev/null 2>&1
 placeholder=$(docker run --detach --rm --network "$network" nginx:1.29)
-trap 'docker rm --force "$placeholder" >/dev/null 2>&1' EXIT
+trap 'rm -f "$jar"; docker rm --force "$placeholder" >/dev/null 2>&1' EXIT
 docker compose up --detach --no-deps --wait --wait-timeout 120 api
 [[ $(api_ip) != "$old_ip" ]] || { echo "api kept $old_ip, so the check below would prove nothing" >&2; exit 1; }
 health=$(curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors "$base/api/v1/health")

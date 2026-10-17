@@ -133,7 +133,7 @@ The balance-table test checks every location after each command that touches the
 
 **Issue against a reservation.** Reserved raw stock is dispatched only through Inventory's `issueAgainstReservation`, never by calling the ledger's dispatch directly. In one unit of work it checks the reservation, binds the actual lot, marks the reservation issued, and calls the Stock Ledger's published dispatch operation. Each context writes only its own tables, and both contexts' rows and outbox events commit or roll back together. Creating the transfer request stays a separate Stock Ledger command.
 
-Queries used by the screens: `GET /inventory/lots`, `GET /ledger/balances`, `GET /ordering/orders`, `GET /planning/cutting-jobs/{id}` (with candidates and solve status), `GET /production/lineage`. The staging-only demo reset is `POST /platform/workspaces/{id}/reset`. It replaces the demo workspace with a freshly seeded one instead of deleting rows, and is refused unless `SEED_ALLOWED` ([ADR 0015](adr/0015-workspace-scoped-data.md)).
+A visitor starts with `GET /session`, which pins their workspace in a cookie: the current demo workspace, or its replacement after a reset. `pnpm db:seed <env>` creates the demo workspace and its plant where `SEED_ALLOWED` is set. Queries used by the screens: `GET /inventory/lots`, `GET /ledger/locations`, `GET /ledger/balances`, `GET /ordering/orders`, `GET /planning/cutting-jobs/{id}` (with candidates and solve status), `GET /production/lineage`. The staging-only demo reset is `POST /platform/workspaces/{id}/reset`. It replaces the demo workspace with a freshly seeded one instead of deleting rows, and is refused unless `SEED_ALLOWED` ([ADR 0015](adr/0015-workspace-scoped-data.md)).
 
 ## 5. Solve-job flow
 

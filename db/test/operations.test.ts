@@ -172,7 +172,8 @@ describe('workspace scoping in the database (ADR 0015, ADR 0020)', () => {
   it('shearpath_app sees only the workspace its transaction sets, and none without one', async () => {
     const db = await migratedScratch();
     const [a, b] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'];
-    await psql(db, `INSERT INTO platform.workspace (id, name, fictional) VALUES ('${a}', 'A', true), ('${b}', 'B', true)`);
+    // Real workspaces: active fictional ones are visible to every session, by design (next test).
+    await psql(db, `INSERT INTO platform.workspace (id, name, fictional) VALUES ('${a}', 'A', false), ('${b}', 'B', false)`);
     // One connection, so the last query reuses the transaction's connection.
     const pool = connect(await databaseConfig(db, 'shearpath_app'), { max: 1 });
     try {
@@ -189,12 +190,31 @@ describe('workspace scoping in the database (ADR 0015, ADR 0020)', () => {
     }
   });
 
-  it("shearpath_app can't write workspaces yet, and can't switch off row-level security", async () => {
+  it('shows shearpath_app the active fictional workspaces from any session, and no other', async () => {
+    const db = await migratedScratch();
+    const [demo, retired, real] = [
+      '00000000-0000-4000-8000-0000000000d1',
+      '00000000-0000-4000-8000-0000000000d2',
+      '00000000-0000-4000-8000-0000000000d3',
+    ];
+    await psql(
+      db,
+      `INSERT INTO platform.workspace (id, name, fictional, retired_at) VALUES ('${demo}', 'demo', true, NULL), ('${retired}', 'old demo', true, now()), ('${real}', 'real', false, NULL)`,
+    );
+    const pool = connect(await databaseConfig(db, 'shearpath_app'));
+    try {
+      await expect(pool.query(sql`select id from platform.workspace`)).resolves.toEqual([{ id: demo }]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("lets shearpath_app create only the workspace its transaction is scoped to, and never switch off row-level security", async () => {
     const db = await migratedScratch();
     const pool = connect(await databaseConfig(db, 'shearpath_app'));
     try {
       await expect(pool.query(sql`insert into platform.workspace (name, fictional) values ('x', true)`)).rejects.toThrow(
-        /permission denied/,
+        /violates row-level security policy/,
       );
       // Without BYPASSRLS, switching it off makes every query on a policy table fail, not see more.
       const unscoped = pool.transaction('read committed', async (tx) => {

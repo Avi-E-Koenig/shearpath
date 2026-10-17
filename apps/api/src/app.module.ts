@@ -1,15 +1,33 @@
 import { type INestApplication, Module } from '@nestjs/common';
+import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
+import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { DatabaseModule } from './database.ts';
 import { HealthController } from './health.controller.ts';
+import { ProblemDetailsFilter } from './http/problem-details.filter.ts';
+import { InventoryController } from './inventory/inventory.controller.ts';
+import { LedgerController } from './ledger/ledger.controller.ts';
+import { SessionController } from './session/session.controller.ts';
 
+/**
+ * The api command: one thin controller per context over its package (ADR 0017). Requests are
+ * parsed and responses serialized by their zod schemas (ADR 0012), and every error leaves as
+ * problem details.
+ */
 @Module({
   imports: [DatabaseModule],
-  controllers: [HealthController],
+  controllers: [HealthController, SessionController, InventoryController, LedgerController],
+  providers: [
+    { provide: APP_PIPE, useClass: ZodValidationPipe },
+    { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
+    { provide: APP_FILTER, useClass: ProblemDetailsFilter },
+  ],
 })
 export class AppModule {}
 
 /** What main.ts and the tests both apply, so the tests see the routes as served. */
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix('api/v1');
+  app.use(cookieParser());
   app.enableShutdownHooks();
 }

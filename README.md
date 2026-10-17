@@ -59,6 +59,7 @@ Needs Node 24, Corepack (for the pinned pnpm) and Docker.
 pnpm check             # install, then typecheck, lint, test and build every package (Turborepo, capped concurrency)
 pnpm test:integration  # the database tests against PostgreSQL in Docker: migrations, snapshot, deploy gate, row-level security
 pnpm db:setup dev      # a fresh machine's one migration command: local passwords, roles, then every migration
+SEED_ALLOWED=true pnpm db:seed dev   # the demo workspace and its plant, after the stack is built (dev and staging only)
 docker compose up      # the whole stack; `pnpm stack:smoke` does the last two steps and checks every service is healthy
 ```
 

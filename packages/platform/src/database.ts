@@ -96,6 +96,7 @@ const BEGIN: Record<TransactionMode, string> = {
 /** A node-postgres pool with transactions (ADR 0018). */
 export class Database implements Queryable {
   readonly #pool: pg.Pool;
+  #ended?: Promise<void>;
 
   constructor(pool: pg.Pool) {
     this.#pool = pool;
@@ -132,8 +133,9 @@ export class Database implements Queryable {
     }
   }
 
+  /** Closes the pool. Safe to call more than once: shutdown hooks and test cleanup may both call it. */
   end(): Promise<void> {
-    return this.#pool.end();
+    return (this.#ended ??= this.#pool.end());
   }
 }
 

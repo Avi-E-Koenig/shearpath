@@ -7,21 +7,31 @@
     "lint": "eslint .",
     "test": "vitest run",
     "start": "node --import @swc-node/register/esm-register src/main.ts",
-    "events": "node --import @swc-node/register/esm-register src/events/main.ts"
+    "events": "node --import @swc-node/register/esm-register src/events/main.ts",
+    "openapi": "node --import @swc-node/register/esm-register scripts/openapi.ts",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.1.2",
     "@nestjs/core": "^12.1.2",
     "@nestjs/platform-express": "^12.1.2",
+    "@nestjs/swagger": "^12.0.2",
+    "@shearpath/contracts": "workspace:*",
+    "@shearpath/inventory": "workspace:*",
     "@shearpath/platform": "workspace:*",
+    "@shearpath/stock-ledger": "workspace:*",
     "@swc-node/register": "^1.12.1",
     "@swc/core": "^1.16.13",
+    "cookie-parser": "^1.4.7",
+    "nestjs-zod": "^5.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@nestjs/testing": "^12.1.2",
+    "@shearpath/db": "workspace:*",
+    "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
     "@types/node": "^24.0.0",
     "@types/supertest": "^7.2.1",
