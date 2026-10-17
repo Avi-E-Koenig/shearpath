@@ -41,7 +41,7 @@ Tests the implementation must pass. Automated checks focus on concurrency, retri
     - racing dispatch and receipt confirmations, and the same confirmations at READ COMMITTED, where only the conditional updates stop a double move
     - short receipts
     - demo step 4 over REST
-  - Since #95 (2026-10-15), the smoke test ends by moving `api` to a new IP and checking that the proxy still reaches it. nginx now resolves its upstreams through Docker's DNS at request time (#91). A throwaway container takes the freed address, because Docker otherwise hands a recreated container its old IP and the check would prove nothing.
+  - Since #95 (2026-10-15), the smoke test ends by moving `api` to a new IP and checking that the proxy still reaches it. nginx now resolves its upstreams through Docker's DNS at request time (#91). Throwaway containers take the freed address, because Docker otherwise hands a recreated container its old IP and the check would prove nothing. Since #100 (2026-10-17), placeholders start until one actually holds that address. The proxy caches DNS answers for 1 s, not 10 s: a 10 s cache measured 1.3–1.7 s of 502s after `api` moved, and 1 s measured none.
   - Since #89 (2026-10-15), the integration tests also cover the platform:
     - serialization retries
     - racing duplicate idempotency keys, which run once
