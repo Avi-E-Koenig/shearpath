@@ -62,6 +62,11 @@ updated: 2026-10-07
   - **The workspace comes from a cookie only, never a header.** `GET /session` pins a visitor to the newest active fictional workspace. A retired one answers `409 workspace-retired`, and `GET /session` then joins its replacement. `api` finds the demo workspace through a read-only policy limited to active fictional rows, which are public demo data.
   - `SEED_ALLOWED=true pnpm db:seed <env>` creates the demo workspace and the scenario's locations. It runs in the api image and is refused elsewhere.
   - The first endpoints are intake (demo step 1), and the lot, location and balance queries.
+- **Walking skeleton, PR 3b (2026-10-17, #99):**
+  - Two-sided transfers: dispatch moves the whole quantity to the plant's one in-transit location, and each receipt moves its confirmed part to the destination.
+  - **Short receipts are allowed (user, 2026-10-17).** The rest stays visibly in transit until a correction resolves it, and receipts never total more than was dispatched.
+  - Every stock item records its owning context. The ledger's own dispatch refuses Inventory's lots, which leave only through Inventory's issue against a reservation. In one unit of work, the issue checks the transfer, ends the reservation as issued, takes the sheets off the lot and dispatches.
+  - Fixed on the way: `json(undefined)` is now JSON `null`, so a command that answers with nothing can store its idempotency key.
 - **Date:** 2026-09-29
 - **Rationale:** A familiar, transactional stack fits ledger and idempotency needs.
 - **Affects:** [[Solver Adapter]], [[Demo Experience]]
