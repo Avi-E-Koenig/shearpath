@@ -1,8 +1,9 @@
 import { event } from '@shearpath/contracts';
 import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
-import { createStockItem, findLocation, post } from '@shearpath/stock-ledger';
+import { createStockItem, dispatch, findLocation, findTransfer, post } from '@shearpath/stock-ledger';
 import { reservationRefusal } from '../domain/free-quantity.ts';
 import {
+  addToOnHand,
   addToReserved,
   endReservation,
   insertLot,
@@ -37,7 +38,7 @@ export async function recordIntake(tx: WorkspaceTx, command: RecordIntake): Prom
     });
   }
 
-  const stockItemId = await createStockItem(tx, 'sheets');
+  const stockItemId = await createStockItem(tx, 'sheets', 'inventory');
   await post(tx, 'opening', [{ itemId: stockItemId, locationId: location.id, quantity: command.sheets }]);
   const lotId = await insertLot(tx, {
     stockItemId,
@@ -86,7 +87,7 @@ export async function reserve(tx: WorkspaceTx, command: Reserve): Promise<{ rese
 export async function cancelReservation(tx: WorkspaceTx, command: { reservationId: string }): Promise<void> {
   const reservation = await selectReservation(tx, command.reservationId);
   if (!reservation) throw new DomainRefusal({ status: 404, code: 'reservation-not-found', detail: 'no such reservation' });
-  if (!(await endReservation(tx, reservation.id, 'cancelled'))) {
+  if (!(await endReservation(tx, reservation.id, { state: 'cancelled' }))) {
     throw new DomainRefusal({
       status: 409,
       code: 'reservation-not-active',
@@ -99,6 +100,56 @@ export async function cancelReservation(tx: WorkspaceTx, command: { reservationI
     event('ReservationCancelled', 1, {
       reservationId: reservation.id,
       lotId: reservation.lotId,
+      sheets: reservation.quantity,
+    }),
+  );
+}
+
+export interface IssueAgainstReservation {
+  readonly reservationId: string;
+  readonly transferId: string;
+}
+
+/**
+ * Issue (architecture.md §4): the reservation's sheets leave the warehouse on a requested transfer.
+ * In one unit of work it checks the reservation and that the transfer carries exactly its sheets
+ * from its lot's location, marks it issued, takes the sheets off the lot, and dispatches the
+ * transfer through the ledger. A reservation is issued whole or not at all.
+ */
+export async function issueAgainstReservation(tx: WorkspaceTx, command: IssueAgainstReservation): Promise<void> {
+  const reservation = await selectReservation(tx, command.reservationId);
+  if (!reservation) throw new DomainRefusal({ status: 404, code: 'reservation-not-found', detail: 'no such reservation' });
+  if (reservation.state !== 'active') {
+    throw new DomainRefusal({ status: 409, code: 'reservation-not-active', detail: `the reservation is already ${reservation.state}` });
+  }
+  const transfer = await findTransfer(tx, command.transferId);
+  if (!transfer) throw new DomainRefusal({ status: 404, code: 'transfer-not-found', detail: 'no such transfer' });
+  const lot = (await selectLot(tx, reservation.lotId))!;
+  const mismatch = [
+    transfer.itemId !== lot.stockItemId && 'it carries another item',
+    transfer.fromLocationId !== lot.locationId && "it doesn't leave from the lot's location",
+    transfer.quantity !== reservation.quantity && `it carries ${transfer.quantity}, not the ${reservation.quantity} reserved`,
+  ].filter(Boolean);
+  if (mismatch.length > 0) {
+    throw new DomainRefusal({
+      status: 422,
+      code: 'transfer-does-not-match-reservation',
+      detail: `the transfer can't issue this reservation: ${mismatch.join('; ')}`,
+    });
+  }
+
+  if (!(await endReservation(tx, reservation.id, { state: 'issued', transferId: transfer.id }))) {
+    throw new DomainRefusal({ status: 409, code: 'reservation-not-active', detail: 'the reservation ended meanwhile' });
+  }
+  await addToReserved(tx, lot.id, -reservation.quantity);
+  await addToOnHand(tx, lot.id, -reservation.quantity);
+  await dispatch(tx, { transferId: transfer.id }, { viaInventory: true });
+  await recordEvent(
+    tx,
+    event('StockIssued', 1, {
+      reservationId: reservation.id,
+      lotId: lot.id,
+      transferId: transfer.id,
       sheets: reservation.quantity,
     }),
   );

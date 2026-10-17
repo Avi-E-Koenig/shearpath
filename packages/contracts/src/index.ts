@@ -7,7 +7,10 @@ export {
   type EventType,
   IntakeRecordedV1,
   ReservationCancelledV1,
+  StockIssuedV1,
   StockReservedV1,
+  TransferDispatchedV1,
+  TransferReceivedV1,
 } from './events.ts';
 export { apiProblemCodes, IdempotencyKey, Problem, ProblemCode } from './problem.ts';
 export {
@@ -18,7 +21,16 @@ export {
   LocationType,
   Lot,
   LotList,
+  IssueReservationRequest,
+  IssueReservationResponse,
+  ReceiveTransferRequest,
+  ReceiveTransferResponse,
   RecordIntakeRequest,
   RecordIntakeResponse,
+  RequestTransferRequest,
+  RequestTransferResponse,
   Session,
+  Transfer,
+  TransferList,
+  TransferState,
 } from './rest.ts';

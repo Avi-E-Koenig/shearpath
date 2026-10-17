@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, DomainRefusal, inUnitOfWork, sql, type WorkspaceTx } from '@shearpath/platform';
-import { balances, createLocation, drift } from '@shearpath/stock-ledger';
+import { balances, createLocation, drift, findTransfer, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cancelReservation, listLots, recordIntake, reserve } from '../../src/index.ts';
+import { cancelReservation, issueAgainstReservation, listLots, recordIntake, reserve } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -21,12 +21,13 @@ const sheet = { material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 
 async function setUp(sheets = 10) {
   const workspace = await scratch.workspace(db);
   const run = <T>(work: (tx: WorkspaceTx) => Promise<T>) => inUnitOfWork(app, workspace, work);
-  const { warehouse, guillotine } = await run(async (tx) => ({
+  const { warehouse, guillotine, transit } = await run(async (tx) => ({
     warehouse: await createLocation(tx, { code: 'rack-a1', name: 'Raw warehouse rack A1', type: 'warehouse' }),
     guillotine: await createLocation(tx, { code: 'guillotine-in', name: 'Guillotine input', type: 'station_input' }),
+    transit: await createLocation(tx, { code: 'in-transit', name: 'In transit', type: 'in_transit' }),
   }));
   const { lotId } = await run((tx) => recordIntake(tx, { locationId: warehouse, sheets, ...sheet }));
-  return { workspace, run, warehouse, guillotine, lotId };
+  return { workspace, run, warehouse, guillotine, transit, lotId };
 }
 
 const query = async (statement: string) => (await psql(db, statement)).trim();
@@ -127,6 +128,93 @@ describe('reservations (ADR 0004, ADR 0011)', () => {
     const { run, lotId } = await setUp(5);
     const { reservationId } = await run((tx) => reserve(tx, { lotId, sheets: 5, cuttingJobId: randomUUID() }));
     await run((tx) => cancelReservation(tx, { reservationId }));
+    expect(await run((tx) => drift(tx))).toEqual([]);
+  });
+});
+
+describe('issue against a reservation (architecture.md §4, demo step 4)', () => {
+  /** A lot of 10 with `sheets` reserved, and a requested transfer to the guillotine for `move` sheets. */
+  async function reserved(sheets = 2, move = sheets) {
+    const ctx = await setUp(10);
+    const [lot] = await ctx.run((tx) => listLots(tx));
+    const { reservationId } = await ctx.run((tx) => reserve(tx, { lotId: ctx.lotId, sheets, cuttingJobId: randomUUID() }));
+    const request = () =>
+      ctx.run((tx) =>
+        requestTransfer(tx, { itemId: lot!.stockItemId, fromLocationId: ctx.warehouse, toLocationId: ctx.guillotine, quantity: move }),
+      );
+    const { transferId } = await request();
+    const at = async () =>
+      Object.fromEntries((await ctx.run((tx) => balances(tx, { itemId: lot!.stockItemId }))).map((b) => [b.locationId, b.quantity]));
+    return { ...ctx, lot: lot!, reservationId, transferId, request, at };
+  }
+
+  it('dispatches the reserved sheets and marks the reservation issued, in one unit of work', async () => {
+    const { workspace, run, reservationId, transferId, at, warehouse, transit, guillotine } = await reserved(2);
+    await run((tx) => issueAgainstReservation(tx, { reservationId, transferId }));
+
+    expect(await query(`SELECT state || ' ' || transfer_id FROM inventory.reservation WHERE id = '${reservationId}'`)).toBe(
+      `issued ${transferId}`,
+    );
+    // The balance table after "4. Dispatch (issue)": warehouse 8, 2 in transit, free 8.
+    expect((await run((tx) => listLots(tx)))[0]).toMatchObject({ onHand: 8, reserved: 0, free: 8 });
+    expect(await at()).toEqual({ [warehouse]: 8, [transit]: 2 });
+    expect((await run((tx) => findTransfer(tx, transferId)))!.state).toBe('in_transit');
+    expect(
+      await query(`SELECT string_agg(type, ',' ORDER BY id) FROM platform.outbox_event WHERE workspace_id = '${workspace}'`),
+    ).toBe('IntakeRecorded,StockReserved,TransferDispatched,StockIssued');
+
+    // "4. Receive at guillotine": the station holds the 2 sheets; free stays 8.
+    await run((tx) => receive(tx, { transferId, quantity: 2 }));
+    expect(await at()).toEqual({ [warehouse]: 8, [guillotine]: 2 });
+    expect((await run((tx) => listLots(tx)))[0]).toMatchObject({ onHand: 8, free: 8 });
+    expect(await run((tx) => drift(tx))).toEqual([]);
+  });
+
+  it("refuses a transfer that doesn't carry exactly the reservation, and changes nothing", async () => {
+    const { run, reservationId, transferId, at, warehouse } = await reserved(2, 3);
+    expect(await refusalOf(run((tx) => issueAgainstReservation(tx, { reservationId, transferId })))).toBe(
+      'transfer-does-not-match-reservation',
+    );
+    expect(await query(`SELECT state FROM inventory.reservation WHERE id = '${reservationId}'`)).toBe('active');
+    expect(await at()).toEqual({ [warehouse]: 10 });
+  });
+
+  it('issues a reservation once: a second issue is refused', async () => {
+    const { run, reservationId, transferId, request } = await reserved(2);
+    await run((tx) => issueAgainstReservation(tx, { reservationId, transferId }));
+    const { transferId: another } = await request();
+    expect(await refusalOf(run((tx) => issueAgainstReservation(tx, { reservationId, transferId: another })))).toBe(
+      'reservation-not-active',
+    );
+  });
+
+  it('an issue racing a cancellation of the same reservation: exactly one wins', async () => {
+    const { run, lotId, lot, warehouse, guillotine } = await reserved(1);
+    const outcomes: string[] = [];
+    for (let round = 0; round < 8; round++) {
+      const { reservationId } = await run((tx) => reserve(tx, { lotId, sheets: 1, cuttingJobId: randomUUID() }));
+      const { transferId } = await run((tx) =>
+        requestTransfer(tx, { itemId: lot.stockItemId, fromLocationId: warehouse, toLocationId: guillotine, quantity: 1 }),
+      );
+      const [issued, cancelled] = await Promise.allSettled([
+        run((tx) => issueAgainstReservation(tx, { reservationId, transferId })),
+        run((tx) => cancelReservation(tx, { reservationId })),
+      ]);
+      const won = [issued, cancelled].filter((r) => r.status === 'fulfilled');
+      const lost = [issued, cancelled].flatMap((r) => (r.status === 'rejected' ? [(r.reason as DomainRefusal).refusal.code] : []));
+      expect(won).toHaveLength(1);
+      expect(lost).toEqual(['reservation-not-active']);
+      outcomes.push(issued.status === 'fulfilled' ? 'issued' : 'cancelled');
+
+      const state = await query(`SELECT state FROM inventory.reservation WHERE id = '${reservationId}'`);
+      expect(state).toBe(outcomes.at(-1));
+      // The transfer moved only if the issue won.
+      expect((await run((tx) => findTransfer(tx, transferId)))!.state).toBe(state === 'issued' ? 'in_transit' : 'requested');
+    }
+    // Whatever the mix of winners, the lot and the ledger agree.
+    const issuedCount = outcomes.filter((o) => o === 'issued').length;
+    const [after] = await run((tx) => listLots(tx));
+    expect(after).toMatchObject({ onHand: 10 - issuedCount, reserved: 1 });
     expect(await run((tx) => drift(tx))).toEqual([]);
   });
 });

@@ -15,6 +15,10 @@ export type LocationType = (typeof LOCATION_TYPES)[number];
 export const UNITS = ['sheets', 'pieces', 'strips'] as const;
 export type Unit = (typeof UNITS)[number];
 
+/** The context that owns an item's stock: Inventory's lots, Production's part groups and scrap. */
+export const OWNERS = ['inventory', 'production'] as const;
+export type Owner = (typeof OWNERS)[number];
+
 export const TXN_KINDS = ['opening', 'transfer', 'consume', 'produce', 'scrap', 'correction'] as const;
 export type TxnKind = (typeof TXN_KINDS)[number];
 

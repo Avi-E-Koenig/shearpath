@@ -1,6 +1,15 @@
 import { sql, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
-import { type LineInput, LOCATION_TYPES, type LocationType, type TxnKind, type Unit, UNITS } from '../domain/posting.ts';
+import {
+  type LineInput,
+  LOCATION_TYPES,
+  type LocationType,
+  OWNERS,
+  type Owner,
+  type TxnKind,
+  type Unit,
+  UNITS,
+} from '../domain/posting.ts';
 
 // The ledger's SQL (ADR 0018). Every row is parsed with zod; workspace_id comes from the
 // transaction's workspace through the column defaults and row-level security.
@@ -44,14 +53,32 @@ export async function selectLocation(tx: WorkspaceTx, id: string): Promise<Locat
   return rows[0] && LocationRow.parse(rows[0]);
 }
 
-export async function insertStockItem(tx: WorkspaceTx, unit: Unit): Promise<string> {
-  const rows = await tx.query(sql`insert into ledger.stock_item (unit) values (${unit}) returning id`);
+export const StockItemRow = z.object({ id: z.uuid(), unit: z.enum(UNITS), owner: z.enum(OWNERS) });
+export type StockItem = z.infer<typeof StockItemRow>;
+
+export async function insertStockItem(tx: WorkspaceTx, unit: Unit, owner: Owner): Promise<string> {
+  const rows = await tx.query(sql`insert into ledger.stock_item (unit, owner) values (${unit}, ${owner}) returning id`);
   return IdRow.parse(rows[0]).id;
 }
 
-export async function insertTxn(tx: WorkspaceTx, kind: TxnKind): Promise<string> {
-  const rows = await tx.query(sql`insert into ledger.stock_txn (kind) values (${kind}) returning id`);
+export async function selectStockItem(tx: WorkspaceTx, id: string): Promise<StockItem | undefined> {
+  const rows = await tx.query(sql`select id, unit, owner from ledger.stock_item where id = ${id}`);
+  return rows[0] && StockItemRow.parse(rows[0]);
+}
+
+export async function insertTxn(tx: WorkspaceTx, kind: TxnKind, transferId: string | null = null): Promise<string> {
+  const rows = await tx.query(sql`
+    insert into ledger.stock_txn (kind, transfer_id) values (${kind}, ${transferId}) returning id
+  `);
   return IdRow.parse(rows[0]).id;
+}
+
+/** What one item holds at one location; 0 where it never held anything. */
+export async function selectBalance(tx: WorkspaceTx, itemId: string, locationId: string): Promise<number> {
+  const rows = await tx.query(sql`
+    select quantity from ledger.balance where item_id = ${itemId} and location_id = ${locationId}
+  `);
+  return rows[0] ? z.object({ quantity: z.number().int() }).parse(rows[0]).quantity : 0;
 }
 
 /** Appends one line and moves its balance by the same amount, in the caller's transaction. */

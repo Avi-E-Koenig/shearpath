@@ -83,12 +83,25 @@ export async function selectReservation(tx: WorkspaceTx, id: string): Promise<Re
   return rows[0] && ReservationRow.parse(rows[0]);
 }
 
-/** Ends an active reservation as issued or cancelled. False if it was no longer active. */
-export async function endReservation(tx: WorkspaceTx, id: string, state: 'issued' | 'cancelled'): Promise<boolean> {
+/**
+ * Ends an active reservation: cancelled, or issued on the transfer that took its sheets. False if
+ * it was no longer active, so of an issue and a cancellation racing for it at most one ends it.
+ */
+export async function endReservation(
+  tx: WorkspaceTx,
+  id: string,
+  end: { state: 'cancelled' } | { state: 'issued'; transferId: string },
+): Promise<boolean> {
+  const transferId = end.state === 'issued' ? end.transferId : null;
   const rows = await tx.query(sql`
-    update inventory.reservation set state = ${state}, ended_at = now()
+    update inventory.reservation set state = ${end.state}, ended_at = now(), transfer_id = ${transferId}
     where id = ${id} and state = 'active'
     returning id
   `);
   return rows.length === 1;
+}
+
+/** Moves a lot's usable sheets: they leave the warehouse when issued. */
+export async function addToOnHand(tx: WorkspaceTx, lotId: string, delta: number): Promise<void> {
+  await tx.query(sql`update inventory.lot set on_hand = on_hand + ${delta} where id = ${lotId}`);
 }

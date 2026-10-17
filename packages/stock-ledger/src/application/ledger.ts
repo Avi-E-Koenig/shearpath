@@ -1,5 +1,5 @@
 import type { WorkspaceTx } from '@shearpath/platform';
-import { checkLines, type LineInput, type LocationType, type TxnKind, type Unit } from '../domain/posting.ts';
+import { checkLines, type LineInput, type LocationType, type Owner, type TxnKind, type Unit } from '../domain/posting.ts';
 import {
   appendLine,
   type Balance,
@@ -31,16 +31,21 @@ export const findLocation = (tx: WorkspaceTx, id: string): Promise<Location | un
 
 export const listLocations = (tx: WorkspaceTx): Promise<Location[]> => selectLocations(tx);
 
-/** A new thing to count, in one unit for life: a lot's sheets, a part group's pieces. */
-export const createStockItem = (tx: WorkspaceTx, unit: Unit) => insertStockItem(tx, unit);
+/** A new thing to count, in one unit for life and owned by one context: a lot's sheets, a part group's pieces. */
+export const createStockItem = (tx: WorkspaceTx, unit: Unit, owner: Owner) => insertStockItem(tx, unit, owner);
 
 /**
  * Posts one business transaction: its lines, and the balances they move, all in the caller's
  * transaction. Nothing posted is ever changed (ADR 0002). Returns the transaction's id.
  */
-export async function post(tx: WorkspaceTx, kind: TxnKind, lines: readonly LineInput[]): Promise<string> {
+export async function post(
+  tx: WorkspaceTx,
+  kind: TxnKind,
+  lines: readonly LineInput[],
+  { transferId }: { transferId?: string } = {},
+): Promise<string> {
   checkLines(lines);
-  const txnId = await insertTxn(tx, kind);
+  const txnId = await insertTxn(tx, kind, transferId ?? null);
   for (const line of lines) {
     try {
       await appendLine(tx, txnId, line);

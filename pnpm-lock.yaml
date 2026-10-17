@@ -467,6 +467,9 @@ importers:
 
   packages/stock-ledger:
     dependencies:
+      '@shearpath/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@shearpath/platform':
         specifier: workspace:*
         version: link:../platform

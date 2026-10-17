@@ -50,7 +50,9 @@ CREATE TABLE inventory.reservation (
     state text DEFAULT 'active'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     ended_at timestamp with time zone,
+    transfer_id uuid,
     CONSTRAINT reservation_check CHECK (((state = 'active'::text) = (ended_at IS NULL))),
+    CONSTRAINT reservation_check1 CHECK (((state = 'issued'::text) = (transfer_id IS NOT NULL))),
     CONSTRAINT reservation_quantity_check CHECK ((quantity > 0)),
     CONSTRAINT reservation_state_check CHECK ((state = ANY (ARRAY['active'::text, 'issued'::text, 'cancelled'::text])))
 );
@@ -90,6 +92,8 @@ CREATE TABLE ledger.stock_item (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     unit text NOT NULL,
+    owner text NOT NULL,
+    CONSTRAINT stock_item_owner_check CHECK ((owner = ANY (ARRAY['inventory'::text, 'production'::text]))),
     CONSTRAINT stock_item_unit_check CHECK ((unit = ANY (ARRAY['sheets'::text, 'pieces'::text, 'strips'::text])))
 );
 
@@ -125,12 +129,37 @@ CREATE TABLE ledger.stock_txn (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     kind text NOT NULL,
     posted_at timestamp with time zone DEFAULT now() NOT NULL,
+    transfer_id uuid,
     CONSTRAINT stock_txn_kind_check CHECK ((kind = ANY (ARRAY['opening'::text, 'transfer'::text, 'consume'::text, 'produce'::text, 'scrap'::text, 'correction'::text])))
 );
 
 ALTER TABLE ONLY ledger.stock_txn FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE ledger.stock_txn OWNER TO shearpath_migrator;
+
+CREATE TABLE ledger.transfer (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    item_id uuid NOT NULL,
+    from_location_id uuid NOT NULL,
+    transit_location_id uuid NOT NULL,
+    to_location_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    state text DEFAULT 'requested'::text NOT NULL,
+    received_quantity integer DEFAULT 0 NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    dispatched_at timestamp with time zone,
+    CONSTRAINT transfer_check CHECK ((received_quantity <= quantity)),
+    CONSTRAINT transfer_check1 CHECK ((from_location_id <> to_location_id)),
+    CONSTRAINT transfer_check2 CHECK (((state = 'requested'::text) = (dispatched_at IS NULL))),
+    CONSTRAINT transfer_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT transfer_received_quantity_check CHECK ((received_quantity >= 0)),
+    CONSTRAINT transfer_state_check CHECK ((state = ANY (ARRAY['requested'::text, 'in_transit'::text, 'partially_arrived'::text, 'arrived'::text])))
+);
+
+ALTER TABLE ONLY ledger.transfer FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.transfer OWNER TO shearpath_migrator;
 
 CREATE TABLE platform.idempotency_key (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
@@ -218,6 +247,9 @@ ALTER TABLE ONLY ledger.stock_line
 ALTER TABLE ONLY ledger.stock_txn
     ADD CONSTRAINT stock_txn_pkey PRIMARY KEY (workspace_id, id);
 
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_pkey PRIMARY KEY (workspace_id, id);
+
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
 
@@ -250,6 +282,9 @@ ALTER TABLE ONLY inventory.lot
 ALTER TABLE ONLY inventory.reservation
     ADD CONSTRAINT reservation_workspace_id_lot_id_fkey FOREIGN KEY (workspace_id, lot_id) REFERENCES inventory.lot(workspace_id, id);
 
+ALTER TABLE ONLY inventory.reservation
+    ADD CONSTRAINT reservation_workspace_id_transfer_id_fkey FOREIGN KEY (workspace_id, transfer_id) REFERENCES ledger.transfer(workspace_id, id);
+
 ALTER TABLE ONLY ledger.balance
     ADD CONSTRAINT balance_workspace_id_item_id_fkey FOREIGN KEY (workspace_id, item_id) REFERENCES ledger.stock_item(workspace_id, id);
 
@@ -273,6 +308,21 @@ ALTER TABLE ONLY ledger.stock_line
 
 ALTER TABLE ONLY ledger.stock_txn
     ADD CONSTRAINT stock_txn_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY ledger.stock_txn
+    ADD CONSTRAINT stock_txn_workspace_id_transfer_id_fkey FOREIGN KEY (workspace_id, transfer_id) REFERENCES ledger.transfer(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_from_location_id_fkey FOREIGN KEY (workspace_id, from_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_item_id_fkey FOREIGN KEY (workspace_id, item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_to_location_id_fkey FOREIGN KEY (workspace_id, to_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_transit_location_id_fkey FOREIGN KEY (workspace_id, transit_location_id) REFERENCES ledger.location(workspace_id, id);
 
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
@@ -298,6 +348,8 @@ ALTER TABLE ledger.stock_line ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE ledger.stock_txn ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE ledger.transfer ENABLE ROW LEVEL SECURITY;
+
 CREATE POLICY workspace_isolation ON ledger.balance USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON ledger.location USING ((workspace_id = platform.current_workspace_id()));
@@ -307,6 +359,8 @@ CREATE POLICY workspace_isolation ON ledger.stock_item USING ((workspace_id = pl
 CREATE POLICY workspace_isolation ON ledger.stock_line USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON ledger.stock_txn USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ledger.transfer USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY demo_visible ON platform.workspace FOR SELECT TO shearpath_app USING ((fictional AND (retired_at IS NULL)));
 
@@ -350,6 +404,8 @@ GRANT UPDATE(state) ON TABLE inventory.reservation TO shearpath_app;
 
 GRANT UPDATE(ended_at) ON TABLE inventory.reservation TO shearpath_app;
 
+GRANT UPDATE(transfer_id) ON TABLE inventory.reservation TO shearpath_app;
+
 GRANT SELECT ON TABLE ledger.balance TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE ledger.balance TO shearpath_app;
 
@@ -366,6 +422,15 @@ GRANT SELECT,INSERT ON TABLE ledger.stock_line TO shearpath_app;
 
 GRANT SELECT ON TABLE ledger.stock_txn TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE ledger.stock_txn TO shearpath_app;
+
+GRANT SELECT,INSERT ON TABLE ledger.transfer TO shearpath_app;
+GRANT SELECT ON TABLE ledger.transfer TO shearpath_readonly;
+
+GRANT UPDATE(state) ON TABLE ledger.transfer TO shearpath_app;
+
+GRANT UPDATE(received_quantity) ON TABLE ledger.transfer TO shearpath_app;
+
+GRANT UPDATE(dispatched_at) ON TABLE ledger.transfer TO shearpath_app;
 
 GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
 GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;

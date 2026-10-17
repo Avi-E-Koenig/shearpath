@@ -19,5 +19,7 @@ export function sql(strings: TemplateStringsArray, ...values: unknown[]): SqlQue
 /**
  * A value for a jsonb parameter; write `${json(value)}::jsonb` in the template. node-postgres
  * would turn a JavaScript array into a PostgreSQL array, so jsonb values are serialized here.
+ * `undefined` becomes JSON `null`: `JSON.stringify(undefined)` is not a string at all, and would
+ * reach the database as SQL NULL.
  */
-export const json = (value: unknown): string => JSON.stringify(value);
+export const json = (value: unknown): string => JSON.stringify(value ?? null);

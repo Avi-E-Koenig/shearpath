@@ -1,11 +1,18 @@
-import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { listLots, recordIntake } from '@shearpath/inventory';
+import { issueAgainstReservation, listLots, recordIntake } from '@shearpath/inventory';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
-import { ApiProblems, LotList, RecordIntakeRequest, RecordIntakeResponse } from '../http/dtos.ts';
+import {
+  ApiProblems,
+  IssueReservationRequest,
+  IssueReservationResponse,
+  LotList,
+  RecordIntakeRequest,
+  RecordIntakeResponse,
+} from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
 
@@ -29,6 +36,27 @@ export class InventoryController {
     @Body() command: RecordIntakeRequest,
   ): Promise<RecordIntakeResponse> {
     return runCommand(this.db, workspaceId, target, command, recordIntake);
+  }
+
+  /**
+   * Demo step 4: the reservation's sheets leave the warehouse on a requested transfer, which this
+   * dispatches. The reservation becomes issued; it is issued whole or not at all.
+   */
+  @Post('reservations/:id/issue')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: IssueReservationResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(IssueReservationResponse)
+  async issue(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) reservationId: string,
+    @Body() body: IssueReservationRequest,
+  ): Promise<IssueReservationResponse> {
+    const command = { reservationId, transferId: body.transferId };
+    await runCommand(this.db, workspaceId, target, command, issueAgainstReservation);
+    return command;
   }
 
   @Get('lots')
