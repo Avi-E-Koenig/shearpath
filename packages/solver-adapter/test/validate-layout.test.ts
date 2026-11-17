@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type Certificate, type CertificateNode, type LayoutInstance, parseCertificate, validateLayout } from '../src/index.ts';
 
-// The Two-Order Guillotine Scenario and PackingSolver's own certificate for it (fixtures/two-order-demo).
-const demoCertificate = readFileSync(new URL('../fixtures/two-order-demo/certificate.csv', import.meta.url), 'utf8');
+// The Two-Order Guillotine Scenario and PackingSolver's own certificate for it (precomputed/two-order-demo).
+const demoCertificate = readFileSync(new URL('../precomputed/two-order-demo/certificate.csv', import.meta.url), 'utf8');
 const demo: LayoutInstance = {
   sheet: { widthMm: 1000, lengthMm: 1500, count: 2 },
   items: [

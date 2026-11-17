@@ -1,5 +1,5 @@
 import { DomainRefusal, type WorkspaceTx } from '@shearpath/platform';
-import { type Import, type Order, selectImport, selectOrders } from '../infrastructure/orders-sql.ts';
+import { type Import, type Order, type PlannableItem, selectImport, selectItemsForPlanning, selectOrders } from '../infrastructure/orders-sql.ts';
 
 /** Every order with its status and items, for the order approver's and planner's views. */
 export const listOrders = (tx: WorkspaceTx): Promise<Order[]> => selectOrders(tx);
@@ -10,3 +10,10 @@ export async function getImport(tx: WorkspaceTx, importId: string): Promise<Impo
   if (!found) throw new DomainRefusal({ status: 404, code: 'import-not-found', detail: 'no such import' });
   return found;
 }
+
+/**
+ * Order items as Planning reads them (architecture.md §2): each one's latest revision and its
+ * order's status, so Planning plans only accepted demand. Ids that name no order item are left out.
+ */
+export const itemsForPlanning = (tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<PlannableItem[]> =>
+  selectItemsForPlanning(tx, orderItemIds);

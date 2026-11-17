@@ -163,3 +163,100 @@ export const OrderList = z.array(Order);
 /** POST /ordering/orders/{id}/approve and /reject: the order approver's decision, with an optional note. */
 export const DecideOrderRequest = z.object({ note: z.string().trim().min(1).max(500).optional() });
 export const DecideOrderResponse = z.object({ orderId: Id, status: OrderStatus });
+
+export const CuttingProfile = z.object({
+  id: Id,
+  cuttingProfileId: Id,
+  revision: z.number().int().positive(),
+  name: z.string(),
+  kerfMm: z.number().nonnegative(),
+  edgeTrimMm: z.number().nonnegative(),
+  stages: z.number().int().positive(),
+  firstCut: z.enum(['any', 'vertical', 'horizontal']),
+});
+export const CuttingProfileList = z.array(CuttingProfile);
+
+export const RouteName = z.enum(['cut', 'cut-fold']);
+
+/**
+ * POST /planning/cutting-jobs: demo step 3, a cutting job for accepted order items, each planned
+ * whole through its route, cut from one pinned lot under one cutting profile revision.
+ */
+export const CreateCuttingJobRequest = z.object({
+  cuttingProfileRevisionId: Id,
+  lotId: Id,
+  items: z.array(z.object({ orderItemId: Id, route: RouteName })).min(1).max(50),
+});
+
+export const CandidateSource = z.enum(['precomputed', 'solver']);
+
+export const CreateCuttingJobResponse = z.object({
+  cuttingJobId: Id,
+  workOrders: z.array(z.object({ workOrderId: Id, orderItemId: Id })),
+  candidates: z.array(z.object({ candidateId: Id, source: CandidateSource, sheets: z.number().int().positive() })),
+});
+
+const Rect = { xMm: z.number(), yMm: z.number(), widthMm: z.number().positive(), lengthMm: z.number().positive() };
+
+export const Layout = z.object({
+  sheets: z.array(
+    z.object({
+      placements: z.array(z.object({ itemId: Id, ...Rect, rotated: z.boolean() })),
+      waste: z.array(z.object(Rect)),
+    }),
+  ),
+});
+
+export const LayoutCandidate = z.object({
+  id: Id,
+  source: CandidateSource,
+  solverCommit: z.string(),
+  sheets: z.number().int().positive(),
+  createdAt: z.iso.datetime({ offset: true }),
+  layout: Layout,
+});
+
+/** Whether a released job's sheets are reserved, or why Inventory refused, so it awaits a retry. */
+export const ReservationState = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('not-requested') }),
+  z.object({ status: z.literal('reserved'), reservationId: Id }),
+  z.object({ status: z.literal('awaiting'), refusal: z.object({ status: z.number().int(), code: z.string(), detail: z.string() }) }),
+]);
+
+export const WorkOrder = z.object({
+  workOrderId: Id,
+  revision: z.number().int().positive(),
+  orderItemId: Id,
+  orderItemRevision: z.number().int().positive(),
+  quantity: z.number().int().positive(),
+  status: z.enum(['released']),
+  route: z.array(z.enum(['cut', 'fold'])),
+});
+
+/** GET /planning/cutting-jobs/{id}: the job with its work orders, candidates and reservation. */
+export const CuttingJob = z.object({
+  id: Id,
+  cuttingProfileRevisionId: Id,
+  lotId: Id,
+  status: z.enum(['draft', 'released']),
+  createdAt: z.iso.datetime({ offset: true }),
+  releasedCandidateId: Id.optional(),
+  releasedAt: z.iso.datetime({ offset: true }).optional(),
+  reservation: ReservationState,
+  workOrders: z.array(WorkOrder),
+  candidates: z.array(LayoutCandidate),
+});
+
+/** POST /planning/cutting-jobs/{id}/release: the planner releases one of the job's candidates. */
+export const ReleaseCuttingJobRequest = z.object({ candidateId: Id });
+
+/** The release, and the reservation that follows it in a transaction of its own. */
+export const ReleaseCuttingJobResponse = z.object({
+  cuttingJobId: Id,
+  status: z.literal('released'),
+  sheets: z.number().int().positive(),
+  reservation: ReservationState,
+});
+
+/** POST /planning/cutting-jobs/{id}/reserve: retries the reservation of a released job awaiting one. */
+export const ReserveCuttingJobResponse = z.object({ cuttingJobId: Id, reservation: ReservationState });

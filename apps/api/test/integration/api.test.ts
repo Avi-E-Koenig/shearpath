@@ -2,7 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { reserve } from '@shearpath/inventory';
-import { type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
+import { listCuttingProfiles } from '@shearpath/planning';
+import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -279,5 +280,81 @@ describe('demo step 2 over REST: import and approve (Order Import, Order Approva
     const rejected = await agent.post(`/api/v1/ordering/orders/${orderId}/reject`).set('Idempotency-Key', `reject-${id}`).send({}).expect(409);
     expect(rejected.body).toMatchObject({ status: 409, code: 'order-not-pending' });
     await agent.post(`/api/v1/ordering/orders/${randomUUID()}/approve`).set('Idempotency-Key', `approve-missing-${id}`).send({}).expect(404);
+  });
+});
+
+describe('demo step 3 over REST: cutting job, release and reservation (architecture.md §4)', () => {
+  it('creates the job with the precomputed layout, releases it and reserves 2 of the lot sheets', async () => {
+    const { agent, at } = await visitor();
+    const id = randomUUID();
+    const lot = await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', `step3-intake-${id}`).send(intake(at('rack-a1'))).expect(201);
+    const lotId = lot.body.lotId as string;
+    const item = (sourceOrderId: string, width: number, quantity: number) => ({
+      sourceOrderId,
+      sourceRevision: '1',
+      customer: 'Fictional Fabrication Ltd',
+      items: [{ sourceLineId: `${sourceOrderId}-1`, material: 'aluminium', thickness: 2, width, length: 500, unit: 'mm', quantity, rotationAllowed: true }],
+    });
+    const imported = await agent
+      .post('/api/v1/ordering/imports')
+      .set('Idempotency-Key', `step3-import-${id}`)
+      .send({ sourceSystem: 'fictional-erp', orders: [item(`O-101-${id}`, 500, 8), item(`O-102-${id}`, 300, 6)] })
+      .expect(201);
+    const orderIds = (imported.body.records as { orderId: string }[]).map((record) => record.orderId);
+    const orders = (await agent.get('/api/v1/ordering/orders').expect(200)).body as { id: string; items: { orderItemId: string }[] }[];
+    const [panels, blanks] = orderIds.map((orderId) => orders.find((order) => order.id === orderId)!.items[0]!.orderItemId);
+    const [profile] = (await agent.get('/api/v1/planning/cutting-profiles').expect(200)).body as { id: string; stages: number }[];
+    expect(profile).toMatchObject({ stages: 3, kerfMm: 0, edgeTrimMm: 0 });
+
+    const job = { cuttingProfileRevisionId: profile!.id, lotId, items: [{ orderItemId: panels, route: 'cut-fold' }, { orderItemId: blanks, route: 'cut' }] };
+    const pending = await agent.post('/api/v1/planning/cutting-jobs').set('Idempotency-Key', `step3-early-${id}`).send(job).expect(409);
+    expect(pending.body).toMatchObject({ code: 'order-not-accepted' });
+    for (const orderId of orderIds) {
+      await agent.post(`/api/v1/ordering/orders/${orderId}/approve`).set('Idempotency-Key', `step3-approve-${orderId}`).send({}).expect(200);
+    }
+
+    const created = await agent.post('/api/v1/planning/cutting-jobs').set('Idempotency-Key', `step3-job-${id}`).send(job).expect(201);
+    expect(created.body).toMatchObject({ candidates: [{ source: 'precomputed', sheets: 2 }], workOrders: [{ orderItemId: panels }, { orderItemId: blanks }] });
+    const { cuttingJobId } = created.body as { cuttingJobId: string };
+    const candidateId = created.body.candidates[0].candidateId as string;
+
+    const released = await agent
+      .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)
+      .set('Idempotency-Key', `step3-release-${id}`)
+      .send({ candidateId })
+      .expect(200);
+    expect(released.body).toEqual({ cuttingJobId, status: 'released', sheets: 2, reservation: { status: 'reserved', reservationId: expect.any(String) } });
+    const again = await agent
+      .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)
+      .set('Idempotency-Key', `step3-release-${id}`)
+      .send({ candidateId })
+      .expect(200);
+    expect(again.body).toEqual(released.body);
+
+    // The retry endpoint needs no key: the job's own state makes a repeat harmless.
+    const retried = await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/reserve`).expect(200);
+    expect(retried.body).toEqual({ cuttingJobId, reservation: released.body.reservation });
+
+    const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number; reserved: number }[];
+    expect(lots.find((found) => found.id === lotId)).toMatchObject({ free: 8, reserved: 2 });
+    const detail = await agent.get(`/api/v1/planning/cutting-jobs/${cuttingJobId}`).expect(200);
+    expect(detail.body).toMatchObject({
+      status: 'released',
+      releasedCandidateId: candidateId,
+      reservation: released.body.reservation,
+      workOrders: [{ orderItemId: panels, route: ['cut', 'fold'] }, { orderItemId: blanks, route: ['cut'] }],
+      candidates: [{ id: candidateId, source: 'precomputed', sheets: 2, layout: { sheets: [{ waste: [] }, { waste: [{ xMm: 0, yMm: 1400, widthMm: 1000, lengthMm: 100 }] }] } }],
+    });
+  });
+});
+
+describe('the demo seed', () => {
+  it('gives a demo workspace seeded before Planning its cutting profile, once', async () => {
+    const older = await scratch.migrated();
+    const olderPool = await scratch.pool(older, 'shearpath_app');
+    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true });
+    for (let run = 0; run < 2; run++) expect(await seedDemoPlant(olderPool)).toEqual({ workspaceId, created: false });
+    const profiles = await inUnitOfWork(olderPool, workspaceId, (tx) => listCuttingProfiles(tx));
+    expect(profiles).toEqual([expect.objectContaining({ name: 'Demo: zero trim, zero kerf', stages: 3 })]);
   });
 });
