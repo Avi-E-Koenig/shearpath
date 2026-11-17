@@ -33,7 +33,8 @@ CREATE TABLE planning.solve_job (
   FOREIGN KEY (workspace_id, cutting_job_id) REFERENCES planning.cutting_job (workspace_id, id),
   FOREIGN KEY (workspace_id, cutting_job_id, candidate_id) REFERENCES planning.layout_candidate (workspace_id, cutting_job_id, id)
 );
--- Claiming reads the open jobs oldest first, across workspaces.
+-- Claiming reads the open jobs oldest first, across workspaces, so this index alone doesn't lead
+-- with workspace_id (ADR 0015), like the outbox publisher's index of unnumbered events.
 CREATE INDEX solve_job_open ON planning.solve_job (created_at) WHERE state IN ('queued', 'running');
 -- One open solve per cutting job: asking again while one runs is refused, not queued twice.
 CREATE UNIQUE INDEX solve_job_one_open ON planning.solve_job (workspace_id, cutting_job_id) WHERE state IN ('queued', 'running');
@@ -51,7 +52,9 @@ GRANT USAGE ON SCHEMA planning TO shearpath_solver;
 GRANT SELECT, UPDATE (state, attempts, attempt_token, lease_expires_at, candidate_id, stop_reason, solver_commit, failure, finished_at)
   ON planning.solve_job TO shearpath_solver;
 -- The result is saved in the job's own workspace, under the tables' ordinary workspace policies.
+-- It reads back the candidate id it inserts, and checks the cutting job is still a draft.
 GRANT SELECT, INSERT ON planning.layout_candidate TO shearpath_solver;
+GRANT SELECT (workspace_id, id, status) ON planning.cutting_job TO shearpath_solver;
 GRANT USAGE ON SCHEMA platform TO shearpath_solver;
 GRANT INSERT ON platform.outbox_event TO shearpath_solver;
 -- The startup check reads the applied migrations (ADR 0019).
@@ -64,6 +67,7 @@ GRANT SELECT ON public.schema_migrations TO shearpath_solver;
 REVOKE SELECT ON public.schema_migrations FROM shearpath_solver;
 REVOKE INSERT ON platform.outbox_event FROM shearpath_solver;
 REVOKE USAGE ON SCHEMA platform FROM shearpath_solver;
+REVOKE SELECT (workspace_id, id, status) ON planning.cutting_job FROM shearpath_solver;
 REVOKE SELECT, INSERT ON planning.layout_candidate FROM shearpath_solver;
 DROP TABLE planning.solve_job;
 REVOKE USAGE ON SCHEMA planning FROM shearpath_solver;

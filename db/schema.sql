@@ -1044,7 +1044,12 @@ GRANT SELECT,INSERT ON TABLE ordering.order_item_revision TO shearpath_app;
 GRANT SELECT ON TABLE planning.cutting_job TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE planning.cutting_job TO shearpath_app;
 
+GRANT SELECT(workspace_id) ON TABLE planning.cutting_job TO shearpath_solver;
+
+GRANT SELECT(id) ON TABLE planning.cutting_job TO shearpath_solver;
+
 GRANT UPDATE(status) ON TABLE planning.cutting_job TO shearpath_app;
+GRANT SELECT(status) ON TABLE planning.cutting_job TO shearpath_solver;
 
 GRANT UPDATE(released_candidate_id) ON TABLE planning.cutting_job TO shearpath_app;
 

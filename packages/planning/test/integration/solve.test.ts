@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { psql, scratchDatabases } from '@shearpath/db';
-import { recordIntake } from '@shearpath/inventory';
+import { recordIntake, reserve } from '@shearpath/inventory';
 import { approveOrder, importOrders, listOrders } from '@shearpath/ordering';
 import { DomainRefusal, inUnitOfWork, sql, type WorkspaceTx } from '@shearpath/platform';
 import { createLocation } from '@shearpath/stock-ledger';
@@ -114,13 +114,52 @@ describe('requesting a live solve (demo step 3, re-solve)', () => {
     expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('solve-in-progress');
     expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: crypto.randomUUID() })))).toBe('cutting-job-not-found');
 
+    // Two requests at once with different keys: one queues, the other is refused.
+    const raced = await draftJob();
+    const race = () => refusalOf(raced.run((tx) => requestSolve(tx, { cuttingJobId: raced.cuttingJobId })));
+    expect((await Promise.all([race(), race()])).sort()).toEqual(['solve-in-progress', undefined].sort());
+
     const released = await draftJob();
     await released.run((tx) => releaseCuttingJob(tx, { cuttingJobId: released.cuttingJobId, candidateId: released.precomputed }));
     expect(await refusalOf(released.run((tx) => requestSolve(tx, { cuttingJobId: released.cuttingJobId })))).toBe('cutting-job-already-released');
   });
 });
 
+describe('what a solve may be asked of', () => {
+  it('refuses a solve when every sheet of the lot is reserved', async () => {
+    const { draftJob } = await database();
+    const draft = await draftJob();
+    const { lotId } = (await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId)));
+    await draft.run((tx) => reserve(tx, { lotId, sheets: 10, cuttingJobId: crypto.randomUUID() }));
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('lot-has-no-free-sheets');
+  });
+
+  it('refuses a solve once the demand it planned is no longer accepted', async () => {
+    const { db, draftJob } = await database();
+    const draft = await draftJob();
+    // Release A has no command that withdraws accepted demand yet, so the superuser stands in for one.
+    await psql(db, `UPDATE ordering."order" SET status = 'rejected' WHERE workspace_id = '${draft.workspace}'`);
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('demand-changed');
+  });
+});
+
 describe('the solver worker’s side of the queue (ADR 0010)', () => {
+  it('discards a result for a job the planner released while it solved, and fails the solve', async () => {
+    const { solver, draftJob, events } = await database();
+    const draft = await draftJob();
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    const claimed = (await claimSolveJob(solver, lease))!;
+    await draft.run((tx) => releaseCuttingJob(tx, { cuttingJobId: draft.cuttingJobId, candidateId: draft.precomputed }));
+
+    const outcome = await completeSolveJob(solver, { ...claimed, certificateCsv: demoCertificate, solverCommit, stopReason: 'finished' });
+    const failure = 'the cutting job was released while it solved; the result was discarded';
+    expect(outcome).toEqual({ outcome: 'cutting-job-released', failure });
+    const job = await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId));
+    expect(job.candidates.map((candidate) => candidate.source)).toEqual(['precomputed']);
+    expect(job.solves).toEqual([expect.objectContaining({ state: 'failed', failure })]);
+    expect(await events(draft.workspace, 'SolveFailed')).toEqual([{ cuttingJobId: draft.cuttingJobId, solveJobId, failure }]);
+  });
+
   it('claims the oldest job in any workspace, and saves a valid result as a solver candidate', async () => {
     const { solver, draftJob, events } = await database();
     const first = await draftJob();
@@ -251,7 +290,8 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const draft = await draftJob();
     await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
     expect(await solver.query(sql`select count(*)::int as n from planning.solve_job`)).toEqual([{ n: 1 }]);
-    await expect(solver.query(sql`select id from planning.cutting_job`)).rejects.toThrow(/permission denied/);
+    await expect(solver.query(sql`select lot_id from planning.cutting_job`)).rejects.toThrow(/permission denied/);
+    await expect(solver.query(sql`select id from planning.work_order_revision`)).rejects.toThrow(/permission denied/);
     await expect(solver.query(sql`update planning.solve_job set instance = '{}'`)).rejects.toThrow(/permission denied/);
     await expect(solver.query(sql`delete from planning.solve_job`)).rejects.toThrow(/permission denied/);
     // The api's role sees no workspace's queue but its own, and can't touch the queue columns.

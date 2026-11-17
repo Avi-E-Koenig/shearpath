@@ -1,5 +1,4 @@
 import type { LayoutInstance } from '@shearpath/solver-adapter';
-import type { CuttingProfile } from '../infrastructure/planning-sql.ts';
 
 // A live solve (ADR 0009, ADR 0010): what the planner asks for, what the job snapshots for the
 // solver, and how a solve ends.
@@ -28,11 +27,14 @@ export function solveSettings(request: SolveRequest): SolveSettings {
 export interface SolveInstance extends LayoutInstance {
   readonly kerfMm: number;
   readonly edgeTrimMm: number;
-  readonly firstCut: CuttingProfile['firstCut'];
+  readonly firstCut: 'any' | 'vertical' | 'horizontal';
 }
 
 /** Why a solve stopped with a layout: the solver finished, went quiet, or hit a limit. */
 export type StopReason = 'finished' | 'quiet-period' | 'time-limit' | 'memory-limit';
+
+/** A solve's failure as stored and announced: the same text in both, within the column's limit. */
+export const failureText = (failure: string) => (failure.length <= 2000 ? failure : `${failure.slice(0, 1999)}…`);
 
 /** Claims of one solve job, a crashed worker's included, before it is marked failed. */
 export const MAX_SOLVE_ATTEMPTS = 3;

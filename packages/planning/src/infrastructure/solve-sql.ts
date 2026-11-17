@@ -1,19 +1,17 @@
+import * as contracts from '@shearpath/contracts';
 import { json, sql, type Transaction, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
 import type { SolveInstance, SolveSettings, StopReason } from '../domain/solve.ts';
 
 // The solve queue's SQL (ADR 0010). Requests and reads run in a workspace's unit of work as
 // shearpath_app; claiming and settling run as shearpath_solver, whose policy shows it every
-// workspace's queue, so those statements name the workspace themselves.
+// workspace's queue even inside a workspace's transaction, so every statement on the queue that
+// the worker runs names the workspace itself.
 
 const Timestamp = z.coerce.date().transform((date) => date.toISOString());
 const absentIfNull = <T extends z.ZodType>(schema: T) => schema.nullable().transform((value) => value ?? undefined);
 
-const SettingsRow = z.object({
-  mode: z.enum(['interactive', 'background']),
-  stopMethod: z.enum(['auto', 'quiet', 'fixed']),
-  timeLimitSeconds: z.number().int().positive(),
-});
+const SettingsRow = contracts.SolveSettings;
 const InstanceRow = z.object({
   sheet: z.object({ widthMm: z.number(), lengthMm: z.number(), count: z.number().int() }),
   items: z.array(z.object({ id: z.string(), widthMm: z.number(), lengthMm: z.number(), quantity: z.number().int(), rotationAllowed: z.boolean() })),
@@ -124,37 +122,49 @@ export async function extendLease(
 const HeldRow = z.object({ cuttingJobId: z.uuid(), attempts: z.number().int(), maxAttempts: z.number().int(), instance: InstanceRow });
 
 /** The job, locked, if this attempt still holds it: the only way to settle it. */
-export async function lockHeld(tx: WorkspaceTx, job: { id: string; attemptToken: string }): Promise<z.infer<typeof HeldRow> | undefined> {
+export async function lockHeld(
+  tx: WorkspaceTx,
+  job: { workspaceId: string; id: string; attemptToken: string },
+): Promise<z.infer<typeof HeldRow> | undefined> {
   const rows = await tx.query(sql`
     select cutting_job_id as "cuttingJobId", attempts, max_attempts as "maxAttempts", instance
     from planning.solve_job
-    where id = ${job.id} and state = 'running' and attempt_token = ${job.attemptToken}
+    where workspace_id = ${job.workspaceId} and id = ${job.id} and state = 'running' and attempt_token = ${job.attemptToken}
     for update
   `);
   return rows[0] && HeldRow.parse(rows[0]);
 }
 
+/** Whether the solve's cutting job is still a draft: a released one keeps its layout. */
+export async function isDraft(tx: WorkspaceTx, cuttingJobId: string): Promise<boolean> {
+  const rows = await tx.query(sql`select status from planning.cutting_job where id = ${cuttingJobId}`);
+  return z.object({ status: z.string() }).parse(rows[0]).status === 'draft';
+}
+
 export async function markDone(
   tx: WorkspaceTx,
-  job: { id: string; candidateId: string; stopReason: StopReason; solverCommit: string },
+  job: { workspaceId: string; id: string; candidateId: string; stopReason: StopReason; solverCommit: string },
 ): Promise<void> {
   await tx.query(sql`
     update planning.solve_job
     set state = 'done', candidate_id = ${job.candidateId}, stop_reason = ${job.stopReason}, solver_commit = ${job.solverCommit},
         lease_expires_at = null, finished_at = now()
-    where id = ${job.id}
+    where workspace_id = ${job.workspaceId} and id = ${job.id}
   `);
 }
 
 /** Ends the job without a layout. Works on any open job, so the claim can fail an exhausted one. */
 export async function markFailed(tx: Transaction, job: { workspaceId: string; id: string; failure: string }): Promise<void> {
   await tx.query(sql`
-    update planning.solve_job set state = 'failed', failure = ${job.failure.slice(0, 2000)}, lease_expires_at = null, finished_at = now()
+    update planning.solve_job set state = 'failed', failure = ${job.failure}, lease_expires_at = null, finished_at = now()
     where workspace_id = ${job.workspaceId} and id = ${job.id}
   `);
 }
 
 /** Puts a job back in the queue after an attempt that ended without a result. */
-export async function markRequeued(tx: WorkspaceTx, id: string): Promise<void> {
-  await tx.query(sql`update planning.solve_job set state = 'queued', attempt_token = null, lease_expires_at = null where id = ${id}`);
+export async function markRequeued(tx: WorkspaceTx, job: { workspaceId: string; id: string }): Promise<void> {
+  await tx.query(sql`
+    update planning.solve_job set state = 'queued', attempt_token = null, lease_expires_at = null
+    where workspace_id = ${job.workspaceId} and id = ${job.id}
+  `);
 }
