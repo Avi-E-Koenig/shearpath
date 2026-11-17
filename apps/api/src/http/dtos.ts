@@ -30,6 +30,14 @@ export class Order extends createZodDto(contracts.Order) {}
 export class OrderList extends createZodDto(contracts.OrderList) {}
 export class DecideOrderRequest extends createZodDto(contracts.DecideOrderRequest) {}
 export class DecideOrderResponse extends createZodDto(contracts.DecideOrderResponse) {}
+export class CuttingProfile extends createZodDto(contracts.CuttingProfile) {}
+export class CuttingProfileList extends createZodDto(contracts.CuttingProfileList) {}
+export class CreateCuttingJobRequest extends createZodDto(contracts.CreateCuttingJobRequest) {}
+export class CreateCuttingJobResponse extends createZodDto(contracts.CreateCuttingJobResponse) {}
+export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
+export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
+export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
+export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}
 export class Problem extends createZodDto(contracts.Problem) {}
 
 /** A header's OpenAPI schema from the zod schema that parses it. */

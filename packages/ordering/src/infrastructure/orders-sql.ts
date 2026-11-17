@@ -220,3 +220,30 @@ export async function selectImport(tx: WorkspaceTx, importId: string): Promise<I
   `);
   return rows[0] && ImportRow.parse(rows[0]);
 }
+
+const PlannableItemRow = OrderItemRow.extend({
+  orderId: z.uuid(),
+  sourceOrderId: z.string(),
+  orderStatus: z.enum(['pending_approval', 'accepted', 'rejected']),
+});
+export type PlannableItem = z.infer<typeof PlannableItemRow>;
+
+/** The named order items' latest revisions, with their orders' status; unknown ids are left out. */
+export async function selectItemsForPlanning(tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<PlannableItem[]> {
+  const rows = await tx.query(sql`
+    select r.order_item_id as "orderItemId", r.revision, im.source_line_id as "sourceLineId", r.material,
+           r.thickness_mm as "thicknessMm", r.width_mm as "widthMm", r.length_mm as "lengthMm", r.quantity,
+           r.rotation_allowed as "rotationAllowed", o.id as "orderId", m.source_order_id as "sourceOrderId",
+           o.status as "orderStatus"
+    from ordering.order_item_revision r
+    join ordering."order" o on o.workspace_id = r.workspace_id and o.id = r.order_id
+    join ordering.external_id_map m on m.workspace_id = o.workspace_id and m.kind = 'order' and m.internal_id = o.id
+    join ordering.external_id_map im
+      on im.workspace_id = r.workspace_id and im.kind = 'order_item' and im.internal_id = r.order_item_id
+         and im.source_revision = m.source_revision
+    where r.order_item_id = any(${orderItemIds}::uuid[])
+      and r.revision = (select max(latest.revision) from ordering.order_item_revision latest
+                        where latest.workspace_id = r.workspace_id and latest.order_item_id = r.order_item_id)
+  `);
+  return z.array(PlannableItemRow).parse(rows);
+}

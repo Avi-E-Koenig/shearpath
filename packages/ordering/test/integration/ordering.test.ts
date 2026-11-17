@@ -1,7 +1,7 @@
 import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { approveOrder, getImport, importOrders, listOrders, rejectOrder } from '../../src/index.ts';
+import { approveOrder, getImport, importOrders, itemsForPlanning, listOrders, rejectOrder } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -196,5 +196,19 @@ describe('approval (Order Approval)', () => {
     expect(outcomes.filter((outcome) => outcome === undefined)).toHaveLength(1);
     expect(outcomes).toContain('order-not-pending');
     expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type IN ('OrderApproved', 'OrderRejected')`)).toBe('1');
+  });
+});
+
+describe('order items for Planning (published query)', () => {
+  it("gives each named item's latest revision with its order's status, and leaves out unknown ids", async () => {
+    const { run, importFrom } = await setUp();
+    const { records } = await importFrom([o101, o102]);
+    await run((tx) => approveOrder(tx, { orderId: records[0]!.orderId! }));
+    const [panel, blank] = (await run((tx) => listOrders(tx))).map((order) => order.items[0]!.orderItemId);
+    const items = await run((tx) => itemsForPlanning(tx, [panel!, blank!, crypto.randomUUID()]));
+    expect(items.sort((a, b) => a.sourceOrderId.localeCompare(b.sourceOrderId))).toEqual([
+      expect.objectContaining({ orderItemId: panel, sourceOrderId: 'O-101', orderStatus: 'accepted', widthMm: 500, quantity: 8, revision: 1 }),
+      expect.objectContaining({ orderItemId: blank, sourceOrderId: 'O-102', orderStatus: 'pending_approval', widthMm: 300, quantity: 6 }),
+    ]);
   });
 });

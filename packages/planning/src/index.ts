@@ -1,3 +1,15 @@
 // The Planning context: work orders, routes, cutting profiles, cutting jobs, solve jobs and layouts.
 // Its published API: other packages import only what this file exports (ADR 0016).
-export {};
+export {
+  type CreateCuttingJob,
+  createCuttingJob,
+  type CreateCuttingProfile,
+  createCuttingProfile,
+  type CreatedCuttingJob,
+  releaseCuttingJob,
+  type ReservationState,
+  reserveForCuttingJob,
+} from './application/commands.ts';
+export { type CuttingJob, getCuttingJob, listCuttingProfiles } from './application/queries.ts';
+export { type Operation, ROUTES, type RouteName } from './domain/routes.ts';
+export { type Candidate, type CuttingProfile, type WorkOrder } from './infrastructure/planning-sql.ts';

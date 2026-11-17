@@ -74,6 +74,29 @@ export const OrderApprovedV1 = z.object({ orderId: Id, note: z.string().min(1).o
 /** The order approver rejected an order: none of its items will be planned (Ordering, Order Approval). */
 export const OrderRejectedV1 = z.object({ orderId: Id, note: z.string().min(1).optional() });
 
+export const Operation = z.enum(['cut', 'fold']);
+
+/** The planner set up a cutting job: its work orders, the lot it draws on and its profile (Planning). */
+export const CuttingJobCreatedV1 = z.object({
+  cuttingJobId: Id,
+  cuttingProfileRevisionId: Id,
+  lotId: Id,
+  workOrders: z
+    .array(z.object({ workOrderId: Id, orderItemId: Id, quantity: z.number().int().positive(), route: z.array(Operation).min(1) }))
+    .min(1),
+});
+
+/** A validated layout became a candidate for a cutting job (Planning, ADR 0005, ADR 0009). */
+export const LayoutCandidateReadyV1 = z.object({
+  cuttingJobId: Id,
+  candidateId: Id,
+  source: z.enum(['precomputed', 'solver']),
+  sheets: Sheets,
+});
+
+/** The planner released a layout for a cutting job; its sheets are to be reserved next (Planning). */
+export const LayoutReleasedV1 = z.object({ cuttingJobId: Id, candidateId: Id, sheets: Sheets });
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -85,6 +108,9 @@ export const eventSchemas = {
   OrderImported: { 1: OrderImportedV1 },
   OrderApproved: { 1: OrderApprovedV1 },
   OrderRejected: { 1: OrderRejectedV1 },
+  CuttingJobCreated: { 1: CuttingJobCreatedV1 },
+  LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
+  LayoutReleased: { 1: LayoutReleasedV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;

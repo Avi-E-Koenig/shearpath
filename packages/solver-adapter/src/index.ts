@@ -17,3 +17,4 @@ export {
   type Rectangle,
   validateLayout,
 } from './domain/validate-layout.ts';
+export { type CutAllowances, precomputedLayout } from './domain/precomputed.ts';

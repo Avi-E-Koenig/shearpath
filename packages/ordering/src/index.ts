@@ -9,6 +9,6 @@ export {
   type ImportResult,
   rejectOrder,
 } from './application/commands.ts';
-export { getImport, listOrders } from './application/queries.ts';
+export { getImport, itemsForPlanning, listOrders } from './application/queries.ts';
 export { type FieldError, validateOrderRecord } from './domain/import-validation.ts';
-export { type Import, type ImportRecord, type Order } from './infrastructure/orders-sql.ts';
+export { type Import, type ImportRecord, type Order, type PlannableItem } from './infrastructure/orders-sql.ts';
