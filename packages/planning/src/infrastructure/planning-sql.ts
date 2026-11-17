@@ -213,7 +213,9 @@ export async function selectWorkOrders(tx: WorkspaceTx, jobId: string): Promise<
                      where s.workspace_id = w.workspace_id and s.work_order_revision_id = w.id), '[]') as route
     from planning.work_order_revision w
     where w.cutting_job_id = ${jobId}
-    order by w.position, w.revision
+      and w.revision = (select max(latest.revision) from planning.work_order_revision latest
+                        where latest.workspace_id = w.workspace_id and latest.work_order_id = w.work_order_id)
+    order by w.position
   `);
   return z.array(WorkOrderRow).parse(rows);
 }

@@ -9,6 +9,7 @@ import { InventoryController } from './inventory/inventory.controller.ts';
 import { LedgerController } from './ledger/ledger.controller.ts';
 import { OrderingController } from './ordering/ordering.controller.ts';
 import { PlanningController } from './planning/planning.controller.ts';
+import { ProductionController } from './production/production.controller.ts';
 import { SessionController } from './session/session.controller.ts';
 
 /**
@@ -18,7 +19,7 @@ import { SessionController } from './session/session.controller.ts';
  */
 @Module({
   imports: [DatabaseModule],
-  controllers: [HealthController, SessionController, InventoryController, LedgerController, OrderingController, PlanningController],
+  controllers: [HealthController, SessionController, InventoryController, LedgerController, OrderingController, PlanningController, ProductionController],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },

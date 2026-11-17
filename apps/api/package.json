@@ -20,6 +20,7 @@
     "@shearpath/inventory": "workspace:*",
     "@shearpath/ordering": "workspace:*",
     "@shearpath/planning": "workspace:*",
+    "@shearpath/production": "workspace:*",
     "@shearpath/platform": "workspace:*",
     "@shearpath/stock-ledger": "workspace:*",
     "@swc-node/register": "^1.12.1",
