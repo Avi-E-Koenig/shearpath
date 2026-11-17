@@ -79,6 +79,7 @@ function cutTreeProblems(instance: LayoutInstance, nodes: readonly CertificateNo
   const byId = new Map<number, CertificateNode>();
   for (const node of nodes) {
     if (byId.has(node.id)) problems.push(`node ${node.id} appears more than once`);
+    if (node.width <= 0 || node.height <= 0) problems.push(`node ${node.id} has no area: ${size(mm(node.width), mm(node.height))}`);
     byId.set(node.id, node);
   }
   if (problems.length > 0) return problems;

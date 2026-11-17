@@ -130,6 +130,10 @@ describe('layout validation (ADR 0005)', () => {
     expect(problemsOf(demo, demoWith({ 25: { type: -2 } }))).toContain('sheet 2: node 25 is a branch that is never cut');
   });
 
+  it('refuses a node with no area, such as a zero-width offcut', () => {
+    expect(problemsOf(demo, demoWith({ 25: { height: 0 } }))).toContain('sheet 2: node 25 has no area: 1000 × 0 mm');
+  });
+
   it('refuses a sheet with two roots, and two nodes with one id', () => {
     const twoRoots = { nodes: [...parseCertificate(demoCertificate).nodes, { ...parseCertificate(demoCertificate).nodes[0]!, id: 99 }] };
     expect(problemsOf(demo, twoRoots)).toContain('sheet 1: the certificate has 2 sheet nodes for one sheet');
