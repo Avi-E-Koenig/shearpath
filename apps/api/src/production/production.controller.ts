@@ -1,11 +1,11 @@
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
-import { ApiCreatedResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiCreatedResponse, ApiTags } from '@nestjs/swagger';
 import { type CommandTarget, type Database, type WorkspaceId } from '@shearpath/platform';
-import { reportCut } from '@shearpath/production';
-import { ZodSerializerDto } from 'nestjs-zod';
+import { reportCut, reportFold } from '@shearpath/production';
+import { ZodSerializerDto, ZodValidationPipe } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand } from '../http/command.ts';
-import { ApiProblems, ReportCutRequest, ReportCutResponse } from '../http/dtos.ts';
+import { ApiProblems, ReportRequest, ReportResponse } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
 
@@ -17,21 +17,26 @@ export class ProductionController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   /**
-   * Demo step 5: the operator reports the cut. The sheets are consumed once at the station's input,
-   * the parts land at its output as one part group per work order, and scrap goes straight to the
-   * scrap location.
+   * The operator reports a run. A cut (demo step 5) consumes the job's sheets once at the station's
+   * input, puts one part group per work order at its output and sends scrap straight to the scrap
+   * location. A fold (step 6) turns a whole cut part group at the folding input into a folded one at
+   * its output.
    */
   @Post('reports')
   @HttpCode(201)
   @IdempotentCommand()
-  @ApiCreatedResponse({ type: ReportCutResponse })
+  @ApiBody({ type: ReportRequest })
+  @ApiCreatedResponse({ type: ReportResponse })
   @ApiProblems(404, 409, 422)
-  @ZodSerializerDto(ReportCutResponse)
+  @ZodSerializerDto(ReportResponse)
   report(
     @Workspace() workspaceId: WorkspaceId,
     @Idempotency() target: CommandTarget,
-    @Body() command: ReportCutRequest,
-  ): Promise<ReportCutResponse> {
-    return runCommand(this.db, workspaceId, target, command, reportCut);
+    // The body's type is a union, so the global pipe can't find its schema from the parameter.
+    @Body(new ZodValidationPipe(ReportRequest)) command: ReportRequest,
+  ): Promise<ReportResponse> {
+    return command.operation === 'cut'
+      ? runCommand(this.db, workspaceId, target, command, reportCut)
+      : runCommand(this.db, workspaceId, target, command, reportFold);
   }
 }

@@ -98,17 +98,25 @@ export const LayoutCandidateReadyV1 = z.object({
 export const LayoutReleasedV1 = z.object({ cuttingJobId: Id, candidateId: Id, sheets: Sheets });
 
 /** An operator reported a run: what it consumed and the part groups and scrap it made (Production). */
-export const ProductionReportedV1 = z.object({
+const ReportedPartGroups = z
+  .array(z.object({ partGroupId: Id, workOrderId: Id, orderItemId: Id, pieces: z.number().int().positive() }))
+  .min(1);
+const CutReported = z.object({
   runId: Id,
-  operation: z.enum(['cut']),
+  operation: z.literal('cut'),
   cuttingJobId: Id,
   lotId: Id,
   sheetsConsumed: Sheets,
-  partGroups: z
-    .array(z.object({ partGroupId: Id, workOrderId: Id, orderItemId: Id, pieces: z.number().int().positive() }))
-    .min(1),
+  partGroups: ReportedPartGroups,
   scrapStrips: z.number().int().nonnegative(),
 });
+export const ProductionReportedV1 = CutReported;
+
+/** V2 adds the fold: it takes one cut part group and makes a folded one from it. A cut is as in V1. */
+export const ProductionReportedV2 = z.discriminatedUnion('operation', [
+  CutReported,
+  z.object({ runId: Id, operation: z.literal('fold'), cuttingJobId: Id, sourcePartGroupId: Id, partGroups: ReportedPartGroups }),
+]);
 
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
@@ -124,7 +132,7 @@ export const eventSchemas = {
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
-  ProductionReported: { 1: ProductionReportedV1 },
+  ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;

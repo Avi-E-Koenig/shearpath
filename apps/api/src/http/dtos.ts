@@ -38,8 +38,14 @@ export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
 export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
 export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
 export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}
-export class ReportCutRequest extends createZodDto(contracts.ReportCutRequest) {}
-export class ReportCutResponse extends createZodDto(contracts.ReportCutResponse) {}
+/** Names a DTO made from a union: OpenAPI takes the class name, and every unnamed one shares a default. */
+const named = <T extends object>(name: string, dto: T): T => Object.defineProperty(dto, 'name', { value: name });
+
+// A cut or a fold: a union can't be a class, so these DTOs are values, and their types come apart.
+export const ReportRequest = named('ReportRequest', createZodDto(contracts.ReportRequest));
+export type ReportRequest = z.infer<typeof contracts.ReportRequest>;
+export const ReportResponse = named('ReportResponse', createZodDto(contracts.ReportResponse));
+export type ReportResponse = z.infer<typeof contracts.ReportResponse>;
 export class Problem extends createZodDto(contracts.Problem) {}
 
 /** A header's OpenAPI schema from the zod schema that parses it. */

@@ -3,9 +3,9 @@ import { getLot, issueAgainstReservation, recordIntake } from '@shearpath/invent
 import { approveOrder, importOrders, listOrders } from '@shearpath/ordering';
 import { createCuttingJob, createCuttingProfile, getCuttingJob, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
-import { balances, createLocation, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
+import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { reportCut } from '../../src/index.ts';
+import { reportCut, reportFold } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -28,6 +28,9 @@ const plant: [string, LocationType][] = [
   ['guillotine-in', 'station_input'],
   ['guillotine-out', 'station_output'],
   ['scrap', 'scrap'],
+  ['folding-in', 'station_input'],
+  ['folding-out', 'station_output'],
+  ['finished-goods', 'finished_goods'],
 ];
 
 /** The Two-Order Guillotine Scenario through demo step 4: unless `issue`, the sheets stay reserved; unless `arrive`, in transit. */
@@ -165,5 +168,81 @@ describe('demo step 5: the cut report', () => {
     expect(await refusalOf(run((tx) => reportCut(tx, { ...report, inputLocationId: at['rack-a1']! })))).toBe('wrong-location-type');
     expect(await refusalOf(run((tx) => reportCut(tx, { ...report, scrapLocationId: at['guillotine-out']! })))).toBe('wrong-location-type');
     expect(await refusalOf(run((tx) => reportCut(tx, { ...report, cuttingJobId: crypto.randomUUID() })))).toBe('cutting-job-not-found');
+  });
+});
+
+describe('demo step 6: moving, folding and placing the parts', () => {
+  /** The cut reported, plus a move helper: request, dispatch and receive a whole transfer. */
+  async function afterCut() {
+    const context = await setUp();
+    const { run, at, report } = context;
+    const { partGroups } = await run((tx) => reportCut(tx, report));
+    const [panels, blanks] = partGroups as [(typeof partGroups)[number], (typeof partGroups)[number]];
+    const move = async (itemId: string, from: string, to: string, quantity: number) => {
+      const { transferId } = await run((tx) => requestTransfer(tx, { itemId, fromLocationId: at[from]!, toLocationId: at[to]!, quantity }));
+      await run((tx) => dispatch(tx, { transferId }));
+      return {
+        transferId,
+        receive: () => run((tx) => receive(tx, { transferId, quantity })),
+      };
+    };
+    /** Every non-zero balance as "location: quantity unit", the balance table's row. */
+    const table = async () => {
+      const where = Object.fromEntries(Object.entries(at).map(([code, id]) => [id, code]));
+      return (await run((tx) => balances(tx))).map((b) => `${where[b.locationId]}: ${b.quantity} ${b.unit}`).sort();
+    };
+    const fold = { partGroupId: panels.partGroupId, inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']!, quantity: 8 };
+    return { ...context, panels, blanks, move, table, fold };
+  }
+
+  it('folds the 8 panels into a folded part group and places both orders in finished goods, as the balance table says', async () => {
+    const { workspace, run, lotId, panels, blanks, move, table, fold } = await afterCut();
+
+    const toFolding = await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8);
+    expect(await table()).toEqual(['guillotine-out: 6 pieces', 'in-transit: 8 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+    await toFolding.receive();
+    expect(await table()).toEqual(['folding-in: 8 pieces', 'guillotine-out: 6 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+
+    const folded = await run((tx) => reportFold(tx, fold));
+    expect(folded.partGroup).toMatchObject({ workOrderId: panels.workOrderId, orderItemId: panels.orderItemId, pieces: 8 });
+    expect(folded.partGroup.stockItemId).not.toBe(panels.stockItemId);
+    expect(await table()).toEqual(['folding-out: 8 pieces', 'guillotine-out: 6 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+
+    const panelsOut = await move(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 8);
+    expect(await table()).toEqual(['guillotine-out: 6 pieces', 'in-transit: 8 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+    await panelsOut.receive();
+    const blanksOut = await move(blanks.stockItemId, 'guillotine-out', 'finished-goods', 6);
+    expect(await table()).toEqual(['finished-goods: 8 pieces', 'in-transit: 6 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+    await blanksOut.receive();
+    expect(await table()).toEqual(['finished-goods: 6 pieces', 'finished-goods: 8 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+    expect((await run((tx) => getLot(tx, lotId)))!.free).toBe(8);
+    expect(await run((tx) => drift(tx))).toEqual([]);
+
+    // The folded group traces to the cut group, which traces to the lot.
+    expect(
+      await query(`SELECT l.source_kind || ' ' || l.source_id FROM production.lineage_link l WHERE l.workspace_id = '${workspace}' AND l.part_group_id = '${folded.partGroup.partGroupId}'`),
+    ).toBe(`part_group ${panels.partGroupId}`);
+    expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'ProductionReported' AND payload->>'operation' = 'fold'`)).toBe('1');
+  });
+
+  it("folds only a work order whose route folds, each cut group once, whole, and once it has arrived", async () => {
+    const { run, at, panels, blanks, move, fold } = await afterCut();
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: blanks.partGroupId, quantity: 6 })))).toBe('fold-not-in-route');
+    expect(await refusalOf(run((tx) => reportFold(tx, fold)))).toBe('parts-not-at-station');
+    await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, quantity: 7 })))).toBe('report-does-not-match-plan');
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, inputLocationId: at['finished-goods']! })))).toBe('wrong-location-type');
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: crypto.randomUUID() })))).toBe('part-group-not-found');
+
+    const { partGroup } = await run((tx) => reportFold(tx, fold));
+    expect(await refusalOf(run((tx) => reportFold(tx, fold)))).toBe('part-group-already-folded');
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: partGroup.partGroupId })))).toBe('part-group-not-cut');
+  });
+
+  it('folds a part group once when two reports race', async () => {
+    const { run, panels, move, fold } = await afterCut();
+    await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
+    const outcomes = await Promise.all([refusalOf(run((tx) => reportFold(tx, fold))), refusalOf(run((tx) => reportFold(tx, fold)))]);
+    expect(outcomes.sort()).toEqual(['part-group-already-folded', undefined].sort());
   });
 });

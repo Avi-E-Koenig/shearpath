@@ -438,7 +438,7 @@ CREATE TABLE production.lineage_link (
     source_id uuid NOT NULL,
     cutting_job_id uuid NOT NULL,
     layout_candidate_id uuid NOT NULL,
-    CONSTRAINT lineage_link_source_kind_check CHECK ((source_kind = 'lot'::text))
+    CONSTRAINT lineage_link_source_kind_check CHECK ((source_kind = ANY (ARRAY['lot'::text, 'part_group'::text])))
 );
 
 ALTER TABLE ONLY production.lineage_link FORCE ROW LEVEL SECURITY;
@@ -456,7 +456,7 @@ CREATE TABLE production.part_group (
     pieces integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT part_group_pieces_check CHECK ((pieces > 0)),
-    CONSTRAINT part_group_state_check CHECK ((state = 'cut'::text))
+    CONSTRAINT part_group_state_check CHECK ((state = ANY (ARRAY['cut'::text, 'folded'::text])))
 );
 
 ALTER TABLE ONLY production.part_group FORCE ROW LEVEL SECURITY;
@@ -467,12 +467,13 @@ CREATE TABLE production.production_report (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     run_id uuid NOT NULL,
-    lot_id uuid NOT NULL,
-    sheets_consumed integer NOT NULL,
+    lot_id uuid,
+    sheets_consumed integer,
     consume_txn_id uuid NOT NULL,
     produce_txn_id uuid NOT NULL,
     scrap_txn_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT production_report_cut_check CHECK (((lot_id IS NULL) = (sheets_consumed IS NULL))),
     CONSTRAINT production_report_sheets_consumed_check CHECK ((sheets_consumed > 0))
 );
 
@@ -488,7 +489,9 @@ CREATE TABLE production.run (
     input_location_id uuid NOT NULL,
     output_location_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT run_operation_check CHECK ((operation = 'cut'::text))
+    source_part_group_id uuid,
+    CONSTRAINT run_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text]))),
+    CONSTRAINT run_source_part_group_check CHECK (((operation = 'fold'::text) = (source_part_group_id IS NOT NULL)))
 );
 
 ALTER TABLE ONLY production.run FORCE ROW LEVEL SECURITY;
@@ -654,6 +657,8 @@ CREATE INDEX outbox_event_workspace_seq ON platform.outbox_event USING btree (wo
 
 CREATE UNIQUE INDEX run_one_cut_per_cutting_job ON production.run USING btree (workspace_id, cutting_job_id) WHERE (operation = 'cut'::text);
 
+CREATE UNIQUE INDEX run_one_fold_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'fold'::text);
+
 ALTER TABLE ONLY inventory.lot
     ADD CONSTRAINT lot_workspace_id_location_id_fkey FOREIGN KEY (workspace_id, location_id) REFERENCES ledger.location(workspace_id, id);
 
@@ -776,6 +781,9 @@ ALTER TABLE ONLY production.run
 
 ALTER TABLE ONLY production.run
     ADD CONSTRAINT run_workspace_id_output_location_id_fkey FOREIGN KEY (workspace_id, output_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_source_part_group_id_fkey FOREIGN KEY (workspace_id, source_part_group_id) REFERENCES production.part_group(workspace_id, id);
 
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_run_id_fkey FOREIGN KEY (workspace_id, run_id) REFERENCES production.run(workspace_id, id);

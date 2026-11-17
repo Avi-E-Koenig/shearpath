@@ -277,6 +277,7 @@ export const ReportCutRequest = z.object({
 });
 
 export const ReportCutResponse = z.object({
+  operation: z.literal('cut'),
   runId: Id,
   reportId: Id,
   partGroups: z.array(
@@ -284,3 +285,23 @@ export const ReportCutResponse = z.object({
   ),
   scrapStrips: z.number().int().nonnegative(),
 });
+
+/** POST /production/reports, a fold: demo step 6, the operator reports folding a whole cut part group. */
+export const ReportFoldRequest = z.object({
+  operation: z.literal('fold'),
+  partGroupId: Id,
+  inputLocationId: Id,
+  outputLocationId: Id,
+  quantity: z.number().int().positive().max(1_000_000),
+});
+
+export const ReportFoldResponse = z.object({
+  operation: z.literal('fold'),
+  runId: Id,
+  reportId: Id,
+  partGroup: z.object({ partGroupId: Id, workOrderId: Id, orderItemId: Id, stockItemId: Id, pieces: z.number().int().positive() }),
+});
+
+/** POST /production/reports: a cut (step 5) or a fold (step 6), told apart by `operation`. */
+export const ReportRequest = z.discriminatedUnion('operation', [ReportCutRequest, ReportFoldRequest]);
+export const ReportResponse = z.discriminatedUnion('operation', [ReportCutResponse, ReportFoldResponse]);
