@@ -260,3 +260,27 @@ export const ReleaseCuttingJobResponse = z.object({
 
 /** POST /planning/cutting-jobs/{id}/reserve: retries the reservation of a released job awaiting one. */
 export const ReserveCuttingJobResponse = z.object({ cuttingJobId: Id, reservation: ReservationState });
+
+/**
+ * POST /production/reports: demo step 5, the operator reports a cutting job's cut. Release A takes
+ * only a cut that went as the released layout planned.
+ */
+export const ReportCutRequest = z.object({
+  operation: z.literal('cut'),
+  cuttingJobId: Id,
+  inputLocationId: Id,
+  outputLocationId: Id,
+  scrapLocationId: Id,
+  sheetsConsumed: z.number().int().positive().max(10_000),
+  parts: z.array(z.object({ workOrderId: Id, quantity: z.number().int().positive().max(1_000_000) })).min(1).max(50),
+  scrapStrips: z.number().int().nonnegative().max(10_000),
+});
+
+export const ReportCutResponse = z.object({
+  runId: Id,
+  reportId: Id,
+  partGroups: z.array(
+    z.object({ partGroupId: Id, workOrderId: Id, orderItemId: Id, stockItemId: Id, pieces: z.number().int().positive() }),
+  ),
+  scrapStrips: z.number().int().nonnegative(),
+});

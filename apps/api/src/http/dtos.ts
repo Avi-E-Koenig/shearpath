@@ -38,6 +38,8 @@ export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
 export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
 export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
 export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}
+export class ReportCutRequest extends createZodDto(contracts.ReportCutRequest) {}
+export class ReportCutResponse extends createZodDto(contracts.ReportCutResponse) {}
 export class Problem extends createZodDto(contracts.Problem) {}
 
 /** A header's OpenAPI schema from the zod schema that parses it. */

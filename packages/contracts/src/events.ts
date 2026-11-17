@@ -97,6 +97,19 @@ export const LayoutCandidateReadyV1 = z.object({
 /** The planner released a layout for a cutting job; its sheets are to be reserved next (Planning). */
 export const LayoutReleasedV1 = z.object({ cuttingJobId: Id, candidateId: Id, sheets: Sheets });
 
+/** An operator reported a run: what it consumed and the part groups and scrap it made (Production). */
+export const ProductionReportedV1 = z.object({
+  runId: Id,
+  operation: z.enum(['cut']),
+  cuttingJobId: Id,
+  lotId: Id,
+  sheetsConsumed: Sheets,
+  partGroups: z
+    .array(z.object({ partGroupId: Id, workOrderId: Id, orderItemId: Id, pieces: z.number().int().positive() }))
+    .min(1),
+  scrapStrips: z.number().int().nonnegative(),
+});
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -111,6 +124,7 @@ export const eventSchemas = {
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
+  ProductionReported: { 1: ProductionReportedV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;
