@@ -29,7 +29,7 @@ flowchart LR
 | `solver-worker` | `apps/solver-worker` | NestJS standalone. Claims solve jobs and runs each as a PackingSolver child process ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)) | replicas; `SOLVER_CONCURRENCY` solves each |
 | `postgres` | PostgreSQL 18 | All state: business data, ledger, outbox, solve queue, and the Socket.IO adapter's channel | 1 |
 
-**Migrations are not a service.** A person applies them with dbmate, one environment at a time: dev, then staging, then prod, with a backup before and a testing phase after each ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md); the runbook, `docs/runbooks/migrations.md`, lands with the first migration). `api`, `events` and `solver-worker` refuse to start if any migration in their required set is missing. Newer, compatible migrations are allowed. The database roles, and the migrator's right to create schemas, come from a bootstrap run once per cluster, not from a migration ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)).
+**Migrations are not a service.** A person applies them with dbmate, one environment at a time: dev, then staging, then prod, with a backup before and a testing phase after each ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md), [runbook](runbooks/migrations.md)). `api`, `events` and `solver-worker` refuse to start if any migration in their required set is missing. Newer, compatible migrations are allowed. The database roles, and the migrator's right to create schemas, come from a bootstrap run once per cluster, not from a migration ([ADR 0020](adr/0020-database-roles-and-forced-rls.md)).
 
 **Environments** ([ADR 0014](adr/0014-staging-and-prod-environments.md)). The same Compose file runs **staging** and **prod**, with different environment files:
 
@@ -65,6 +65,8 @@ db/
   migrations/       dbmate migrations: plain SQL, each with a reverse
   schema.sql        committed schema snapshot with owners and grants, checked in CI and in every environment
   required-migrations.txt  every migration the build requires, written with the snapshot
+  src/, test/       the migration safeguards (round trip, snapshot, schema check, deploy:check, reverse) and
+                    the database test harness, which only a package's test/ folder may import (lint)
 benchmarks/         public and real-case layout data (fixtures for solver-adapter)
 spikes/             throwaway experiments, outside the build graph
 ```
@@ -72,7 +74,7 @@ spikes/             throwaway experiments, outside the build graph
 **Inside a context package**, in three layers:
 - `domain/`: pure types and rules, with no I/O. Unit-tested.
 - `application/`: command and query handlers. They open a unit of work, or join the caller's, then call the domain, write their own context's rows (ledger lines, balances, outbox events), and return the result. Only the outermost unit of work commits and retries ([ADR 0011](adr/0011-serializable-stock-commands.md)).
-- `infrastructure/`: SQL repositories: raw SQL through postgres.js tagged templates, each query's rows parsed with zod ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)).
+- `infrastructure/`: SQL repositories: raw SQL through node-postgres with `platform`'s `sql` tagged template, each query's rows parsed with zod ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)).
 
 **Dependency rules**, enforced by a lint rule:
 - A context may depend on `platform`, `stock-ledger` and `contracts`, and on another context's **published API only**: its exported command and query functions and its event types, never its tables or internals. This is how [the context map](../GLOSSARY-MAP.md) relationships become code: for example, Planning calls Inventory's `reserve` command.
@@ -131,7 +133,7 @@ The balance-table test checks every location after each command that touches the
 
 **Issue against a reservation.** Reserved raw stock is dispatched only through Inventory's `issueAgainstReservation`, never by calling the ledger's dispatch directly. In one unit of work it checks the reservation, binds the actual lot, marks the reservation issued, and calls the Stock Ledger's published dispatch operation. Each context writes only its own tables, and both contexts' rows and outbox events commit or roll back together. Creating the transfer request stays a separate Stock Ledger command.
 
-Queries used by the screens: `GET /inventory/lots`, `GET /ledger/balances`, `GET /ordering/orders`, `GET /planning/cutting-jobs/{id}` (with candidates and solve status), `GET /production/lineage`. The staging-only demo reset is `POST /platform/workspaces/{id}/reset`. It replaces the demo workspace with a freshly seeded one instead of deleting rows, and is refused unless `SEED_ALLOWED` ([ADR 0015](adr/0015-workspace-scoped-data.md)).
+A visitor starts with `GET /session`, which pins their workspace in a cookie: the current demo workspace, or its replacement after a reset. `pnpm db:seed <env>` creates the demo workspace and its plant where `SEED_ALLOWED` is set. Queries used by the screens: `GET /inventory/lots`, `GET /ledger/locations`, `GET /ledger/balances`, `GET /ordering/orders`, `GET /planning/cutting-jobs/{id}` (with candidates and solve status), `GET /production/lineage`. The staging-only demo reset is `POST /platform/workspaces/{id}/reset`. It replaces the demo workspace with a freshly seeded one instead of deleting rows, and is refused unless `SEED_ALLOWED` ([ADR 0015](adr/0015-workspace-scoped-data.md)).
 
 ## 5. Solve-job flow
 
@@ -180,7 +182,7 @@ sequenceDiagram
 | **Roles** | The demo role is chosen in the UI and sent with each request. It shapes the views and allowed actions but is not security ([ADR 0007](adr/0007-demo-role-switching.md)). |
 | **Errors** | Problem details with stable domain codes. Domain refusals record nothing except the idempotency key with its problem response. OpenAPI component names come from the DTO class names. |
 | **Observability** | Structured JSON logs to stdout with request id, workspace, role, command and outcome. Health endpoints per service. Solve jobs record timings, stop reason and peak memory. |
-| **Data access** | Raw SQL through postgres.js tagged templates, rows parsed with zod, transactions from `platform` ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)). |
+| **Data access** | Raw SQL through node-postgres with `platform`'s `sql` tagged template, rows parsed with zod, transactions from `platform` ([ADR 0018](adr/0018-raw-sql-with-postgres-js.md)). |
 | **Schema evolution** | Reversible dbmate migrations, applied by a person to dev, then staging, then prod, with a backup before and a testing phase after each. Migrations go in per batch; on failure, only the migrations the batch actually added are reversed, newest first. New code deploys only after its batch passes on that environment: `pnpm deploy:check <env>` requires the exact target schema, and the startup check requires the build's full set of migrations but allows newer compatible ones. In prod a migration may only add what the running code tolerates ([ADR 0019](adr/0019-manual-reversible-migrations-with-dbmate.md)). Events carry a schema version, and old fixtures must keep loading ([Contract Evolution](<../vault/concepts/Contract Evolution.md>)). |
 
 ## 7. Testing strategy
@@ -188,7 +190,7 @@ sequenceDiagram
 | Level | What | Where it runs |
 |---|---|---|
 | Unit | Domain rules in each context: conservation, free quantity, transfer states, revisions | `pnpm test`, no database |
-| Integration | Command handlers and every repository query against a real PostgreSQL, each test in its own workspace, each run in a fresh database cloned from a migrated template, so tests run in parallel. Vitest, whose own transform emits NestJS's decorator metadata | `pnpm test:integration`, Compose Postgres (every `docker compose run` with `--no-deps`), locally and in CI |
+| Integration | Command handlers and every repository query against a real PostgreSQL, each test in its own workspace, each test file in a scratch database migrated from empty by `@shearpath/db`'s harness (a clone of a migrated template once that gets slow), each package's tests in `test/integration/`. Vitest, whose own transform emits NestJS's decorator metadata | `pnpm test:integration`, Compose Postgres (every `docker compose run` with `--no-deps`), locally and in CI |
 | Database rules | Row-level security hides other workspaces; ledger lines can't be updated or deleted; negative balances are rejected; the app role can't bypass row-level security | integration |
 | Migrations | All migrations apply from empty; each one survives a round trip (apply, reverse, compare the schema, apply again); `db/schema.sql` matches what the migrations produce; a batch whose later migration fails is reversed only as far as it got | CI |
 | **Balance-table scenario** | The demo's 7 steps through the REST API, checking the [balance table](<../vault/concepts/Two-Order Guillotine Scenario.md>) after each step. **The first gate: release A is done when it passes.** | CI and staging |
@@ -209,7 +211,7 @@ CI runs the same Turborepo pipeline as local development, with capped concurrenc
 
 ## 9. Next: discovery, then the walking skeleton
 
-The NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) proved every integration above end to end. Its keep and change verdicts, and the surprises behind them, are in [its README](../spikes/nest-discovery/README.md); each change is carried into the ADRs and this document. Its draft migration runbook ([RUNBOOK.md](../spikes/nest-discovery/RUNBOOK.md)) seeds `docs/runbooks/migrations.md`. Next is the walking skeleton.
+The NestJS discovery spike ([#38](https://github.com/Avi-E-Koenig/shearpath/issues/38)) proved every integration above end to end. Its keep and change verdicts, and the surprises behind them, are in [its README](../spikes/nest-discovery/README.md); each change is carried into the ADRs and this document. Its draft migration runbook ([RUNBOOK.md](../spikes/nest-discovery/RUNBOOK.md)) became [the migration runbook](runbooks/migrations.md). Next is the walking skeleton.
 
 A thin end-to-end slice that proves this design. It covers:
 - `docker compose up` on a fresh machine

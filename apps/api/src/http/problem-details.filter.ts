@@ -1,0 +1,57 @@
+import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import type { Problem } from '@shearpath/contracts';
+import { DomainRefusal, IdempotencyKeyReused, SerializationRetriesExhausted } from '@shearpath/platform';
+import type { Response } from 'express';
+import { ZodValidationException } from 'nestjs-zod';
+import type { ZodError } from 'zod';
+import { IdempotencyKeyRequired, NoDemoWorkspace, WorkspaceRequired, WorkspaceRetired } from './errors.ts';
+
+const problem = (status: number, code: string, detail?: string): Problem => ({
+  type: `/problems/${code}`,
+  title: code.replaceAll('-', ' '),
+  status,
+  code,
+  ...(detail === undefined ? {} : { detail }),
+});
+
+const known: [new (...args: never[]) => Error, number, string][] = [
+  [WorkspaceRequired, 400, 'workspace-required'],
+  [IdempotencyKeyRequired, 400, 'idempotency-key-required'],
+  [WorkspaceRetired, 409, 'workspace-retired'],
+  [IdempotencyKeyReused, 422, 'idempotency-key-reused'],
+  [NoDemoWorkspace, 503, 'no-demo-workspace'],
+  [SerializationRetriesExhausted, 503, 'serialization-retries-exhausted'],
+];
+
+/** The problem for any error a request can end with (architecture.md §6). */
+export function toProblem(error: unknown): Problem {
+  if (error instanceof DomainRefusal) return problem(error.refusal.status, error.refusal.code, error.refusal.detail);
+  if (error instanceof ZodValidationException) {
+    const issues = (error.getZodError() as ZodError).issues;
+    return {
+      ...problem(400, 'validation-failed', 'the request does not match its schema'),
+      errors: issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+    };
+  }
+  const match = known.find(([type]) => error instanceof type);
+  if (match) return problem(match[1], match[2], (error as Error).message);
+  if (error instanceof HttpException) {
+    // Framework errors, such as malformed JSON (400) or an unknown route (404), keep their status.
+    const status = error.getStatus();
+    if (status === 404) return problem(404, 'not-found');
+    if (status < 500) return problem(status, 'bad-request', error.message);
+  }
+  return problem(500, 'internal-error');
+}
+
+/** Every error leaves the API as problem details, so the packages never import NestJS. */
+@Catch()
+export class ProblemDetailsFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ProblemDetailsFilter.name);
+
+  catch(error: unknown, host: ArgumentsHost) {
+    const body = toProblem(error);
+    if (body.status >= 500) this.logger.error(error);
+    host.switchToHttp().getResponse<Response>().status(body.status).type('application/problem+json').json(body);
+  }
+}

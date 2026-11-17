@@ -22,10 +22,6 @@ jobs:
     name: Backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    # Until the walking skeleton (#34) lands, the backend is the NestJS discovery spike.
-    defaults:
-      run:
-        working-directory: spikes/nest-discovery
     steps:
       - uses: actions/checkout@v7
 
@@ -36,12 +32,42 @@ jobs:
       - name: Enable the pinned pnpm (packageManager in package.json)
         run: corepack enable
 
-      # Install, write .env with throwaway passwords for this run's test database (ADR 0021: no
-      # stored secret is needed for it), start PostgreSQL 18 and nginx in Docker, migrate, then
-      # typecheck, lint and test with Turborepo's capped concurrency.
+      # Install, then typecheck, lint, test and build every workspace package with Turborepo's
+      # capped concurrency (ADR 0016).
       - name: pnpm check
         run: pnpm check
 
-      - name: Show the database logs on failure
+      # Write .env with throwaway passwords for this run (ADR 0021: no stored secret is needed),
+      # bootstrap the cluster's roles, then run the tests that need PostgreSQL: the migration
+      # round trip, the schema snapshot check, deploy:check, the partial-batch reverse and the
+      # database rules (ADR 0019, ADR 0020).
+      - name: Integration tests
+        run: pnpm test:integration
+
+      # Set up and migrate the dev database with the one documented command, build and start the
+      # whole Compose stack, wait for every service to be healthy, and check the proxy's routes
+      # (ADR 0008).
+      - name: Compose stack smoke test
+        run: pnpm stack:smoke
+
+      # Browser tests against the stack the smoke test left running (#84). Chromium only.
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: pnpm test:e2e
+
+      - name: Upload the Playwright report and traces on failure
         if: failure()
-        run: docker compose logs --no-color --tail 200 postgres nginx
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Show the stack's logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200

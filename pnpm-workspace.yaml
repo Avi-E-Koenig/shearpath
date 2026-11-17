@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+  - checks
+  - db
+  - e2e
+allowBuilds:
+  '@swc/core': true
+  # Download telemetry pulled in by swagger-ui-dist; not needed.
+  '@scarf/scarf': false

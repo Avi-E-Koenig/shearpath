@@ -1,0 +1,213 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { psql, scratchDatabases } from '@shearpath/db';
+import { reserve } from '@shearpath/inventory';
+import { type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule, configureApp } from '../../src/app.module.ts';
+import { DATABASE } from '../../src/database.ts';
+import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
+
+// The REST API end to end (ADR 0012): cookies, the Idempotency-Key, problem details and the
+// zod contracts, against a migrated scratch database as shearpath_app.
+
+const scratch = scratchDatabases();
+let db: string;
+let app: INestApplication;
+let pool: Database;
+
+beforeAll(async () => {
+  db = await scratch.migrated();
+  pool = await scratch.pool(db, 'shearpath_app');
+  await seedDemoPlant(pool);
+  const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(DATABASE)
+    .useValue(pool)
+    .compile();
+  app = module.createNestApplication({ logger: false });
+  configureApp(app);
+  await app.init();
+});
+
+afterAll(async () => {
+  await app?.close();
+  await scratch.cleanUp();
+});
+
+/** A visitor: a cookie jar that has joined the demo through GET /session. */
+async function visitor() {
+  const agent = request.agent(app.getHttpServer());
+  const session = await agent.get('/api/v1/session').expect(200);
+  const locations = await agent.get('/api/v1/ledger/locations').expect(200);
+  const at = (code: string) => (locations.body as { id: string; code: string }[]).find((l) => l.code === code)!.id;
+  return { agent, workspaceId: session.body.workspaceId as string, at };
+}
+
+const intake = (locationId: string, sheets = 10) => ({
+  locationId,
+  sheets,
+  material: 'aluminium',
+  thicknessMm: 2,
+  widthMm: 1000,
+  lengthMm: 1500,
+});
+
+describe('the session cookie (ADR 0015)', () => {
+  it('pins a new visitor to the demo workspace with an httpOnly cookie', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/session').expect(200);
+    expect(response.body).toEqual({ workspaceId: expect.any(String) });
+    expect(response.headers['set-cookie']?.[0]).toMatch(/^shearpath_workspace=[0-9a-f-]{36}; Path=\/; HttpOnly; SameSite=Lax$/);
+  });
+
+  it('refuses a request with no workspace as problem details', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').expect(400);
+    expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(response.body).toMatchObject({ status: 400, code: 'workspace-required', type: '/problems/workspace-required' });
+  });
+
+  it('ignores a workspace header: only the cookie counts', async () => {
+    const { workspaceId } = await visitor();
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('x-workspace-id', workspaceId).expect(400);
+  });
+
+  it('refuses a cookie for a workspace that does not exist', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/inventory/lots')
+      .set('Cookie', 'shearpath_workspace=00000000-0000-4000-8000-000000000000')
+      .expect(400);
+  });
+});
+
+describe('POST /inventory/lots: intake (demo step 1)', () => {
+  it('records a lot once per Idempotency-Key, and answers a repeat with the same response', async () => {
+    const { agent, at } = await visitor();
+    const first = await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'intake-1').send(intake(at('rack-a1'))).expect(201);
+    expect(first.body).toEqual({ lotId: expect.any(String) });
+    const again = await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'intake-1').send(intake(at('rack-a1'))).expect(201);
+    expect(again.body).toEqual(first.body);
+
+    const lots = await agent.get('/api/v1/inventory/lots').expect(200);
+    expect(lots.body).toEqual([
+      expect.objectContaining({ id: first.body.lotId, onHand: 10, reserved: 0, free: 10, thicknessMm: 2 }),
+    ]);
+    const balances = await agent.get('/api/v1/ledger/balances').expect(200);
+    expect(balances.body).toEqual([
+      { itemId: lots.body[0].stockItemId, locationId: at('rack-a1'), unit: 'sheets', quantity: 10 },
+    ]);
+  });
+
+  it('refuses the same key with a different command: 422', async () => {
+    const { agent, at } = await visitor();
+    await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'intake-2').send(intake(at('rack-a1'), 5)).expect(201);
+    const reused = await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'intake-2').send(intake(at('rack-a1'), 6)).expect(422);
+    expect(reused.body.code).toBe('idempotency-key-reused');
+  });
+
+  it('requires the Idempotency-Key', async () => {
+    const { agent, at } = await visitor();
+    const response = await agent.post('/api/v1/inventory/lots').send(intake(at('rack-a1'))).expect(400);
+    expect(response.body.code).toBe('idempotency-key-required');
+  });
+
+  it('refuses a body that does not match its schema, naming each field', async () => {
+    const { agent, at } = await visitor();
+    const response = await agent
+      .post('/api/v1/inventory/lots')
+      .set('Idempotency-Key', 'intake-bad')
+      .send({ ...intake(at('rack-a1')), sheets: 0, material: '' })
+      .expect(400);
+    expect(response.body.code).toBe('validation-failed');
+    expect(response.body.errors.map((e: { path: string }) => e.path).sort()).toEqual(['material', 'sheets']);
+  });
+
+  it('returns a domain refusal as problem details, and the same refusal to a repeat', async () => {
+    const { agent, at } = await visitor();
+    const send = () =>
+      agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'intake-station').send(intake(at('guillotine-in')));
+    const refused = await send().expect(422);
+    expect(refused.body).toMatchObject({ status: 422, code: 'not-a-warehouse' });
+    expect((await send().expect(422)).body).toEqual(refused.body);
+    expect(await psql(db, "SELECT count(*) FROM platform.idempotency_key WHERE key = 'intake-station'")).toMatch(/^1/);
+  });
+});
+
+describe('a demo reset retires the workspace (ADR 0015)', () => {
+  it('answers 409 workspace-retired, and GET /session joins the replacement', async () => {
+    const { agent, workspaceId } = await visitor();
+    await psql(db, `UPDATE platform.workspace SET retired_at = now() WHERE id = '${workspaceId}'`);
+
+    const retired = await agent.get('/api/v1/inventory/lots').expect(409);
+    expect(retired.body.code).toBe('workspace-retired');
+    expect((await agent.get('/api/v1/session').expect(503)).body.code).toBe('no-demo-workspace');
+
+    const { workspaceId: replacement } = await seedDemoPlant(pool);
+    const rejoined = await agent.get('/api/v1/session').expect(200);
+    expect(rejoined.body.workspaceId).toBe(replacement);
+    await agent.get('/api/v1/inventory/lots').expect(200);
+  });
+});
+
+describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §4)', () => {
+  it('issues 2 reserved sheets to the guillotine and receives them, moving the balances as the table says', async () => {
+    const { agent, at, workspaceId } = await visitor();
+    const { lotId } = (
+      await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', 'step4-intake').send(intake(at('rack-a1'))).expect(201)
+    ).body;
+    // Planning reserves through Inventory's command (3c gives it a route); here the test calls it.
+    const { reservationId } = await inUnitOfWork(pool, WorkspaceId.parse(workspaceId), (tx) =>
+      reserve(tx, { lotId, sheets: 2, cuttingJobId: randomUUID() }),
+    );
+    const lot = (await agent.get('/api/v1/inventory/lots').expect(200)).body[0];
+    const held = async () =>
+      Object.fromEntries(
+        ((await agent.get('/api/v1/ledger/balances').expect(200)).body as { locationId: string; quantity: number }[]).map((b) => [
+          b.locationId,
+          b.quantity,
+        ]),
+      );
+
+    const { transferId } = (
+      await agent
+        .post('/api/v1/ledger/transfers')
+        .set('Idempotency-Key', 'step4-transfer')
+        .send({ itemId: lot.stockItemId, fromLocationId: at('rack-a1'), toLocationId: at('guillotine-in'), quantity: 2 })
+        .expect(201)
+    ).body;
+
+    // Reserved raw stock leaves only through the issue, never the ledger's own dispatch.
+    const direct = await agent.post(`/api/v1/ledger/transfers/${transferId}/dispatch`).set('Idempotency-Key', 'step4-direct').expect(409);
+    expect(direct.body.code).toBe('issue-through-inventory');
+
+    const issued = await agent
+      .post(`/api/v1/inventory/reservations/${reservationId}/issue`)
+      .set('Idempotency-Key', 'step4-issue')
+      .send({ transferId })
+      .expect(200);
+    expect(issued.body).toEqual({ reservationId, transferId });
+    expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('in-transit')]: 2 });
+    expect((await agent.get('/api/v1/inventory/lots').expect(200)).body[0]).toMatchObject({ onHand: 8, reserved: 0, free: 8 });
+
+    const receipt = () =>
+      agent.post(`/api/v1/ledger/transfers/${transferId}/receive`).set('Idempotency-Key', 'step4-receive').send({ quantity: 2 });
+    expect((await receipt().expect(200)).body).toEqual({ state: 'arrived', receivedQuantity: 2 });
+    expect((await receipt().expect(200)).body).toEqual({ state: 'arrived', receivedQuantity: 2 }); // a resend changes nothing
+    expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('guillotine-in')]: 2 });
+
+    const more = await agent
+      .post(`/api/v1/ledger/transfers/${transferId}/receive`)
+      .set('Idempotency-Key', 'step4-receive-again')
+      .send({ quantity: 1 })
+      .expect(422);
+    expect(more.body.code).toBe('receipt-exceeds-transit');
+    const [listed] = (await agent.get('/api/v1/ledger/transfers').expect(200)).body;
+    expect(listed).toMatchObject({ id: transferId, state: 'arrived', quantity: 2, receivedQuantity: 2 });
+  });
+
+  it('answers a malformed transfer id with 400', async () => {
+    const { agent } = await visitor();
+    const response = await agent.post('/api/v1/ledger/transfers/not-a-uuid/dispatch').set('Idempotency-Key', 'bad-id').expect(400);
+    expect(response.body.code).toBe('bad-request');
+  });
+});

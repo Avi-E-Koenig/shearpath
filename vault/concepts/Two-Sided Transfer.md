@@ -26,6 +26,7 @@ One physical handoff with two confirmations on **one** transfer record: dispatch
 - Each side uses an idempotency key and a uniqueness constraint per transfer and side; a conditional version update allows at most one movement per side ([[Idempotent Command]]).
 - If receipt arrives before dispatch commits, keep a pending receipt or return a retryable state; never create station stock twice.
 - Each confirmation needs its own [[Role]] and records its actor.
+- **As built (#99, 2026-10-17):** the states are requested, in transit, partially arrived and arrived. Release A has one in-transit location per plant; the transfer record keeps each transfer's quantities. Both confirmations are conditional updates, which a test races at READ COMMITTED as well as SERIALIZABLE. A receipt can't come before dispatch or exceed what is in transit. Actors per confirmation come with the role views.
 
 ## Related
 - [[Location]]

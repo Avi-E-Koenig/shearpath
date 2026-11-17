@@ -1,0 +1,36 @@
+{
+  "name": "shearpath",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "pnpm install && pnpm turbo",
+    "turbo": "turbo run typecheck lint test build --concurrency=2",
+    "lint": "eslint .",
+    "test:integration": "bash scripts/env-init.sh && bash scripts/db-bootstrap.sh && turbo run test:integration --concurrency=2",
+    "env:init": "bash scripts/env-init.sh",
+    "stack:smoke": "bash scripts/stack-smoke.sh",
+    "test:e2e": "pnpm --filter @shearpath/e2e test:e2e",
+    "db:setup": "bash scripts/db-setup.sh",
+    "db:seed": "bash scripts/db-seed.sh",
+    "db:bootstrap": "bash scripts/db-bootstrap.sh",
+    "dbmate": "bash scripts/dbmate.sh",
+    "db:round-trip": "node db/src/cli.ts round-trip",
+    "db:schema-check": "node db/src/cli.ts schema-check",
+    "db:snapshot": "node db/src/cli.ts snapshot",
+    "db:reverse": "node db/src/cli.ts reverse",
+    "deploy:check": "node db/src/cli.ts deploy-check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.12.0",
+    "eslint-plugin-vue": "^10.11.1",
+    "turbo": "^2.11.7",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.71.1"
+  }
+}

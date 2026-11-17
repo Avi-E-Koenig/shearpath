@@ -1,0 +1,449 @@
+CREATE SCHEMA inventory;
+
+ALTER SCHEMA inventory OWNER TO shearpath_migrator;
+
+CREATE SCHEMA ledger;
+
+ALTER SCHEMA ledger OWNER TO shearpath_migrator;
+
+CREATE SCHEMA platform;
+
+ALTER SCHEMA platform OWNER TO shearpath_migrator;
+
+CREATE FUNCTION platform.current_workspace_id() RETURNS uuid
+    LANGUAGE sql STABLE
+    RETURN (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid;
+
+ALTER FUNCTION platform.current_workspace_id() OWNER TO shearpath_migrator;
+
+CREATE TABLE inventory.lot (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    stock_item_id uuid NOT NULL,
+    location_id uuid NOT NULL,
+    material text NOT NULL,
+    thickness_mm numeric(6,2) NOT NULL,
+    width_mm integer NOT NULL,
+    length_mm integer NOT NULL,
+    on_hand integer NOT NULL,
+    reserved integer DEFAULT 0 NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lot_check CHECK ((reserved <= on_hand)),
+    CONSTRAINT lot_length_mm_check CHECK ((length_mm > 0)),
+    CONSTRAINT lot_material_check CHECK (((length(material) >= 1) AND (length(material) <= 100))),
+    CONSTRAINT lot_on_hand_check CHECK ((on_hand >= 0)),
+    CONSTRAINT lot_reserved_check CHECK ((reserved >= 0)),
+    CONSTRAINT lot_thickness_mm_check CHECK ((thickness_mm > (0)::numeric)),
+    CONSTRAINT lot_width_mm_check CHECK ((width_mm > 0))
+);
+
+ALTER TABLE ONLY inventory.lot FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE inventory.lot OWNER TO shearpath_migrator;
+
+CREATE TABLE inventory.reservation (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    lot_id uuid NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    transfer_id uuid,
+    CONSTRAINT reservation_check CHECK (((state = 'active'::text) = (ended_at IS NULL))),
+    CONSTRAINT reservation_check1 CHECK (((state = 'issued'::text) = (transfer_id IS NOT NULL))),
+    CONSTRAINT reservation_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT reservation_state_check CHECK ((state = ANY (ARRAY['active'::text, 'issued'::text, 'cancelled'::text])))
+);
+
+ALTER TABLE ONLY inventory.reservation FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE inventory.reservation OWNER TO shearpath_migrator;
+
+CREATE TABLE ledger.balance (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    item_id uuid NOT NULL,
+    location_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    CONSTRAINT balance_quantity_check CHECK ((quantity >= 0))
+);
+
+ALTER TABLE ONLY ledger.balance FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.balance OWNER TO shearpath_migrator;
+
+CREATE TABLE ledger.location (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    type text NOT NULL,
+    CONSTRAINT location_code_check CHECK ((code ~ '^[a-z0-9][a-z0-9-]{0,62}$'::text)),
+    CONSTRAINT location_name_check CHECK (((length(name) >= 1) AND (length(name) <= 200))),
+    CONSTRAINT location_type_check CHECK ((type = ANY (ARRAY['warehouse'::text, 'station_input'::text, 'station_output'::text, 'in_transit'::text, 'remnant_storage'::text, 'scrap'::text, 'finished_goods'::text])))
+);
+
+ALTER TABLE ONLY ledger.location FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.location OWNER TO shearpath_migrator;
+
+CREATE TABLE ledger.stock_item (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    unit text NOT NULL,
+    owner text NOT NULL,
+    CONSTRAINT stock_item_owner_check CHECK ((owner = ANY (ARRAY['inventory'::text, 'production'::text]))),
+    CONSTRAINT stock_item_unit_check CHECK ((unit = ANY (ARRAY['sheets'::text, 'pieces'::text, 'strips'::text])))
+);
+
+ALTER TABLE ONLY ledger.stock_item FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.stock_item OWNER TO shearpath_migrator;
+
+CREATE TABLE ledger.stock_line (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id bigint NOT NULL,
+    txn_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    location_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    CONSTRAINT stock_line_quantity_check CHECK ((quantity <> 0))
+);
+
+ALTER TABLE ONLY ledger.stock_line FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.stock_line OWNER TO shearpath_migrator;
+
+ALTER TABLE ledger.stock_line ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME ledger.stock_line_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE ledger.stock_txn (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    kind text NOT NULL,
+    posted_at timestamp with time zone DEFAULT now() NOT NULL,
+    transfer_id uuid,
+    CONSTRAINT stock_txn_kind_check CHECK ((kind = ANY (ARRAY['opening'::text, 'transfer'::text, 'consume'::text, 'produce'::text, 'scrap'::text, 'correction'::text])))
+);
+
+ALTER TABLE ONLY ledger.stock_txn FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.stock_txn OWNER TO shearpath_migrator;
+
+CREATE TABLE ledger.transfer (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    item_id uuid NOT NULL,
+    from_location_id uuid NOT NULL,
+    transit_location_id uuid NOT NULL,
+    to_location_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    state text DEFAULT 'requested'::text NOT NULL,
+    received_quantity integer DEFAULT 0 NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    dispatched_at timestamp with time zone,
+    CONSTRAINT transfer_check CHECK ((received_quantity <= quantity)),
+    CONSTRAINT transfer_check1 CHECK ((from_location_id <> to_location_id)),
+    CONSTRAINT transfer_check2 CHECK (((state = 'requested'::text) = (dispatched_at IS NULL))),
+    CONSTRAINT transfer_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT transfer_received_quantity_check CHECK ((received_quantity >= 0)),
+    CONSTRAINT transfer_state_check CHECK ((state = ANY (ARRAY['requested'::text, 'in_transit'::text, 'partially_arrived'::text, 'arrived'::text])))
+);
+
+ALTER TABLE ONLY ledger.transfer FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.transfer OWNER TO shearpath_migrator;
+
+CREATE TABLE platform.idempotency_key (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    key text NOT NULL,
+    request_hash text NOT NULL,
+    outcome text NOT NULL,
+    response jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT idempotency_key_key_check CHECK (((length(key) >= 1) AND (length(key) <= 255))),
+    CONSTRAINT idempotency_key_outcome_check CHECK ((outcome = ANY (ARRAY['done'::text, 'refused'::text])))
+);
+
+ALTER TABLE ONLY platform.idempotency_key FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE platform.idempotency_key OWNER TO shearpath_migrator;
+
+CREATE TABLE platform.outbox_event (
+    id bigint NOT NULL,
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    type text NOT NULL,
+    schema_version integer NOT NULL,
+    payload jsonb NOT NULL,
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    publication_seq bigint,
+    CONSTRAINT outbox_event_schema_version_check CHECK ((schema_version > 0)),
+    CONSTRAINT outbox_event_type_check CHECK ((type ~ '^[A-Z][A-Za-z]+$'::text))
+);
+
+ALTER TABLE ONLY platform.outbox_event FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE platform.outbox_event OWNER TO shearpath_migrator;
+
+ALTER TABLE platform.outbox_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME platform.outbox_event_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE platform.workspace (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    fictional boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    retired_at timestamp with time zone,
+    CONSTRAINT workspace_name_check CHECK (((length(name) >= 1) AND (length(name) <= 200)))
+);
+
+ALTER TABLE ONLY platform.workspace FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE platform.workspace OWNER TO shearpath_migrator;
+
+CREATE TABLE public.schema_migrations (
+    version character varying NOT NULL
+);
+
+ALTER TABLE public.schema_migrations OWNER TO shearpath_migrator;
+
+ALTER TABLE ONLY inventory.lot
+    ADD CONSTRAINT lot_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY inventory.lot
+    ADD CONSTRAINT lot_workspace_id_stock_item_id_key UNIQUE (workspace_id, stock_item_id);
+
+ALTER TABLE ONLY inventory.reservation
+    ADD CONSTRAINT reservation_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ledger.balance
+    ADD CONSTRAINT balance_pkey PRIMARY KEY (workspace_id, item_id, location_id);
+
+ALTER TABLE ONLY ledger.location
+    ADD CONSTRAINT location_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ledger.location
+    ADD CONSTRAINT location_workspace_id_code_key UNIQUE (workspace_id, code);
+
+ALTER TABLE ONLY ledger.stock_item
+    ADD CONSTRAINT stock_item_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ledger.stock_line
+    ADD CONSTRAINT stock_line_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ledger.stock_txn
+    ADD CONSTRAINT stock_txn_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY platform.idempotency_key
+    ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
+
+ALTER TABLE ONLY platform.outbox_event
+    ADD CONSTRAINT outbox_event_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY platform.outbox_event
+    ADD CONSTRAINT outbox_event_publication_seq_key UNIQUE (publication_seq);
+
+ALTER TABLE ONLY platform.workspace
+    ADD CONSTRAINT workspace_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.schema_migrations
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+CREATE INDEX reservation_lot ON inventory.reservation USING btree (workspace_id, lot_id);
+
+CREATE INDEX stock_line_txn ON ledger.stock_line USING btree (workspace_id, txn_id);
+
+CREATE INDEX outbox_event_unnumbered ON platform.outbox_event USING btree (id) WHERE (publication_seq IS NULL);
+
+CREATE INDEX outbox_event_workspace_seq ON platform.outbox_event USING btree (workspace_id, publication_seq);
+
+ALTER TABLE ONLY inventory.lot
+    ADD CONSTRAINT lot_workspace_id_location_id_fkey FOREIGN KEY (workspace_id, location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY inventory.lot
+    ADD CONSTRAINT lot_workspace_id_stock_item_id_fkey FOREIGN KEY (workspace_id, stock_item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY inventory.reservation
+    ADD CONSTRAINT reservation_workspace_id_lot_id_fkey FOREIGN KEY (workspace_id, lot_id) REFERENCES inventory.lot(workspace_id, id);
+
+ALTER TABLE ONLY inventory.reservation
+    ADD CONSTRAINT reservation_workspace_id_transfer_id_fkey FOREIGN KEY (workspace_id, transfer_id) REFERENCES ledger.transfer(workspace_id, id);
+
+ALTER TABLE ONLY ledger.balance
+    ADD CONSTRAINT balance_workspace_id_item_id_fkey FOREIGN KEY (workspace_id, item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY ledger.balance
+    ADD CONSTRAINT balance_workspace_id_location_id_fkey FOREIGN KEY (workspace_id, location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY ledger.location
+    ADD CONSTRAINT location_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY ledger.stock_item
+    ADD CONSTRAINT stock_item_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY ledger.stock_line
+    ADD CONSTRAINT stock_line_workspace_id_item_id_fkey FOREIGN KEY (workspace_id, item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY ledger.stock_line
+    ADD CONSTRAINT stock_line_workspace_id_location_id_fkey FOREIGN KEY (workspace_id, location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY ledger.stock_line
+    ADD CONSTRAINT stock_line_workspace_id_txn_id_fkey FOREIGN KEY (workspace_id, txn_id) REFERENCES ledger.stock_txn(workspace_id, id);
+
+ALTER TABLE ONLY ledger.stock_txn
+    ADD CONSTRAINT stock_txn_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY ledger.stock_txn
+    ADD CONSTRAINT stock_txn_workspace_id_transfer_id_fkey FOREIGN KEY (workspace_id, transfer_id) REFERENCES ledger.transfer(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_from_location_id_fkey FOREIGN KEY (workspace_id, from_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_item_id_fkey FOREIGN KEY (workspace_id, item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_to_location_id_fkey FOREIGN KEY (workspace_id, to_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY ledger.transfer
+    ADD CONSTRAINT transfer_workspace_id_transit_location_id_fkey FOREIGN KEY (workspace_id, transit_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY platform.idempotency_key
+    ADD CONSTRAINT idempotency_key_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY platform.outbox_event
+    ADD CONSTRAINT outbox_event_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE inventory.lot ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE inventory.reservation ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON inventory.lot USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON inventory.reservation USING ((workspace_id = platform.current_workspace_id()));
+
+ALTER TABLE ledger.balance ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.location ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.stock_item ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.stock_line ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.stock_txn ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger.transfer ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON ledger.balance USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ledger.location USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ledger.stock_item USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ledger.stock_line USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ledger.stock_txn USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ledger.transfer USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY demo_visible ON platform.workspace FOR SELECT TO shearpath_app USING ((fictional AND (retired_at IS NULL)));
+
+ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY outbox_publisher ON platform.outbox_event TO shearpath_events USING (true);
+
+ALTER TABLE platform.workspace ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON platform.idempotency_key USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON platform.outbox_event USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON platform.workspace USING ((id = platform.current_workspace_id()));
+
+GRANT USAGE ON SCHEMA inventory TO shearpath_app;
+GRANT USAGE ON SCHEMA inventory TO shearpath_readonly;
+
+GRANT USAGE ON SCHEMA ledger TO shearpath_app;
+GRANT USAGE ON SCHEMA ledger TO shearpath_readonly;
+
+GRANT USAGE ON SCHEMA platform TO shearpath_app;
+GRANT USAGE ON SCHEMA platform TO shearpath_events;
+GRANT USAGE ON SCHEMA platform TO shearpath_readonly;
+
+GRANT CREATE ON SCHEMA public TO shearpath_migrator;
+
+GRANT SELECT ON TABLE inventory.lot TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE inventory.lot TO shearpath_app;
+
+GRANT UPDATE(on_hand) ON TABLE inventory.lot TO shearpath_app;
+
+GRANT UPDATE(reserved) ON TABLE inventory.lot TO shearpath_app;
+
+GRANT SELECT ON TABLE inventory.reservation TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE inventory.reservation TO shearpath_app;
+
+GRANT UPDATE(state) ON TABLE inventory.reservation TO shearpath_app;
+
+GRANT UPDATE(ended_at) ON TABLE inventory.reservation TO shearpath_app;
+
+GRANT UPDATE(transfer_id) ON TABLE inventory.reservation TO shearpath_app;
+
+GRANT SELECT ON TABLE ledger.balance TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ledger.balance TO shearpath_app;
+
+GRANT UPDATE(quantity) ON TABLE ledger.balance TO shearpath_app;
+
+GRANT SELECT ON TABLE ledger.location TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ledger.location TO shearpath_app;
+
+GRANT SELECT ON TABLE ledger.stock_item TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ledger.stock_item TO shearpath_app;
+
+GRANT SELECT ON TABLE ledger.stock_line TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ledger.stock_line TO shearpath_app;
+
+GRANT SELECT ON TABLE ledger.stock_txn TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ledger.stock_txn TO shearpath_app;
+
+GRANT SELECT,INSERT ON TABLE ledger.transfer TO shearpath_app;
+GRANT SELECT ON TABLE ledger.transfer TO shearpath_readonly;
+
+GRANT UPDATE(state) ON TABLE ledger.transfer TO shearpath_app;
+
+GRANT UPDATE(received_quantity) ON TABLE ledger.transfer TO shearpath_app;
+
+GRANT UPDATE(dispatched_at) ON TABLE ledger.transfer TO shearpath_app;
+
+GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
+GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
+
+GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
+GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
+GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
+
+GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
+
+GRANT SELECT,INSERT ON TABLE platform.workspace TO shearpath_app;
+GRANT SELECT ON TABLE platform.workspace TO shearpath_readonly;
+
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_events;
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_readonly;

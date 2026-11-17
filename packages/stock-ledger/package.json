@@ -1,0 +1,26 @@
+{
+  "name": "@shearpath/stock-ledger",
+  "private": true,
+  "type": "module",
+  "description": "The shared kernel: locations, ledger lines, transfers and balances.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
+  },
+  "devDependencies": {
+    "@shearpath/db": "workspace:*",
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "@shearpath/contracts": "workspace:*",
+    "@shearpath/platform": "workspace:*",
+    "zod": "^4.6.5"
+  }
+}

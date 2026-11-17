@@ -1,0 +1,88 @@
+import { z } from 'zod';
+
+// REST shapes for /api/v1 (ADR 0012), separate from the event payloads (D8). OpenAPI component
+// names come from the DTO classes in apps/api, so these schemas carry no names of their own.
+
+const Id = z.uuid();
+
+/** The visitor's session: which workspace their cookie pins. */
+export const Session = z.object({ workspaceId: Id });
+
+export const LocationType = z.enum([
+  'warehouse',
+  'station_input',
+  'station_output',
+  'in_transit',
+  'remnant_storage',
+  'scrap',
+  'finished_goods',
+]);
+
+export const Location = z.object({ id: Id, code: z.string(), name: z.string(), type: LocationType });
+export const LocationList = z.array(Location);
+
+export const Balance = z.object({
+  itemId: Id,
+  locationId: Id,
+  unit: z.enum(['sheets', 'pieces', 'strips']),
+  quantity: z.number().int().nonnegative(),
+});
+export const BalanceList = z.array(Balance);
+
+/** POST /inventory/lots: demo step 1, intake of raw sheets at a warehouse location. */
+export const RecordIntakeRequest = z.object({
+  locationId: Id,
+  sheets: z.number().int().positive().max(100_000),
+  material: z.string().min(1).max(100),
+  thicknessMm: z.number().positive().max(1000),
+  widthMm: z.number().int().positive().max(100_000),
+  lengthMm: z.number().int().positive().max(100_000),
+});
+
+export const RecordIntakeResponse = z.object({ lotId: Id });
+
+export const Lot = z.object({
+  id: Id,
+  /** The lot's item in the ledger, which its balances name. */
+  stockItemId: Id,
+  locationId: Id,
+  material: z.string(),
+  thicknessMm: z.number(),
+  widthMm: z.number().int(),
+  lengthMm: z.number().int(),
+  onHand: z.number().int().nonnegative(),
+  reserved: z.number().int().nonnegative(),
+  free: z.number().int().nonnegative(),
+});
+export const LotList = z.array(Lot);
+
+export const TransferState = z.enum(['requested', 'in_transit', 'partially_arrived', 'arrived']);
+
+/** POST /ledger/transfers: a requested move; nothing moves until it's dispatched. */
+export const RequestTransferRequest = z.object({
+  itemId: Id,
+  fromLocationId: Id,
+  toLocationId: Id,
+  quantity: z.number().int().positive().max(1_000_000),
+});
+export const RequestTransferResponse = z.object({ transferId: Id });
+
+export const Transfer = z.object({
+  id: Id,
+  itemId: Id,
+  fromLocationId: Id,
+  transitLocationId: Id,
+  toLocationId: Id,
+  quantity: z.number().int().positive(),
+  state: TransferState,
+  receivedQuantity: z.number().int().nonnegative(),
+});
+export const TransferList = z.array(Transfer);
+
+/** POST /ledger/transfers/{id}/receive: the part of the transfer confirmed at its destination. */
+export const ReceiveTransferRequest = z.object({ quantity: z.number().int().positive().max(1_000_000) });
+export const ReceiveTransferResponse = z.object({ state: TransferState, receivedQuantity: z.number().int().positive() });
+
+/** POST /inventory/reservations/{id}/issue: demo step 4, the reservation's sheets leave on a transfer. */
+export const IssueReservationRequest = z.object({ transferId: Id });
+export const IssueReservationResponse = z.object({ reservationId: Id, transferId: Id });
