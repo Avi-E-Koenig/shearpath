@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.1.7](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.6...v0.1.7) (2026-11-17)
+
+
+### Features
+
+* add database bootstrap, migrations and their safeguards ([#87](https://github.com/Avi-E-Koenig/shearpath/issues/87)) ([0ad7834](https://github.com/Avi-E-Koenig/shearpath/commit/0ad783437699e69c8b820ad0171734224fdf634e)), closes [#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)
+* add the monorepo and Compose stack for the walking skeleton ([#82](https://github.com/Avi-E-Koenig/shearpath/issues/82)) ([efec8e0](https://github.com/Avi-E-Koenig/shearpath/commit/efec8e0476b5b59a57b9de87b3f4a4e32943e9e1)), closes [#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)
+* add the REST API foundation, the session cookie and intake over HTTP ([#97](https://github.com/Avi-E-Koenig/shearpath/issues/97)) ([eeed04f](https://github.com/Avi-E-Koenig/shearpath/commit/eeed04f60347ef0c8559dc87c4caa895196f5131)), closes [#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)
+* add the stock ledger, lots and reservations, with the race for the last sheet ([#93](https://github.com/Avi-E-Koenig/shearpath/issues/93)) ([b357bf9](https://github.com/Avi-E-Koenig/shearpath/commit/b357bf9aa4b76fbf9d13edba851b58504c63f8d8)), closes [#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)
+* add the unit of work, idempotency keys and the outbox publisher, on node-postgres ([#89](https://github.com/Avi-E-Koenig/shearpath/issues/89)) ([dcb24cf](https://github.com/Avi-E-Koenig/shearpath/commit/dcb24cf12d4b7892639dd5ef29256dc05685f5dc))
+* add two-sided transfers and issue against a reservation ([#99](https://github.com/Avi-E-Koenig/shearpath/issues/99)) ([edaa933](https://github.com/Avi-E-Koenig/shearpath/commit/edaa9336a4e5d199bf20d10a958cf240fe98a1fc)), closes [#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)
+
+
+### Bug Fixes
+
+* give web and proxy health checks and require every service healthy ([#85](https://github.com/Avi-E-Koenig/shearpath/issues/85)) ([47acc3a](https://github.com/Avi-E-Koenig/shearpath/commit/47acc3a4ba12a151edd28c3d1560135f4818dc2e))
+* let the proxy find api and web again after they are recreated ([#95](https://github.com/Avi-E-Koenig/shearpath/issues/95)) ([1ffaa1e](https://github.com/Avi-E-Koenig/shearpath/commit/1ffaa1ebf9f0598b3a4caa79b220bbc101e9e1bb)), closes [#91](https://github.com/Avi-E-Koenig/shearpath/issues/91)
+* shorten the proxy's DNS cache so a redeployed api isn't answered with 502 ([#100](https://github.com/Avi-E-Koenig/shearpath/issues/100)) ([88112d2](https://github.com/Avi-E-Koenig/shearpath/commit/88112d2b66a33f50884fed92653c636b44d3484b))
+
+
+### Documentation
+
+* **vault:** add Release Automation decision note ([#81](https://github.com/Avi-E-Koenig/shearpath/issues/81)) ([b8c171b](https://github.com/Avi-E-Koenig/shearpath/commit/b8c171b4df18a48a6b3792e25974d197c2907fa3))
+* **vault:** record the database bootstrap and migration safeguards from [#87](https://github.com/Avi-E-Koenig/shearpath/issues/87) ([#88](https://github.com/Avi-E-Koenig/shearpath/issues/88)) ([01454f3](https://github.com/Avi-E-Koenig/shearpath/commit/01454f3b36fc16d2e96f7a9852341826f60e280c))
+* **vault:** record the platform unit of work and the switch to node-postgres from [#89](https://github.com/Avi-E-Koenig/shearpath/issues/89) ([#92](https://github.com/Avi-E-Koenig/shearpath/issues/92)) ([32c89cf](https://github.com/Avi-E-Koenig/shearpath/commit/32c89cf24ddf41049e5d298ca25afddb4f73d4be))
+* **vault:** record the Playwright browser-check plan ([#86](https://github.com/Avi-E-Koenig/shearpath/issues/86)) ([865d2d4](https://github.com/Avi-E-Koenig/shearpath/commit/865d2d49aabe47b44ac0d2085c24fe7b46087041))
+* **vault:** record the proxy re-resolving its upstreams from [#95](https://github.com/Avi-E-Koenig/shearpath/issues/95) ([#96](https://github.com/Avi-E-Koenig/shearpath/issues/96)) ([3a5b40c](https://github.com/Avi-E-Koenig/shearpath/commit/3a5b40c9aae74766723b96facb6c8127eca0762f))
+* **vault:** record the REST API foundation and the session cookie from [#97](https://github.com/Avi-E-Koenig/shearpath/issues/97) ([#98](https://github.com/Avi-E-Koenig/shearpath/issues/98)) ([00103ef](https://github.com/Avi-E-Koenig/shearpath/commit/00103effc01b8da763d56aafc1520568227ffd19))
+* **vault:** record the stock ledger, lots and reservations from [#93](https://github.com/Avi-E-Koenig/shearpath/issues/93) ([#94](https://github.com/Avi-E-Koenig/shearpath/issues/94)) ([5f837a7](https://github.com/Avi-E-Koenig/shearpath/commit/5f837a7a0e4718cb366eb68398f923e2d34b8c55))
+* **vault:** record the walking skeleton's monorepo and Compose stack ([#83](https://github.com/Avi-E-Koenig/shearpath/issues/83)) ([d7dc6a6](https://github.com/Avi-E-Koenig/shearpath/commit/d7dc6a669491271a94e8d0677c862fcf9b717cca))
+* **vault:** record transfers and issue from [#99](https://github.com/Avi-E-Koenig/shearpath/issues/99), and the proxy's DNS cache from [#100](https://github.com/Avi-E-Koenig/shearpath/issues/100) ([#101](https://github.com/Avi-E-Koenig/shearpath/issues/101)) ([2e9c0fa](https://github.com/Avi-E-Koenig/shearpath/commit/2e9c0fa045a8984d6b82188f1cc8c326a1ed8977))
+
 ## [0.1.6](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.5...v0.1.6) (2026-10-07)
 
 
