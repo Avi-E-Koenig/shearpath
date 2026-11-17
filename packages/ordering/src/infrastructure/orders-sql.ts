@@ -146,8 +146,14 @@ const OrderRow = z.object({
 });
 export type Order = z.infer<typeof OrderRow>;
 
-/** Every order, oldest import first and in import order, with its upstream ids and item revisions (release A: revision 1 only). */
-export async function selectOrders(tx: WorkspaceTx): Promise<Order[]> {
+/**
+ * Every order, oldest import first and in import order, with its upstream ids and item revisions
+ * (release A: revision 1 only); or only those with this upstream id, from this source system if named.
+ */
+export async function selectOrders(
+  tx: WorkspaceTx,
+  filter: { sourceOrderId?: string; sourceSystem?: string } = {},
+): Promise<Order[]> {
   const rows = await tx.query(sql`
     select o.id, o.import_id as "importId", m.source_system as "sourceSystem", m.source_order_id as "sourceOrderId",
            m.source_revision as "sourceRevision", o.customer, o.status, o.decided_at as "decidedAt",
@@ -169,6 +175,8 @@ export async function selectOrders(tx: WorkspaceTx): Promise<Order[]> {
     join ordering.external_id_map m on m.workspace_id = o.workspace_id and m.kind = 'order' and m.internal_id = o.id
     join ordering.import_record ir
       on ir.workspace_id = o.workspace_id and ir.import_id = o.import_id and ir.order_id = o.id and ir.outcome = 'imported'
+    where (${filter.sourceOrderId ?? null}::text is null or m.source_order_id = ${filter.sourceOrderId ?? null})
+      and (${filter.sourceSystem ?? null}::text is null or m.source_system = ${filter.sourceSystem ?? null})
     order by b.received_at, b.id, ir.position
   `);
   return z.array(OrderRow).parse(rows);

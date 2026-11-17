@@ -112,3 +112,57 @@ export async function selectPartGroup(tx: WorkspaceTx, id: string): Promise<Part
   `);
   return rows[0] && PartGroupRow.parse(rows[0]);
 }
+
+const Timestamp = z.coerce.date().transform((date) => date.toISOString());
+
+const TracedGroupRow = z.object({
+  partGroupId: z.uuid(),
+  orderItemId: z.uuid(),
+  workOrderId: z.uuid(),
+  state: z.enum(['cut', 'folded']),
+  pieces: z.number().int().positive(),
+  stockItemId: z.uuid(),
+  runId: z.uuid(),
+  operation: z.enum(['cut', 'fold']),
+  reportedAt: Timestamp,
+  madeFrom: z.uuid().nullable().transform((value) => value ?? undefined),
+});
+export type TracedGroup = z.infer<typeof TracedGroupRow>;
+
+/** Every part group of these order items, oldest run first, with the run that made it and its source group. */
+export async function selectGroupsOfItems(tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<TracedGroup[]> {
+  const rows = await tx.query(sql`
+    select g.id as "partGroupId", g.order_item_id as "orderItemId", g.work_order_id as "workOrderId", g.state, g.pieces,
+           g.stock_item_id as "stockItemId", r.id as "runId", r.operation, r.created_at as "reportedAt",
+           r.source_part_group_id as "madeFrom"
+    from production.part_group g
+    join production.run r on r.workspace_id = g.workspace_id and r.id = g.run_id
+    where g.order_item_id = any(${orderItemIds}::uuid[])
+    order by r.created_at, g.created_at, g.id
+  `);
+  return z.array(TracedGroupRow).parse(rows);
+}
+
+const CutSourceRow = z.object({
+  partGroupId: z.uuid(),
+  lotId: z.uuid(),
+  cuttingJobId: z.uuid(),
+  layoutCandidateId: z.uuid(),
+  runId: z.uuid(),
+  sheetsConsumed: z.number().int().positive(),
+});
+export type CutSource = z.infer<typeof CutSourceRow>;
+
+/** The lot each of these cut part groups was cut from, with the run's job, layout and sheets consumed. */
+export async function selectCutSources(tx: WorkspaceTx, partGroupIds: readonly string[]): Promise<CutSource[]> {
+  const rows = await tx.query(sql`
+    select l.part_group_id as "partGroupId", l.source_id as "lotId", l.cutting_job_id as "cuttingJobId",
+           l.layout_candidate_id as "layoutCandidateId", g.run_id as "runId", p.sheets_consumed as "sheetsConsumed"
+    from production.lineage_link l
+    join production.part_group g on g.workspace_id = l.workspace_id and g.id = l.part_group_id
+    join production.production_report p on p.workspace_id = g.workspace_id and p.run_id = g.run_id
+    where l.source_kind = 'lot' and l.part_group_id = any(${partGroupIds}::uuid[])
+    order by g.created_at, g.run_id, l.source_id
+  `);
+  return z.array(CutSourceRow).parse(rows);
+}

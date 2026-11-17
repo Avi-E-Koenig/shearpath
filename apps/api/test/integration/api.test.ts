@@ -359,8 +359,8 @@ describe('the demo seed', () => {
   });
 });
 
-describe('demo steps 5 and 6 over REST: the cut, the fold and placing the parts (architecture.md §4)', () => {
-  it('cuts 2 sheets into 8 panels, 6 blanks and 1 strip once, folds the panels and places both orders in finished goods', async () => {
+describe('demo steps 5 to 7 over REST: the cut, the fold, placing the parts and tracing them (architecture.md §4)', () => {
+  it('cuts 2 sheets into 8 panels, 6 blanks and 1 strip once, folds the panels, places both orders and traces O-101 to its lot', async () => {
     const { agent, at } = await visitor();
     const id = randomUUID();
     const key = (step: string) => `step5-${step}-${id}`;
@@ -484,5 +484,16 @@ describe('demo steps 5 and 6 over REST: the cut, the fold and placing the parts 
     expect(placed(folded.body.partGroup.stockItemId)).toEqual([[at('finished-goods'), 8]]);
     expect(placed(blankGroup!.stockItemId)).toEqual([[at('finished-goods'), 6]]);
     expect(placed(panelGroup!.stockItemId)).toEqual([]);
+
+    // Demo step 7: the manager traces O-101 back to the lot.
+    await agent.get('/api/v1/production/lineage').expect(400);
+    expect((await agent.get('/api/v1/production/lineage').query({ order: `O-999-${id}` }).expect(404)).body.code).toBe('order-not-found');
+    const lineage = await agent.get('/api/v1/production/lineage').query({ order: `O-101-${id}` }).expect(200);
+    expect(lineage.body.order).toMatchObject({ sourceOrderId: `O-101-${id}`, status: 'accepted' });
+    expect(lineage.body.items[0].partGroups).toMatchObject([
+      { state: 'cut', pieces: 8, locations: [] },
+      { state: 'folded', pieces: 8, madeFrom: reported.body.partGroups[0].partGroupId, locations: [{ code: 'finished-goods', quantity: 8 }] },
+    ]);
+    expect(lineage.body.items[0].cuts).toMatchObject([{ cuttingJobId, sheetsConsumed: 2, lot: { lotId: lot.lotId, widthMm: 1000, lengthMm: 1500 } }]);
   });
 });

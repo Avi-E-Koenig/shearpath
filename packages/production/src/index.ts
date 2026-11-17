@@ -2,3 +2,4 @@
 // Its published API: other packages import only what this file exports (ADR 0016).
 export { type CutReported, type FoldReported, type ReportCut, reportCut, type ReportFold, reportFold } from './application/commands.ts';
 export { type CutCounts, type CutPlan, cutReportMismatches } from './domain/cut-report.ts';
+export { type OrderLineage, orderLineage } from './application/queries.ts';

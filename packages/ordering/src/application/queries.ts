@@ -17,3 +17,7 @@ export async function getImport(tx: WorkspaceTx, importId: string): Promise<Impo
  */
 export const itemsForPlanning = (tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<PlannableItem[]> =>
   selectItemsForPlanning(tx, orderItemIds);
+
+/** The orders with this upstream id, from this source system if named: how others find an order by the name people use. */
+export const findOrders = (tx: WorkspaceTx, filter: { sourceOrderId: string; sourceSystem?: string }): Promise<Order[]> =>
+  selectOrders(tx, filter);

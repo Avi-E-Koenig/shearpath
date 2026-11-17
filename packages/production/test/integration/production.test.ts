@@ -5,7 +5,7 @@ import { createCuttingJob, createCuttingProfile, getCuttingJob, releaseCuttingJo
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { reportCut, reportFold } from '../../src/index.ts';
+import { orderLineage, reportCut, reportFold } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -171,30 +171,30 @@ describe('demo step 5: the cut report', () => {
   });
 });
 
-describe('demo step 6: moving, folding and placing the parts', () => {
-  /** The cut reported, plus a move helper: request, dispatch and receive a whole transfer. */
-  async function afterCut() {
-    const context = await setUp();
-    const { run, at, report } = context;
-    const { partGroups } = await run((tx) => reportCut(tx, report));
-    const [panels, blanks] = partGroups as [(typeof partGroups)[number], (typeof partGroups)[number]];
-    const move = async (itemId: string, from: string, to: string, quantity: number) => {
-      const { transferId } = await run((tx) => requestTransfer(tx, { itemId, fromLocationId: at[from]!, toLocationId: at[to]!, quantity }));
-      await run((tx) => dispatch(tx, { transferId }));
-      return {
-        transferId,
-        receive: () => run((tx) => receive(tx, { transferId, quantity })),
-      };
+/** The cut reported, plus a move helper: request, dispatch and receive a whole transfer. */
+async function afterCut() {
+  const context = await setUp();
+  const { run, at, report } = context;
+  const { partGroups } = await run((tx) => reportCut(tx, report));
+  const [panels, blanks] = partGroups as [(typeof partGroups)[number], (typeof partGroups)[number]];
+  const move = async (itemId: string, from: string, to: string, quantity: number) => {
+    const { transferId } = await run((tx) => requestTransfer(tx, { itemId, fromLocationId: at[from]!, toLocationId: at[to]!, quantity }));
+    await run((tx) => dispatch(tx, { transferId }));
+    return {
+      transferId,
+      receive: () => run((tx) => receive(tx, { transferId, quantity })),
     };
-    /** Every non-zero balance as "location: quantity unit", the balance table's row. */
-    const table = async () => {
-      const where = Object.fromEntries(Object.entries(at).map(([code, id]) => [id, code]));
-      return (await run((tx) => balances(tx))).map((b) => `${where[b.locationId]}: ${b.quantity} ${b.unit}`).sort();
-    };
-    const fold = { partGroupId: panels.partGroupId, inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']!, quantity: 8 };
-    return { ...context, panels, blanks, move, table, fold };
-  }
+  };
+  /** Every non-zero balance as "location: quantity unit", the balance table's row. */
+  const table = async () => {
+    const where = Object.fromEntries(Object.entries(at).map(([code, id]) => [id, code]));
+    return (await run((tx) => balances(tx))).map((b) => `${where[b.locationId]}: ${b.quantity} ${b.unit}`).sort();
+  };
+  const fold = { partGroupId: panels.partGroupId, inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']!, quantity: 8 };
+  return { ...context, panels, blanks, move, table, fold };
+}
 
+describe('demo step 6: moving, folding and placing the parts', () => {
   it('folds the 8 panels into a folded part group and places both orders in finished goods, as the balance table says', async () => {
     const { workspace, run, lotId, panels, blanks, move, table, fold } = await afterCut();
 
@@ -244,5 +244,59 @@ describe('demo step 6: moving, folding and placing the parts', () => {
     await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
     const outcomes = await Promise.all([refusalOf(run((tx) => reportFold(tx, fold))), refusalOf(run((tx) => reportFold(tx, fold)))]);
     expect(outcomes.sort()).toEqual(['part-group-already-folded', undefined].sort());
+  });
+});
+
+describe('demo step 7: tracing an order back to its sheets (Lineage)', () => {
+  it('traces O-101 from 8 folded panels in finished goods, through the cut panels, to the lot, job and layout', async () => {
+    const { run, lotId, report, panels, move, fold } = await afterCut();
+    await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
+    const { partGroup: folded } = await run((tx) => reportFold(tx, fold));
+    await (await move(folded.stockItemId, 'folding-out', 'finished-goods', 8)).receive();
+
+    const lineage = await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }));
+    expect(lineage.order).toMatchObject({ sourceOrderId: 'O-101', sourceSystem: 'fictional-erp', status: 'accepted' });
+    expect(lineage.items).toHaveLength(1);
+    const [item] = lineage.items;
+    expect(item).toMatchObject({ orderItemId: panels.orderItemId, sourceLineId: 'O-101-1', quantity: 8 });
+    expect(item!.partGroups).toEqual([
+      expect.objectContaining({ partGroupId: panels.partGroupId, state: 'cut', operation: 'cut', pieces: 8, locations: [] }),
+      expect.objectContaining({
+        partGroupId: folded.partGroupId,
+        state: 'folded',
+        operation: 'fold',
+        pieces: 8,
+        madeFrom: panels.partGroupId,
+        locations: [expect.objectContaining({ code: 'finished-goods', quantity: 8 })],
+      }),
+    ]);
+    expect(item!.cuts).toEqual([
+      {
+        runId: expect.any(String),
+        cuttingJobId: report.cuttingJobId,
+        layoutCandidateId: expect.any(String),
+        sheetsConsumed: 2,
+        lot: { lotId, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 },
+      },
+    ]);
+  });
+
+  it('traces O-102 to the same lot and run, still at the guillotine output', async () => {
+    const { run, blanks, report } = await afterCut();
+    const lineage = await run((tx) => orderLineage(tx, { sourceOrderId: 'O-102' }));
+    const [item] = lineage.items;
+    expect(item!.partGroups).toEqual([
+      expect.objectContaining({ partGroupId: blanks.partGroupId, state: 'cut', locations: [expect.objectContaining({ code: 'guillotine-out', quantity: 6 })] }),
+    ]);
+    expect(item!.cuts).toEqual([expect.objectContaining({ cuttingJobId: report.cuttingJobId, sheetsConsumed: 2 })]);
+  });
+
+  it('shows an order not yet produced with no part groups, and refuses an unknown or ambiguous order', async () => {
+    const { run } = await setUp();
+    expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }))).items[0]).toMatchObject({ partGroups: [], cuts: [] });
+    expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-999' })))).toBe('order-not-found');
+    await run((tx) => importOrders(tx, { sourceSystem: 'other-erp', transport: 'api', orders: [orders[0]!] }));
+    expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' })))).toBe('order-ambiguous');
+    expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101', sourceSystem: 'other-erp' }))).order.sourceSystem).toBe('other-erp');
   });
 });

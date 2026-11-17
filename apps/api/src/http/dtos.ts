@@ -38,6 +38,9 @@ export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
 export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
 export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
 export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}
+export class LineageQuery extends createZodDto(contracts.LineageQuery) {}
+export class OrderLineage extends createZodDto(contracts.OrderLineage) {}
+
 /** Names a DTO made from a union: OpenAPI takes the class name, and every unnamed one shares a default. */
 const named = <T extends object>(name: string, dto: T): T => Object.defineProperty(dto, 'name', { value: name });
 
