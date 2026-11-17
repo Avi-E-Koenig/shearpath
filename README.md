@@ -61,7 +61,10 @@ pnpm test:integration  # the database tests against PostgreSQL in Docker: migrat
 pnpm db:setup dev      # a fresh machine's one migration command: local passwords, roles, then every migration
 SEED_ALLOWED=true pnpm db:seed dev   # the demo workspace and its plant, after the stack is built (dev and staging only)
 docker compose up      # the whole stack; `pnpm stack:smoke` does the last two steps and checks every service is healthy
+pnpm test:e2e          # browser tests (Playwright, Chromium) against the running stack; after `pnpm stack:smoke`
 ```
+
+The browser tests live in `e2e/` and need the stack, so `pnpm check` only typechecks and lints them. Run `pnpm --filter @shearpath/e2e exec playwright install chromium` once to fetch the browser. They default to `http://127.0.0.1:8420`; set `E2E_BASE_URL` to point them elsewhere. A failed run leaves its report in `e2e/playwright-report/` (open it with `pnpm --filter @shearpath/e2e exec playwright show-report`).
 
 Migrations are applied by a person, one environment at a time ([runbook](docs/runbooks/migrations.md)). The stack listens on `localhost:8420` (`PROXY_PORT`): the web app at `/`, the API at `/api/v1`. `docker compose down` stops it. The layout is in [architecture.md §2](docs/architecture.md#2-code-structure): deployable services in `apps/`, one package per context and the shared kernel in `packages/`, and repository-wide checks (package boundaries, secret-shaped text) in `checks/`.
 

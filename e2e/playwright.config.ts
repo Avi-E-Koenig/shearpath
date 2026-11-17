@@ -1,0 +1,21 @@
+// Browser tests against a running Compose stack (#84). They need the stack, so they stay out of
+// `pnpm check`: start it with `pnpm stack:smoke`, then run `pnpm test:e2e`.
+import { defineConfig, devices } from '@playwright/test';
+
+// The proxy binds 127.0.0.1 only (docker-compose.yml), so the default avoids `localhost`
+// resolving to ::1 first.
+const baseURL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${process.env.PROXY_PORT ?? '8420'}`;
+
+export default defineConfig({
+  testDir: 'tests',
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: {
+    baseURL,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  // Chromium only for now; other browsers are out of scope (#84).
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+});
