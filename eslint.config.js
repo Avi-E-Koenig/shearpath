@@ -4,7 +4,7 @@ import pluginVue from 'eslint-plugin-vue';
 import boundaries from './eslint/boundaries.js';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/', '**/dist/', '**/.turbo/', 'spikes/', 'benchmarks/', 'vault/', 'graphify-out/', 'e2e/playwright-report/', 'e2e/test-results/'] },
+  { ignores: ['**/node_modules/', '**/dist/', '**/.turbo/', 'spikes/', 'benchmarks/', 'vault/', 'graphify-out/', 'e2e/playwright-report/', 'e2e/test-results/', 'e2e/mcp-output/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
