@@ -5,12 +5,14 @@ import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platfor
 import { balances, createStockItem, findLocation, findTransfer, type LocationType, post } from '@shearpath/stock-ledger';
 import { cutReportMismatches, type CutPlan } from '../domain/cut-report.ts';
 import {
-  insertLineageFromLot,
+  insertLineage,
   insertPartGroup,
   insertReport,
   insertRun,
   insertScrap,
   selectCutRun,
+  selectFoldRun,
+  selectPartGroup,
 } from '../infrastructure/production-sql.ts';
 
 // Production's commands. Each runs inside the caller's unit of work (ADR 0011). Cutting jobs and
@@ -31,6 +33,7 @@ export interface ReportCut {
 }
 
 export interface CutReported {
+  readonly operation: 'cut';
   readonly runId: string;
   readonly reportId: string;
   /** Each part group with its ledger item, which later transfers move. */
@@ -93,7 +96,7 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
     refuse(409, 'sheets-not-at-station', `${plan.sheets} sheets are to be cut, but ${atStation} have arrived at ${input.code}`);
   }
 
-  const runId = await insertRun(tx, { cuttingJobId: job.id, inputLocationId: input.id, outputLocationId: output.id });
+  const runId = await insertRun(tx, { operation: 'cut', cuttingJobId: job.id, inputLocationId: input.id, outputLocationId: output.id });
   const consumeTxnId = await post(tx, 'consume', [{ itemId: lot.stockItemId, locationId: input.id, quantity: -plan.sheets }]);
 
   const groups = [];
@@ -111,7 +114,7 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
     scrapTxnId = await post(tx, 'scrap', [{ itemId: stockItemId, locationId: scrapBin!.id, quantity: plan.scrapStrips.length }]);
     await insertScrap(tx, { runId, stockItemId, geometry: plan.scrapStrips });
   }
-  const reportId = await insertReport(tx, { runId, lotId: lot.id, sheetsConsumed: plan.sheets, consumeTxnId, produceTxnId, scrapTxnId });
+  const reportId = await insertReport(tx, { operation: 'cut', runId, lotId: lot.id, sheetsConsumed: plan.sheets, consumeTxnId, produceTxnId, scrapTxnId });
 
   const partGroups = [];
   for (const group of groups) {
@@ -119,10 +122,11 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
       runId,
       workOrderId: group.workOrderId,
       orderItemId: group.orderItemId,
+      state: 'cut',
       stockItemId: group.stockItemId,
       pieces: group.quantity,
     });
-    await insertLineageFromLot(tx, { partGroupId, lotId: lot.id, cuttingJobId: job.id, layoutCandidateId: candidate.id });
+    await insertLineage(tx, { partGroupId, source: { kind: 'lot', id: lot.id }, cuttingJobId: job.id, layoutCandidateId: candidate.id });
     partGroups.push({
       partGroupId,
       workOrderId: group.workOrderId,
@@ -133,7 +137,7 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
   }
   await recordEvent(
     tx,
-    event('ProductionReported', 1, {
+    event('ProductionReported', 2, {
       runId,
       operation: 'cut',
       cuttingJobId: job.id,
@@ -143,5 +147,83 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
       scrapStrips: plan.scrapStrips.length,
     }),
   );
-  return { runId, reportId, partGroups, scrapStrips: plan.scrapStrips.length };
+  return { operation: 'cut', runId, reportId, partGroups, scrapStrips: plan.scrapStrips.length };
+}
+
+export interface ReportFold {
+  /** The cut part group to fold. */
+  readonly partGroupId: string;
+  /** The folding station's input, where the cut parts were received. */
+  readonly inputLocationId: string;
+  /** The folding station's output, where the folded parts are put. */
+  readonly outputLocationId: string;
+  readonly quantity: number;
+}
+
+export interface FoldReported {
+  readonly operation: 'fold';
+  readonly runId: string;
+  readonly reportId: string;
+  readonly partGroup: { partGroupId: string; workOrderId: string; orderItemId: string; stockItemId: string; pieces: number };
+}
+
+/**
+ * Demo step 6: the operator reports folding a cut part group. In one unit of work its pieces are
+ * consumed at the folding station's input and a new, folded part group is produced at its output,
+ * linked to the cut group it was made from. Only a work order whose route folds is folded, each cut
+ * group once, and release A takes only a fold of the whole group.
+ */
+export async function reportFold(tx: WorkspaceTx, command: ReportFold): Promise<FoldReported> {
+  const source = (await selectPartGroup(tx, command.partGroupId)) ?? refuse(404, 'part-group-not-found', 'no such part group');
+  if (source.state !== 'cut') refuse(409, 'part-group-not-cut', `the part group is ${source.state}; only cut parts are folded`);
+  const job = await getCuttingJob(tx, source.cuttingJobId);
+  const workOrder =
+    job.workOrders.find((found) => found.workOrderId === source.workOrderId) ??
+    refuse(409, 'work-order-not-current', "the part group's work order is no longer part of its cutting job");
+  if (!workOrder.route.includes('fold')) {
+    refuse(409, 'fold-not-in-route', `the work order's route is ${workOrder.route.join(' → ')}; it has no fold`);
+  }
+  if (await selectFoldRun(tx, source.id)) refuse(409, 'part-group-already-folded', 'the fold of this part group was already reported');
+  if (command.quantity !== source.pieces) {
+    refuse(422, 'report-does-not-match-plan', `${command.quantity} parts folded, the part group has ${source.pieces}`);
+  }
+
+  const input = await locationOf(tx, command.inputLocationId, 'station_input', 'input');
+  const output = await locationOf(tx, command.outputLocationId, 'station_output', 'output');
+  const atStation = (await balances(tx, { itemId: source.stockItemId })).find((balance) => balance.locationId === input.id)?.quantity ?? 0;
+  if (atStation < source.pieces) {
+    refuse(409, 'parts-not-at-station', `${source.pieces} parts are to be folded, but ${atStation} have arrived at ${input.code}`);
+  }
+
+  const runId = await insertRun(tx, {
+    operation: 'fold',
+    cuttingJobId: job.id,
+    inputLocationId: input.id,
+    outputLocationId: output.id,
+    sourcePartGroupId: source.id,
+  });
+  const consumeTxnId = await post(tx, 'consume', [{ itemId: source.stockItemId, locationId: input.id, quantity: -source.pieces }]);
+  const stockItemId = await createStockItem(tx, 'pieces', 'production');
+  const produceTxnId = await post(tx, 'produce', [{ itemId: stockItemId, locationId: output.id, quantity: source.pieces }]);
+  const reportId = await insertReport(tx, { operation: 'fold', runId, consumeTxnId, produceTxnId });
+  const partGroupId = await insertPartGroup(tx, {
+    runId,
+    workOrderId: source.workOrderId,
+    orderItemId: source.orderItemId,
+    state: 'folded',
+    stockItemId,
+    pieces: source.pieces,
+  });
+  await insertLineage(tx, {
+    partGroupId,
+    source: { kind: 'part_group', id: source.id },
+    cuttingJobId: job.id,
+    layoutCandidateId: source.layoutCandidateId,
+  });
+  const partGroup = { partGroupId, workOrderId: source.workOrderId, orderItemId: source.orderItemId, pieces: source.pieces };
+  await recordEvent(
+    tx,
+    event('ProductionReported', 2, { runId, operation: 'fold', cuttingJobId: job.id, sourcePartGroupId: source.id, partGroups: [partGroup] }),
+  );
+  return { operation: 'fold', runId, reportId, partGroup: { ...partGroup, stockItemId } };
 }

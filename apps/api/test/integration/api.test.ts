@@ -359,8 +359,8 @@ describe('the demo seed', () => {
   });
 });
 
-describe('demo step 5 over REST: the cut report (architecture.md §4)', () => {
-  it('consumes the 2 received sheets and puts 8 panels, 6 blanks and 1 scrap strip in place, once', async () => {
+describe('demo steps 5 and 6 over REST: the cut, the fold and placing the parts (architecture.md §4)', () => {
+  it('cuts 2 sheets into 8 panels, 6 blanks and 1 strip once, folds the panels and places both orders in finished goods', async () => {
     const { agent, at } = await visitor();
     const id = randomUUID();
     const key = (step: string) => `step5-${step}-${id}`;
@@ -453,5 +453,36 @@ describe('demo step 5 over REST: the cut report (architecture.md §4)', () => {
     expect(of(blankGroup!.stockItemId)).toEqual([[at('guillotine-out'), 6]]);
     const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number }[];
     expect(lots.find((found) => found.id === lot.lotId)).toMatchObject({ free: 8 });
+
+    // Demo step 6: panels to folding, folded, then both orders to finished goods.
+    const move = async (itemId: string, from: string, to: string, quantity: number, name: string) => {
+      const { transferId } = (
+        await agent
+          .post('/api/v1/ledger/transfers')
+          .set('Idempotency-Key', key(`${name}-request`))
+          .send({ itemId, fromLocationId: at(from), toLocationId: at(to), quantity })
+          .expect(201)
+      ).body as { transferId: string };
+      await agent.post(`/api/v1/ledger/transfers/${transferId}/dispatch`).set('Idempotency-Key', key(`${name}-dispatch`)).expect(200);
+      await agent.post(`/api/v1/ledger/transfers/${transferId}/receive`).set('Idempotency-Key', key(`${name}-receive`)).send({ quantity }).expect(200);
+    };
+    await move(panelGroup!.stockItemId, 'guillotine-out', 'folding-in', 8, 'to-folding');
+    const fold = { operation: 'fold', partGroupId: reported.body.partGroups[0].partGroupId, inputLocationId: at('folding-in'), outputLocationId: at('folding-out'), quantity: 8 };
+    const malformed = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold-bad')).send({ ...fold, quantity: 0 }).expect(400);
+    expect(malformed.body.status).toBe(400);
+    const notInRoute = { ...fold, partGroupId: reported.body.partGroups[1].partGroupId, quantity: 6 };
+    expect((await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold-blanks')).send(notInRoute).expect(409)).body.code).toBe(
+      'fold-not-in-route',
+    );
+    const folded = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold')).send(fold).expect(201);
+    expect(folded.body).toMatchObject({ partGroup: { orderItemId: panels, pieces: 8 } });
+    await move(folded.body.partGroup.stockItemId, 'folding-out', 'finished-goods', 8, 'panels-out');
+    await move(blankGroup!.stockItemId, 'guillotine-out', 'finished-goods', 6, 'blanks-out');
+
+    const done = (await agent.get('/api/v1/ledger/balances').expect(200)).body as { itemId: string; locationId: string; quantity: number }[];
+    const placed = (itemId: string) => done.filter((balance) => balance.itemId === itemId).map((b) => [b.locationId, b.quantity]);
+    expect(placed(folded.body.partGroup.stockItemId)).toEqual([[at('finished-goods'), 8]]);
+    expect(placed(blankGroup!.stockItemId)).toEqual([[at('finished-goods'), 6]]);
+    expect(placed(panelGroup!.stockItemId)).toEqual([]);
   });
 });
