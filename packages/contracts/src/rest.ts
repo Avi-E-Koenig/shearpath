@@ -233,7 +233,38 @@ export const WorkOrder = z.object({
   route: z.array(z.enum(['cut', 'fold'])),
 });
 
-/** GET /planning/cutting-jobs/{id}: the job with its work orders, candidates and reservation. */
+/** How long a live solve may run and how it decides to stop (Quiet-Period Stop); defaults by mode. */
+export const SolveSettings = z.object({
+  mode: z.enum(['interactive', 'background']),
+  stopMethod: z.enum(['auto', 'quiet', 'fixed']),
+  timeLimitSeconds: z.number().int().positive(),
+});
+
+/** POST /planning/cutting-jobs/{id}/solve: queue a live re-solve of a draft job (ADR 0009, ADR 0010). */
+export const RequestSolveRequest = z.object({
+  mode: SolveSettings.shape.mode.optional(),
+  stopMethod: SolveSettings.shape.stopMethod.optional(),
+  timeLimitSeconds: z.number().int().min(1).max(3600).optional(),
+});
+
+/** 202: the solve is queued; LayoutCandidateReady or SolveFailed follows. */
+export const RequestSolveResponse = z.object({ cuttingJobId: Id, solveJobId: Id, state: z.literal('queued'), settings: SolveSettings });
+
+/** One live solve of a cutting job, and how it ended. */
+export const SolveJob = z.object({
+  id: Id,
+  state: z.enum(['queued', 'running', 'done', 'failed']),
+  attempts: z.number().int().nonnegative(),
+  settings: SolveSettings,
+  candidateId: Id.optional(),
+  stopReason: z.enum(['finished', 'quiet-period', 'time-limit', 'memory-limit']).optional(),
+  solverCommit: z.string().optional(),
+  failure: z.string().optional(),
+  createdAt: z.iso.datetime({ offset: true }),
+  finishedAt: z.iso.datetime({ offset: true }).optional(),
+});
+
+/** GET /planning/cutting-jobs/{id}: the job with its work orders, candidates, solves and reservation. */
 export const CuttingJob = z.object({
   id: Id,
   cuttingProfileRevisionId: Id,
@@ -245,6 +276,7 @@ export const CuttingJob = z.object({
   reservation: ReservationState,
   workOrders: z.array(WorkOrder),
   candidates: z.array(LayoutCandidate),
+  solves: z.array(SolveJob),
 });
 
 /** POST /planning/cutting-jobs/{id}/release: the planner releases one of the job's candidates. */

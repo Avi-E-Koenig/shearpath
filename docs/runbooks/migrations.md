@@ -21,7 +21,9 @@ The roles, and the grants that let `shearpath_migrator` create schemas, come fro
 pnpm db:bootstrap $ENV
 ```
 
-It creates the four roles and sets their passwords, creates `shearpath_$ENV` if it is missing, and grants the migrator `CREATE` on it. It is safe to run again. Roles belong to the cluster, so all databases on one cluster share their passwords.
+It creates the five roles and sets their passwords, creates `shearpath_$ENV` if it is missing, and grants the migrator `CREATE` on it. It is safe to run again. Roles belong to the cluster, so all databases on one cluster share their passwords.
+
+A new role arrives with a migration that grants it something: run the bootstrap again before that batch, with the new password set. `shearpath_solver` came with `20261117160000_solve_queue`; it needs `SOLVER_DB_PASSWORD`, and `solver-worker` won't start without it.
 
 ## The flow
 

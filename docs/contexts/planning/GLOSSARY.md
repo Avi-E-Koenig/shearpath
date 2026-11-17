@@ -20,6 +20,10 @@ _Avoid_: Nest, cutting plan, shared run
 The arrangement of parts on a sheet, proposed by the solver and released by the planner.
 _Avoid_: Nest, cutting pattern, plan
 
+**Solve job**:
+One request for a live solve of a cutting job, queued until a solver worker claims it. Each claim is an attempt, held under a lease that the worker renews while it solves; only the current attempt may save the result.
+_Avoid_: Solver run, optimisation, nest job
+
 **Planner**:
 The role that releases work orders, cutting jobs and layouts, and reserves stock for them.
 _Avoid_: Scheduler, production planner

@@ -94,6 +94,12 @@ export const LayoutCandidateReadyV1 = z.object({
   sheets: Sheets,
 });
 
+/** The planner asked for a live solve of a cutting job; a solver worker will claim it (Planning, ADR 0010). */
+export const SolveRequestedV1 = z.object({ cuttingJobId: Id, solveJobId: Id });
+
+/** A live solve ended with no valid layout, or kept failing until its attempts ran out (Planning, ADR 0010). */
+export const SolveFailedV1 = z.object({ cuttingJobId: Id, solveJobId: Id, failure: z.string().min(1) });
+
 /** The planner released a layout for a cutting job; its sheets are to be reserved next (Planning). */
 export const LayoutReleasedV1 = z.object({ cuttingJobId: Id, candidateId: Id, sheets: Sheets });
 
@@ -132,6 +138,8 @@ export const eventSchemas = {
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
+  SolveRequested: { 1: SolveRequestedV1 },
+  SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },
 } as const;
 

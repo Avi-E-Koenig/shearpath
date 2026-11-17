@@ -87,8 +87,8 @@ services:
       <<: *database
       HEALTH_PORT: 8081
       SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
-      DB_USER: shearpath_app
-      DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      DB_USER: shearpath_solver
+      DB_PASSWORD: ${SOLVER_DB_PASSWORD:?}
     depends_on: *needs-postgres
     healthcheck:
       <<: *health

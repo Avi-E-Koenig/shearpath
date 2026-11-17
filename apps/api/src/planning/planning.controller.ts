@@ -1,10 +1,11 @@
 import { Body, Controller, Get, HttpCode, Inject, Logger, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiAcceptedResponse, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
   createCuttingJob,
   getCuttingJob,
   listCuttingProfiles,
   releaseCuttingJob,
+  requestSolve,
   reserveForCuttingJob,
 } from '@shearpath/planning';
 import { type CommandTarget, type Database, DomainRefusal, inUnitOfWork, type WorkspaceId } from '@shearpath/platform';
@@ -19,6 +20,8 @@ import {
   CuttingProfileList,
   ReleaseCuttingJobRequest,
   ReleaseCuttingJobResponse,
+  RequestSolveRequest,
+  RequestSolveResponse,
   ReserveCuttingJobResponse,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
@@ -64,6 +67,26 @@ export class PlanningController {
   @ZodSerializerDto(CuttingJob)
   job(@Workspace() workspaceId: WorkspaceId, @Param('id', ParseUUIDPipe) cuttingJobId: string): Promise<CuttingJob> {
     return runQuery(this.db, workspaceId, (tx) => getCuttingJob(tx, cuttingJobId));
+  }
+
+  /**
+   * Demo step 3's re-solve: queues a live solve of a draft job for a solver worker (ADR 0009,
+   * ADR 0010). The api never runs the solver; LayoutCandidateReady or SolveFailed follows.
+   */
+  @Post('cutting-jobs/:id/solve')
+  @HttpCode(202)
+  @IdempotentCommand()
+  @ApiAcceptedResponse({ type: RequestSolveResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(RequestSolveResponse)
+  async solve(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) cuttingJobId: string,
+    @Body() settings: RequestSolveRequest,
+  ): Promise<RequestSolveResponse> {
+    const queued = await runCommand(this.db, workspaceId, target, { cuttingJobId, settings }, requestSolve);
+    return { cuttingJobId, state: 'queued', ...queued };
   }
 
   /**

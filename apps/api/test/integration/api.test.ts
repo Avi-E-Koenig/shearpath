@@ -318,6 +318,20 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
     const { cuttingJobId } = created.body as { cuttingJobId: string };
     const candidateId = created.body.candidates[0].candidateId as string;
 
+    // A live re-solve is queued for a solver worker, never run here: 202, once per key.
+    const solve = () => agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-${id}`).send({ mode: 'background' });
+    const queued = await solve().expect(202);
+    expect(queued.body).toEqual({
+      cuttingJobId,
+      solveJobId: expect.any(String),
+      state: 'queued',
+      settings: { mode: 'background', stopMethod: 'auto', timeLimitSeconds: 600 },
+    });
+    expect((await solve().expect(202)).body).toEqual(queued.body);
+    const twice = await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-again-${id}`).send({}).expect(409);
+    expect(twice.body.code).toBe('solve-in-progress');
+    await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-bad-${id}`).send({ timeLimitSeconds: 0 }).expect(400);
+
     const released = await agent
       .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)
       .set('Idempotency-Key', `step3-release-${id}`)
@@ -344,6 +358,7 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
       reservation: released.body.reservation,
       workOrders: [{ orderItemId: panels, route: ['cut', 'fold'] }, { orderItemId: blanks, route: ['cut'] }],
       candidates: [{ id: candidateId, source: 'precomputed', sheets: 2, layout: { sheets: [{ waste: [] }, { waste: [{ xMm: 0, yMm: 1400, widthMm: 1000, lengthMm: 100 }] }] } }],
+      solves: [{ id: queued.body.solveJobId, state: 'queued', attempts: 0, settings: queued.body.settings }],
     });
   });
 });

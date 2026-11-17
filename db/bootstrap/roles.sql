@@ -8,13 +8,17 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_migrator') THEN
     CREATE ROLE shearpath_migrator LOGIN NOBYPASSRLS;
   END IF;
-  -- api, solver-worker and the events consumers that write workspace data.
+  -- api and the events consumers that write workspace data.
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_app') THEN
     CREATE ROLE shearpath_app LOGIN NOBYPASSRLS;
   END IF;
   -- The events outbox publisher and live sender, which work across workspaces.
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_events') THEN
     CREATE ROLE shearpath_events LOGIN NOBYPASSRLS;
+  END IF;
+  -- solver-worker, which claims solve jobs across workspaces and saves results in the job's own.
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_solver') THEN
+    CREATE ROLE shearpath_solver LOGIN NOBYPASSRLS;
   END IF;
   -- deploy:check, smoke checks and ad-hoc queries.
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_readonly') THEN
