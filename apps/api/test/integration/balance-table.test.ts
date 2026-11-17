@@ -1,0 +1,202 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { scratchDatabases } from '@shearpath/db';
+import type { Database } from '@shearpath/platform';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule, configureApp } from '../../src/app.module.ts';
+import { DATABASE } from '../../src/database.ts';
+import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
+
+// The Two-Order Guillotine Scenario's balance table (vault/concepts/Two-Order Guillotine Scenario.md),
+// the primary reconciliation test: after every command that touches the ledger, and after a resend
+// of it, every location holds exactly what the table says. It drives the demo over REST only, in a
+// scratch database of its own, so the demo workspace holds this scenario's stock and nothing else.
+
+const scratch = scratchDatabases();
+let app: INestApplication;
+let pool: Database;
+
+beforeAll(async () => {
+  pool = await scratch.pool(await scratch.migrated(), 'shearpath_app');
+  await seedDemoPlant(pool);
+  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).compile();
+  app = module.createNestApplication({ logger: false });
+  configureApp(app);
+  await app.init();
+});
+
+afterAll(async () => {
+  await app?.close();
+  await scratch.cleanUp();
+});
+
+/** One row of the table: sheet and strip columns are counts; the others read like "8 A, 6 B", or '–' when empty. */
+type Row = {
+  warehouse: number;
+  inTransit: string;
+  guillotineIn: number;
+  guillotineOut: string;
+  foldingIn: string;
+  foldingOut: string;
+  finished: string;
+  scrap: number;
+  free: number;
+};
+
+type Balance = { itemId: string; locationId: string; unit: 'sheets' | 'pieces' | 'strips'; quantity: number };
+
+describe('the Two-Order Guillotine Scenario balance table', () => {
+  it('holds after every command that touches the ledger, and after every resend', async () => {
+    const agent = request.agent(app.getHttpServer());
+    await agent.get('/api/v1/session').expect(200);
+    const locations = (await agent.get('/api/v1/ledger/locations').expect(200)).body as { id: string; code: string }[];
+    const at = (code: string) => locations.find((location) => location.code === code)!.id;
+    const codeOf = new Map(locations.map((location) => [location.id, location.code]));
+
+    // Piece items get their letter when the cut and the fold make them; any other piece item is a stray.
+    const letters = new Map<string, 'A' | 'B'>();
+    let lotId = '';
+
+    const row = async (): Promise<Row> => {
+      const balances = ((await agent.get('/api/v1/ledger/balances').expect(200)).body as Balance[]).filter((b) => b.quantity !== 0);
+      const held = (code: string) => balances.filter((b) => codeOf.get(b.locationId) === code);
+      const count = (code: string, unit: Balance['unit']) => {
+        const here = held(code);
+        const others = here.filter((b) => b.unit !== unit);
+        if (others.length > 0) throw new Error(`${code} holds ${others.map((b) => `${b.quantity} ${b.unit}`).join(', ')}, not only ${unit}`);
+        return here.reduce((sum, b) => sum + b.quantity, 0);
+      };
+      const listed = (code: string) => {
+        const here = held(code).map((b) => {
+          if (b.unit === 'sheets') return { key: '', text: `${b.quantity} sheets` };
+          const letter = letters.get(b.itemId);
+          if (b.unit !== 'pieces' || !letter) throw new Error(`${code} holds ${b.quantity} ${b.unit} of an item the scenario never made`);
+          return { key: letter, text: `${b.quantity} ${letter}` };
+        });
+        if (here.length === 0) return '–';
+        return here
+          .sort((a, b) => a.key.localeCompare(b.key))
+          .map((entry) => entry.text)
+          .join(', ');
+      };
+      const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number }[];
+      return {
+        warehouse: count('rack-a1', 'sheets'),
+        inTransit: listed('in-transit'),
+        guillotineIn: count('guillotine-in', 'sheets'),
+        guillotineOut: listed('guillotine-out'),
+        foldingIn: listed('folding-in'),
+        foldingOut: listed('folding-out'),
+        finished: listed('finished-goods'),
+        scrap: count('scrap', 'strips'),
+        free: lots.find((lot) => lot.id === lotId)?.free ?? 0,
+      };
+    };
+
+    const post = (path: string, key: string, body: object = {}) => () => agent.post(`/api/v1${path}`).set('Idempotency-Key', key).send(body);
+    /** Sends a command, checks the row, then resends it with the same key: the same answer and the same row. */
+    const step = async <Body = unknown>(name: string, send: () => request.Test, expected: Row, onFirst?: (body: Body) => void): Promise<Body> => {
+      const first = await send();
+      expect(first.status, `${name}: ${JSON.stringify(first.body)}`).toBeLessThan(300);
+      onFirst?.(first.body as Body);
+      expect(await row(), name).toEqual(expected);
+      const resent = await send();
+      expect(resent.body, `${name}, resent`).toEqual(first.body);
+      expect(await row(), `${name}, resent`).toEqual(expected);
+      return first.body as Body;
+    };
+    const requestTransfer = async (itemId: string, from: string, to: string, quantity: number) =>
+      (
+        await post('/ledger/transfers', `request-${itemId}-${to}`, { itemId, fromLocationId: at(from), toLocationId: at(to), quantity })().expect(201)
+      ).body.transferId as string;
+
+    const empty = { inTransit: '–', guillotineIn: 0, guillotineOut: '–', foldingIn: '–', foldingOut: '–', finished: '–', scrap: 0 };
+
+    // 1. Intake.
+    const intake = { locationId: at('rack-a1'), sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 };
+    const stocked = { ...empty, warehouse: 10, free: 10 };
+    await step<{ lotId: string }>('1. Intake', post('/inventory/lots', 'intake', intake), stocked, (body) => (lotId = body.lotId));
+
+    // 2. Import and approve O-101 and O-102, and 3. plan the cutting job: the ledger doesn't move.
+    const order = (sourceOrderId: string, width: number, quantity: number) => ({
+      sourceOrderId,
+      sourceRevision: '1',
+      customer: 'Fictional Fabrication Ltd',
+      items: [{ sourceLineId: `${sourceOrderId}-1`, material: 'aluminium', thickness: 2, width, length: 500, unit: 'mm', quantity, rotationAllowed: true }],
+    });
+    const orders = [order('O-101', 500, 8), order('O-102', 300, 6)];
+    const imported = await post('/ordering/imports', 'import', { sourceSystem: 'fictional-erp', orders })().expect(201);
+    const orderIds = (imported.body.records as { orderId: string }[]).map((record) => record.orderId);
+    for (const orderId of orderIds) await post(`/ordering/orders/${orderId}/approve`, `approve-${orderId}`)().expect(200);
+    const listedOrders = (await agent.get('/api/v1/ordering/orders').expect(200)).body as { id: string; items: { orderItemId: string }[] }[];
+    const [panels, blanks] = orderIds.map((orderId) => listedOrders.find((found) => found.id === orderId)!.items[0]!.orderItemId);
+    const [profile] = (await agent.get('/api/v1/planning/cutting-profiles').expect(200)).body as { id: string }[];
+    const items = [
+      { orderItemId: panels, route: 'cut-fold' },
+      { orderItemId: blanks, route: 'cut' },
+    ];
+    const job = await post('/planning/cutting-jobs', 'job', { cuttingProfileRevisionId: profile!.id, lotId, items })().expect(201);
+    const cuttingJobId = job.body.cuttingJobId as string;
+    expect(await row(), '2–3. Orders approved, job planned').toEqual(stocked);
+
+    // 3. Releasing the job reserves 2 sheets.
+    const release = post(`/planning/cutting-jobs/${cuttingJobId}/release`, 'release', { candidateId: job.body.candidates[0].candidateId });
+    const released = await step<{ reservation: { reservationId: string } }>('3. Reserve 2', release, { ...stocked, free: 8 });
+
+    // 4. Issue the reservation to the guillotine, and receive it.
+    const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; stockItemId: string }[];
+    const sheets = lots.find((found) => found.id === lotId)!.stockItemId;
+    const toGuillotine = await requestTransfer(sheets, 'rack-a1', 'guillotine-in', 2);
+    const issue = post(`/inventory/reservations/${released.reservation.reservationId}/issue`, 'issue', { transferId: toGuillotine });
+    await step('4. Dispatch (issue)', issue, { ...empty, warehouse: 8, inTransit: '2 sheets', free: 8 });
+    const receiveSheets = post(`/ledger/transfers/${toGuillotine}/receive`, 'receive-guillotine', { quantity: 2 });
+    await step('4. Receive at guillotine', receiveSheets, { ...empty, warehouse: 8, guillotineIn: 2, free: 8 });
+
+    // 5. One grouped run: 2 sheets in, 8 A and 6 B out, and 1 strip straight to scrap.
+    const detail = (await agent.get(`/api/v1/planning/cutting-jobs/${cuttingJobId}`).expect(200)).body as { workOrders: { workOrderId: string }[] };
+    const [panelOrder, blankOrder] = detail.workOrders;
+    const cut = post('/production/reports', 'cut', {
+      operation: 'cut',
+      cuttingJobId,
+      inputLocationId: at('guillotine-in'),
+      outputLocationId: at('guillotine-out'),
+      scrapLocationId: at('scrap'),
+      sheetsConsumed: 2,
+      parts: [
+        { workOrderId: panelOrder!.workOrderId, quantity: 8 },
+        { workOrderId: blankOrder!.workOrderId, quantity: 6 },
+      ],
+      scrapStrips: 1,
+    });
+    const afterCut = { ...empty, warehouse: 8, guillotineOut: '8 A, 6 B', scrap: 1, free: 8 };
+    const reported = await step<{ partGroups: { partGroupId: string; stockItemId: string }[] }>('5. Report cut', cut, afterCut, (body) => {
+      letters.set(body.partGroups[0]!.stockItemId, 'A').set(body.partGroups[1]!.stockItemId, 'B');
+    });
+    const [cutA, cutB] = reported.partGroups;
+
+    // 6. A to folding and folded; then A and B to finished goods.
+    const toFolding = await requestTransfer(cutA!.stockItemId, 'guillotine-out', 'folding-in', 8);
+    await step('6. Dispatch A to folding', post(`/ledger/transfers/${toFolding}/dispatch`, 'dispatch-folding'), { ...afterCut, guillotineOut: '6 B', inTransit: '8 A' });
+    const atFolding = { ...afterCut, guillotineOut: '6 B', foldingIn: '8 A' };
+    await step('6. Receive at folding', post(`/ledger/transfers/${toFolding}/receive`, 'receive-folding', { quantity: 8 }), atFolding);
+    const fold = post('/production/reports', 'fold', {
+      operation: 'fold',
+      partGroupId: cutA!.partGroupId,
+      inputLocationId: at('folding-in'),
+      outputLocationId: at('folding-out'),
+      quantity: 8,
+    });
+    const afterFold = { ...atFolding, foldingIn: '–', foldingOut: '8 A' };
+    const folded = await step<{ partGroup: { stockItemId: string } }>('6. Report fold', fold, afterFold, (body) => letters.set(body.partGroup.stockItemId, 'A'));
+
+    const aOut = await requestTransfer(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 8);
+    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...afterFold, foldingOut: '–', inTransit: '8 A' });
+    const aPlaced = { ...afterFold, foldingOut: '–', finished: '8 A' };
+    await step('6. Receive A at finished goods', post(`/ledger/transfers/${aOut}/receive`, 'receive-a', { quantity: 8 }), aPlaced);
+    const bOut = await requestTransfer(cutB!.stockItemId, 'guillotine-out', 'finished-goods', 6);
+    await step('6. Dispatch B to finished goods', post(`/ledger/transfers/${bOut}/dispatch`, 'dispatch-b'), { ...aPlaced, guillotineOut: '–', inTransit: '6 B' });
+    const bPlaced = { ...aPlaced, guillotineOut: '–', finished: '8 A, 6 B' };
+    await step('6. Receive B at finished goods', post(`/ledger/transfers/${bOut}/receive`, 'receive-b', { quantity: 6 }), bPlaced);
+  });
+});
