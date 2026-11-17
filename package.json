@@ -13,6 +13,7 @@
     "test:integration": "bash scripts/env-init.sh && bash scripts/db-bootstrap.sh && turbo run test:integration --concurrency=2",
     "env:init": "bash scripts/env-init.sh",
     "stack:smoke": "bash scripts/stack-smoke.sh",
+    "test:e2e": "pnpm --filter @shearpath/e2e test:e2e",
     "db:setup": "bash scripts/db-setup.sh",
     "db:seed": "bash scripts/db-seed.sh",
     "db:bootstrap": "bash scripts/db-bootstrap.sh",

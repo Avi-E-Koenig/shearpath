@@ -20,3 +20,8 @@ dist/
 # Scratch migration folders the db tests and the round trip write under db/
 db/.roundtrip/
 db/.fixtures/
+
+# Playwright output (e2e/)
+e2e/playwright-report/
+e2e/test-results/
+e2e/mcp-output/

@@ -50,6 +50,24 @@ jobs:
       - name: Compose stack smoke test
         run: pnpm stack:smoke
 
+      # Browser tests against the stack the smoke test left running (#84). Chromium only.
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: pnpm test:e2e
+
+      - name: Upload the Playwright report and traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Show the stack's logs on failure
         if: failure()
         run: docker compose logs --no-color --tail 200
