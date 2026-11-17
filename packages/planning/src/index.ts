@@ -11,5 +11,17 @@ export {
   reserveForCuttingJob,
 } from './application/commands.ts';
 export { type CuttingJob, getCuttingJob, listCuttingProfiles } from './application/queries.ts';
+export {
+  abandonSolveAttempt,
+  claimSolveJob,
+  type ClaimedSolve,
+  completeSolveJob,
+  renewSolveLease,
+  requestSolve,
+  type SolveAttempt,
+  type SolveOutcome,
+} from './application/solve.ts';
+export { MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, type StopReason } from './domain/solve.ts';
 export { type Operation, ROUTES, type RouteName } from './domain/routes.ts';
 export { type Candidate, type CuttingProfile, type WorkOrder } from './infrastructure/planning-sql.ts';
+export { type SolveJob } from './infrastructure/solve-sql.ts';

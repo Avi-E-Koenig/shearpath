@@ -355,6 +355,43 @@ ALTER TABLE ONLY planning.route_step FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE planning.route_step OWNER TO shearpath_migrator;
 
+CREATE TABLE planning.solve_job (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    instance jsonb NOT NULL,
+    settings jsonb NOT NULL,
+    state text DEFAULT 'queued'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    max_attempts integer NOT NULL,
+    attempt_token uuid,
+    lease_expires_at timestamp with time zone,
+    candidate_id uuid,
+    stop_reason text,
+    solver_commit text,
+    failure text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT solve_job_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT solve_job_check CHECK ((attempts <= max_attempts)),
+    CONSTRAINT solve_job_check1 CHECK (((state = 'running'::text) = (lease_expires_at IS NOT NULL))),
+    CONSTRAINT solve_job_check2 CHECK (((state <> 'running'::text) OR (attempt_token IS NOT NULL))),
+    CONSTRAINT solve_job_check3 CHECK (((state = 'done'::text) = ((candidate_id IS NOT NULL) AND (stop_reason IS NOT NULL) AND (solver_commit IS NOT NULL)))),
+    CONSTRAINT solve_job_check4 CHECK (((state = 'failed'::text) = (failure IS NOT NULL))),
+    CONSTRAINT solve_job_check5 CHECK (((state = ANY (ARRAY['done'::text, 'failed'::text])) = (finished_at IS NOT NULL))),
+    CONSTRAINT solve_job_failure_check CHECK (((length(failure) >= 1) AND (length(failure) <= 2000))),
+    CONSTRAINT solve_job_instance_check CHECK ((jsonb_typeof(instance) = 'object'::text)),
+    CONSTRAINT solve_job_max_attempts_check CHECK ((max_attempts > 0)),
+    CONSTRAINT solve_job_settings_check CHECK ((jsonb_typeof(settings) = 'object'::text)),
+    CONSTRAINT solve_job_solver_commit_check CHECK ((solver_commit ~ '^[0-9a-f]{40}$'::text)),
+    CONSTRAINT solve_job_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text]))),
+    CONSTRAINT solve_job_stop_reason_check CHECK ((stop_reason = ANY (ARRAY['finished'::text, 'quiet-period'::text, 'time-limit'::text, 'memory-limit'::text])))
+);
+
+ALTER TABLE ONLY planning.solve_job FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.solve_job OWNER TO shearpath_migrator;
+
 CREATE TABLE planning.work_order_revision (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -589,6 +626,9 @@ ALTER TABLE ONLY planning.layout_candidate
 ALTER TABLE ONLY planning.route_step
     ADD CONSTRAINT route_step_pkey PRIMARY KEY (workspace_id, work_order_revision_id, "position");
 
+ALTER TABLE ONLY planning.solve_job
+    ADD CONSTRAINT solve_job_pkey PRIMARY KEY (workspace_id, id);
+
 ALTER TABLE ONLY planning.work_order_revision
     ADD CONSTRAINT work_order_revision_pkey PRIMARY KEY (workspace_id, id);
 
@@ -648,6 +688,10 @@ CREATE INDEX reservation_lot ON inventory.reservation USING btree (workspace_id,
 CREATE INDEX stock_line_txn ON ledger.stock_line USING btree (workspace_id, txn_id);
 
 CREATE INDEX external_id_map_internal ON ordering.external_id_map USING btree (workspace_id, internal_id);
+
+CREATE UNIQUE INDEX solve_job_one_open ON planning.solve_job USING btree (workspace_id, cutting_job_id) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
+
+CREATE INDEX solve_job_open ON planning.solve_job USING btree (created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
 
 CREATE INDEX work_order_revision_order_item ON planning.work_order_revision USING btree (workspace_id, order_item_id);
 
@@ -742,6 +786,12 @@ ALTER TABLE ONLY planning.layout_candidate
 
 ALTER TABLE ONLY planning.route_step
     ADD CONSTRAINT route_step_workspace_id_work_order_revision_id_fkey FOREIGN KEY (workspace_id, work_order_revision_id) REFERENCES planning.work_order_revision(workspace_id, id);
+
+ALTER TABLE ONLY planning.solve_job
+    ADD CONSTRAINT solve_job_workspace_id_cutting_job_id_candidate_id_fkey FOREIGN KEY (workspace_id, cutting_job_id, candidate_id) REFERENCES planning.layout_candidate(workspace_id, cutting_job_id, id);
+
+ALTER TABLE ONLY planning.solve_job
+    ADD CONSTRAINT solve_job_workspace_id_cutting_job_id_fkey FOREIGN KEY (workspace_id, cutting_job_id) REFERENCES planning.cutting_job(workspace_id, id);
 
 ALTER TABLE ONLY planning.work_order_revision
     ADD CONSTRAINT work_order_revision_workspace_id_cutting_job_id_fkey FOREIGN KEY (workspace_id, cutting_job_id) REFERENCES planning.cutting_job(workspace_id, id);
@@ -851,6 +901,10 @@ ALTER TABLE planning.layout_candidate ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE planning.route_step ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE planning.solve_job ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY solver_queue ON planning.solve_job TO shearpath_solver USING (true);
+
 ALTER TABLE planning.work_order_revision ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY workspace_isolation ON planning.cutting_job USING ((workspace_id = platform.current_workspace_id()));
@@ -860,6 +914,8 @@ CREATE POLICY workspace_isolation ON planning.cutting_profile_revision USING ((w
 CREATE POLICY workspace_isolation ON planning.layout_candidate USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON planning.route_step USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON planning.solve_job USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON planning.work_order_revision USING ((workspace_id = platform.current_workspace_id()));
 
@@ -910,10 +966,12 @@ GRANT USAGE ON SCHEMA ordering TO shearpath_readonly;
 
 GRANT USAGE ON SCHEMA planning TO shearpath_app;
 GRANT USAGE ON SCHEMA planning TO shearpath_readonly;
+GRANT USAGE ON SCHEMA planning TO shearpath_solver;
 
 GRANT USAGE ON SCHEMA platform TO shearpath_app;
 GRANT USAGE ON SCHEMA platform TO shearpath_events;
 GRANT USAGE ON SCHEMA platform TO shearpath_readonly;
+GRANT USAGE ON SCHEMA platform TO shearpath_solver;
 
 GRANT USAGE ON SCHEMA production TO shearpath_app;
 GRANT USAGE ON SCHEMA production TO shearpath_readonly;
@@ -1001,9 +1059,32 @@ GRANT SELECT,INSERT ON TABLE planning.cutting_profile_revision TO shearpath_app;
 
 GRANT SELECT ON TABLE planning.layout_candidate TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE planning.layout_candidate TO shearpath_app;
+GRANT SELECT,INSERT ON TABLE planning.layout_candidate TO shearpath_solver;
 
 GRANT SELECT ON TABLE planning.route_step TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE planning.route_step TO shearpath_app;
+
+GRANT SELECT ON TABLE planning.solve_job TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.solve_job TO shearpath_app;
+GRANT SELECT ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(state) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(attempts) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(attempt_token) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(lease_expires_at) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(candidate_id) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(stop_reason) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(solver_commit) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(failure) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(finished_at) ON TABLE planning.solve_job TO shearpath_solver;
 
 GRANT SELECT ON TABLE planning.work_order_revision TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE planning.work_order_revision TO shearpath_app;
@@ -1014,6 +1095,7 @@ GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
 GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
+GRANT INSERT ON TABLE platform.outbox_event TO shearpath_solver;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
 
@@ -1038,3 +1120,4 @@ GRANT SELECT,INSERT ON TABLE production.scrap TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_events;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_readonly;
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_solver;

@@ -8,6 +8,7 @@ import {
   selectWorkOrders,
   type WorkOrder,
 } from '../infrastructure/planning-sql.ts';
+import { type SolveJob, selectSolveJobs } from '../infrastructure/solve-sql.ts';
 import type { ReservationState } from './commands.ts';
 
 /** Every cutting profile revision, for the planner's choice. */
@@ -24,9 +25,11 @@ export interface CuttingJob {
   readonly reservation: ReservationState;
   readonly workOrders: WorkOrder[];
   readonly candidates: Candidate[];
+  /** Live solves asked for, oldest first, with how each ended. */
+  readonly solves: SolveJob[];
 }
 
-/** A cutting job with its work orders, candidates and reservation, for the planner's view. */
+/** A cutting job with its work orders, candidates, solves and reservation, for the planner's view. */
 export async function getCuttingJob(tx: WorkspaceTx, cuttingJobId: string): Promise<CuttingJob> {
   const job = await selectCuttingJob(tx, cuttingJobId);
   if (!job) throw new DomainRefusal({ status: 404, code: 'cutting-job-not-found', detail: 'no such cutting job' });
@@ -36,5 +39,11 @@ export async function getCuttingJob(tx: WorkspaceTx, cuttingJobId: string): Prom
     : reservationRefusal
       ? { status: 'awaiting', refusal: reservationRefusal }
       : { status: 'not-requested' };
-  return { ...rest, reservation, workOrders: await selectWorkOrders(tx, job.id), candidates: await selectCandidates(tx, job.id) };
+  return {
+    ...rest,
+    reservation,
+    workOrders: await selectWorkOrders(tx, job.id),
+    candidates: await selectCandidates(tx, job.id),
+    solves: await selectSolveJobs(tx, job.id),
+  };
 }

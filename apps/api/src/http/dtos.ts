@@ -38,6 +38,8 @@ export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
 export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
 export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
 export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}
+export class RequestSolveRequest extends createZodDto(contracts.RequestSolveRequest) {}
+export class RequestSolveResponse extends createZodDto(contracts.RequestSolveResponse) {}
 export class LineageQuery extends createZodDto(contracts.LineageQuery) {}
 export class OrderLineage extends createZodDto(contracts.OrderLineage) {}
 
