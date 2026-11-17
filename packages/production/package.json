@@ -14,7 +14,6 @@
   },
   "devDependencies": {
     "@shearpath/db": "workspace:*",
-    "@shearpath/ordering": "workspace:*",
     "@types/node": "^24.0.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.3"
@@ -22,6 +21,7 @@
   "dependencies": {
     "@shearpath/contracts": "workspace:*",
     "@shearpath/inventory": "workspace:*",
+    "@shearpath/ordering": "workspace:*",
     "@shearpath/planning": "workspace:*",
     "@shearpath/platform": "workspace:*",
     "@shearpath/stock-ledger": "workspace:*",

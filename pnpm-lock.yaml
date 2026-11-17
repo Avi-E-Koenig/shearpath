@@ -523,6 +523,9 @@ importers:
       '@shearpath/inventory':
         specifier: workspace:*
         version: link:../inventory
+      '@shearpath/ordering':
+        specifier: workspace:*
+        version: link:../ordering
       '@shearpath/planning':
         specifier: workspace:*
         version: link:../planning
@@ -539,9 +542,6 @@ importers:
       '@shearpath/db':
         specifier: workspace:*
         version: link:../../db
-      '@shearpath/ordering':
-        specifier: workspace:*
-        version: link:../ordering
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1

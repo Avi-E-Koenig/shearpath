@@ -1,11 +1,11 @@
-import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
-import { ApiBody, ApiCreatedResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Inject, Post, Query } from '@nestjs/common';
+import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { type CommandTarget, type Database, type WorkspaceId } from '@shearpath/platform';
-import { reportCut, reportFold } from '@shearpath/production';
+import { orderLineage, reportCut, reportFold } from '@shearpath/production';
 import { ZodSerializerDto, ZodValidationPipe } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
-import { runCommand } from '../http/command.ts';
-import { ApiProblems, ReportRequest, ReportResponse } from '../http/dtos.ts';
+import { runCommand, runQuery } from '../http/command.ts';
+import { ApiProblems, LineageQuery, OrderLineage, ReportRequest, ReportResponse } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
 
@@ -38,5 +38,17 @@ export class ProductionController {
     return command.operation === 'cut'
       ? runCommand(this.db, workspaceId, target, command, reportCut)
       : runCommand(this.db, workspaceId, target, command, reportFold);
+  }
+
+  /**
+   * Demo step 7: the manager traces an order, by its upstream id, from its parts wherever they are
+   * now back to the lot, cutting job and layout they were cut from.
+   */
+  @Get('lineage')
+  @ApiOkResponse({ type: OrderLineage })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(OrderLineage)
+  lineage(@Workspace() workspaceId: WorkspaceId, @Query() query: LineageQuery): Promise<OrderLineage> {
+    return runQuery(this.db, workspaceId, (tx) => orderLineage(tx, { sourceOrderId: query.order, sourceSystem: query.sourceSystem }));
   }
 }

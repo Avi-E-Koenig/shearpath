@@ -305,3 +305,43 @@ export const ReportFoldResponse = z.object({
 /** POST /production/reports: a cut (step 5) or a fold (step 6), told apart by `operation`. */
 export const ReportRequest = z.discriminatedUnion('operation', [ReportCutRequest, ReportFoldRequest]);
 export const ReportResponse = z.discriminatedUnion('operation', [ReportCutResponse, ReportFoldResponse]);
+
+/** GET /production/lineage: the order by its upstream id, and its source system when two share the id. */
+export const LineageQuery = z.object({
+  order: z.string().min(1).max(64),
+  sourceSystem: z.string().min(1).max(64).optional(),
+});
+
+/** Demo step 7: an order traced from its parts, wherever they are now, back to the sheets they came from. */
+export const OrderLineage = z.object({
+  order: z.object({ orderId: Id, sourceSystem: z.string(), sourceOrderId: z.string(), customer: z.string(), status: z.string() }),
+  items: z.array(
+    z.object({
+      orderItemId: Id,
+      sourceLineId: z.string(),
+      quantity: z.number().int().positive(),
+      partGroups: z.array(
+        z.object({
+          partGroupId: Id,
+          workOrderId: Id,
+          state: z.enum(['cut', 'folded']),
+          pieces: z.number().int().positive(),
+          runId: Id,
+          operation: z.enum(['cut', 'fold']),
+          reportedAt: z.iso.datetime({ offset: true }),
+          madeFrom: Id.optional(),
+          locations: z.array(z.object({ locationId: Id, code: z.string(), quantity: z.number().int().positive() })),
+        }),
+      ),
+      cuts: z.array(
+        z.object({
+          runId: Id,
+          cuttingJobId: Id,
+          layoutCandidateId: Id,
+          sheetsConsumed: z.number().int().positive(),
+          lot: z.object({ lotId: Id, material: z.string(), thicknessMm: z.number().positive(), widthMm: z.number().int().positive(), lengthMm: z.number().int().positive() }),
+        }),
+      ),
+    }),
+  ),
+});
