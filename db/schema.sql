@@ -6,6 +6,10 @@ CREATE SCHEMA ledger;
 
 ALTER SCHEMA ledger OWNER TO shearpath_migrator;
 
+CREATE SCHEMA ordering;
+
+ALTER SCHEMA ordering OWNER TO shearpath_migrator;
+
 CREATE SCHEMA platform;
 
 ALTER SCHEMA platform OWNER TO shearpath_migrator;
@@ -161,6 +165,110 @@ ALTER TABLE ONLY ledger.transfer FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE ledger.transfer OWNER TO shearpath_migrator;
 
+CREATE TABLE ordering.external_id_map (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    source_system text NOT NULL,
+    kind text NOT NULL,
+    source_order_id text NOT NULL,
+    source_line_id text,
+    source_revision text NOT NULL,
+    internal_id uuid NOT NULL,
+    import_id uuid NOT NULL,
+    CONSTRAINT external_id_map_check CHECK (((kind = 'order'::text) = (source_line_id IS NULL))),
+    CONSTRAINT external_id_map_kind_check CHECK ((kind = ANY (ARRAY['order'::text, 'order_item'::text]))),
+    CONSTRAINT external_id_map_source_line_id_check CHECK (((length(source_line_id) >= 1) AND (length(source_line_id) <= 64))),
+    CONSTRAINT external_id_map_source_order_id_check CHECK (((length(source_order_id) >= 1) AND (length(source_order_id) <= 64))),
+    CONSTRAINT external_id_map_source_revision_check CHECK (((length(source_revision) >= 1) AND (length(source_revision) <= 64)))
+);
+
+ALTER TABLE ONLY ordering.external_id_map FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.external_id_map OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering.import_batch (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    source_system text NOT NULL,
+    transport text NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    imported_count integer NOT NULL,
+    duplicate_count integer NOT NULL,
+    rejected_count integer NOT NULL,
+    CONSTRAINT import_batch_duplicate_count_check CHECK ((duplicate_count >= 0)),
+    CONSTRAINT import_batch_imported_count_check CHECK ((imported_count >= 0)),
+    CONSTRAINT import_batch_rejected_count_check CHECK ((rejected_count >= 0)),
+    CONSTRAINT import_batch_source_system_check CHECK (((length(source_system) >= 1) AND (length(source_system) <= 64))),
+    CONSTRAINT import_batch_transport_check CHECK ((transport = 'api'::text))
+);
+
+ALTER TABLE ONLY ordering.import_batch FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_batch OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering.import_record (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    import_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    outcome text NOT NULL,
+    order_id uuid,
+    payload jsonb NOT NULL,
+    errors jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT import_record_check CHECK (((outcome = 'rejected'::text) = (order_id IS NULL))),
+    CONSTRAINT import_record_check1 CHECK (((outcome <> 'rejected'::text) OR (errors <> '[]'::jsonb))),
+    CONSTRAINT import_record_errors_check CHECK ((jsonb_typeof(errors) = 'array'::text)),
+    CONSTRAINT import_record_outcome_check CHECK ((outcome = ANY (ARRAY['imported'::text, 'duplicate'::text, 'rejected'::text]))),
+    CONSTRAINT import_record_position_check CHECK (("position" >= 0))
+);
+
+ALTER TABLE ONLY ordering.import_record FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_record OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering."order" (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    import_id uuid NOT NULL,
+    customer text NOT NULL,
+    status text DEFAULT 'pending_approval'::text NOT NULL,
+    decided_at timestamp with time zone,
+    decision_note text,
+    CONSTRAINT order_check CHECK (((status = 'pending_approval'::text) = (decided_at IS NULL))),
+    CONSTRAINT order_check1 CHECK (((decision_note IS NULL) OR (decided_at IS NOT NULL))),
+    CONSTRAINT order_customer_check CHECK (((length(customer) >= 1) AND (length(customer) <= 200))),
+    CONSTRAINT order_decision_note_check CHECK (((length(decision_note) >= 1) AND (length(decision_note) <= 500))),
+    CONSTRAINT order_status_check CHECK ((status = ANY (ARRAY['pending_approval'::text, 'accepted'::text, 'rejected'::text])))
+);
+
+ALTER TABLE ONLY ordering."order" FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering."order" OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering.order_item_revision (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    order_item_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    revision integer NOT NULL,
+    order_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    material text NOT NULL,
+    thickness_mm numeric(6,2) NOT NULL,
+    width_mm numeric(7,1) NOT NULL,
+    length_mm numeric(7,1) NOT NULL,
+    quantity integer NOT NULL,
+    rotation_allowed boolean NOT NULL,
+    CONSTRAINT order_item_revision_length_mm_check CHECK ((length_mm > (0)::numeric)),
+    CONSTRAINT order_item_revision_material_check CHECK (((length(material) >= 1) AND (length(material) <= 100))),
+    CONSTRAINT order_item_revision_position_check CHECK (("position" >= 0)),
+    CONSTRAINT order_item_revision_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT order_item_revision_revision_check CHECK ((revision > 0)),
+    CONSTRAINT order_item_revision_thickness_mm_check CHECK ((thickness_mm > (0)::numeric)),
+    CONSTRAINT order_item_revision_width_mm_check CHECK ((width_mm > (0)::numeric))
+);
+
+ALTER TABLE ONLY ordering.order_item_revision FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.order_item_revision OWNER TO shearpath_migrator;
+
 CREATE TABLE platform.idempotency_key (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
     key text NOT NULL,
@@ -250,6 +358,27 @@ ALTER TABLE ONLY ledger.stock_txn
 ALTER TABLE ONLY ledger.transfer
     ADD CONSTRAINT transfer_pkey PRIMARY KEY (workspace_id, id);
 
+ALTER TABLE ONLY ordering.external_id_map
+    ADD CONSTRAINT external_id_map_workspace_id_source_system_kind_source_orde_key UNIQUE NULLS NOT DISTINCT (workspace_id, source_system, kind, source_order_id, source_line_id, source_revision);
+
+ALTER TABLE ONLY ordering.import_batch
+    ADD CONSTRAINT import_batch_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ordering.import_record
+    ADD CONSTRAINT import_record_pkey PRIMARY KEY (workspace_id, import_id, "position");
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_workspace_id_order_id_position_revision_key UNIQUE (workspace_id, order_id, "position", revision);
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_workspace_id_order_item_id_revision_key UNIQUE (workspace_id, order_item_id, revision);
+
+ALTER TABLE ONLY ordering."order"
+    ADD CONSTRAINT order_pkey PRIMARY KEY (workspace_id, id);
+
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
 
@@ -268,6 +397,8 @@ ALTER TABLE ONLY public.schema_migrations
 CREATE INDEX reservation_lot ON inventory.reservation USING btree (workspace_id, lot_id);
 
 CREATE INDEX stock_line_txn ON ledger.stock_line USING btree (workspace_id, txn_id);
+
+CREATE INDEX external_id_map_internal ON ordering.external_id_map USING btree (workspace_id, internal_id);
 
 CREATE INDEX outbox_event_unnumbered ON platform.outbox_event USING btree (id) WHERE (publication_seq IS NULL);
 
@@ -324,6 +455,24 @@ ALTER TABLE ONLY ledger.transfer
 ALTER TABLE ONLY ledger.transfer
     ADD CONSTRAINT transfer_workspace_id_transit_location_id_fkey FOREIGN KEY (workspace_id, transit_location_id) REFERENCES ledger.location(workspace_id, id);
 
+ALTER TABLE ONLY ordering.external_id_map
+    ADD CONSTRAINT external_id_map_workspace_id_import_id_fkey FOREIGN KEY (workspace_id, import_id) REFERENCES ordering.import_batch(workspace_id, id);
+
+ALTER TABLE ONLY ordering.import_batch
+    ADD CONSTRAINT import_batch_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY ordering.import_record
+    ADD CONSTRAINT import_record_workspace_id_import_id_fkey FOREIGN KEY (workspace_id, import_id) REFERENCES ordering.import_batch(workspace_id, id);
+
+ALTER TABLE ONLY ordering.import_record
+    ADD CONSTRAINT import_record_workspace_id_order_id_fkey FOREIGN KEY (workspace_id, order_id) REFERENCES ordering."order"(workspace_id, id);
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_workspace_id_order_id_fkey FOREIGN KEY (workspace_id, order_id) REFERENCES ordering."order"(workspace_id, id);
+
+ALTER TABLE ONLY ordering."order"
+    ADD CONSTRAINT order_workspace_id_import_id_fkey FOREIGN KEY (workspace_id, import_id) REFERENCES ordering.import_batch(workspace_id, id);
+
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
 
@@ -362,6 +511,26 @@ CREATE POLICY workspace_isolation ON ledger.stock_txn USING ((workspace_id = pla
 
 CREATE POLICY workspace_isolation ON ledger.transfer USING ((workspace_id = platform.current_workspace_id()));
 
+ALTER TABLE ordering.external_id_map ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_batch ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_record ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering."order" ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.order_item_revision ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON ordering.external_id_map USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering.import_batch USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering.import_record USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering."order" USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering.order_item_revision USING ((workspace_id = platform.current_workspace_id()));
+
 CREATE POLICY demo_visible ON platform.workspace FOR SELECT TO shearpath_app USING ((fictional AND (retired_at IS NULL)));
 
 ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
@@ -383,6 +552,9 @@ GRANT USAGE ON SCHEMA inventory TO shearpath_readonly;
 
 GRANT USAGE ON SCHEMA ledger TO shearpath_app;
 GRANT USAGE ON SCHEMA ledger TO shearpath_readonly;
+
+GRANT USAGE ON SCHEMA ordering TO shearpath_app;
+GRANT USAGE ON SCHEMA ordering TO shearpath_readonly;
 
 GRANT USAGE ON SCHEMA platform TO shearpath_app;
 GRANT USAGE ON SCHEMA platform TO shearpath_events;
@@ -431,6 +603,27 @@ GRANT UPDATE(state) ON TABLE ledger.transfer TO shearpath_app;
 GRANT UPDATE(received_quantity) ON TABLE ledger.transfer TO shearpath_app;
 
 GRANT UPDATE(dispatched_at) ON TABLE ledger.transfer TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.external_id_map TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.external_id_map TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.import_batch TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.import_batch TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.import_record TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.import_record TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering."order" TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering."order" TO shearpath_app;
+
+GRANT UPDATE(status) ON TABLE ordering."order" TO shearpath_app;
+
+GRANT UPDATE(decided_at) ON TABLE ordering."order" TO shearpath_app;
+
+GRANT UPDATE(decision_note) ON TABLE ordering."order" TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.order_item_revision TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.order_item_revision TO shearpath_app;
 
 GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
 GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;

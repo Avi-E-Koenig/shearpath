@@ -23,6 +23,13 @@ export class ReceiveTransferRequest extends createZodDto(contracts.ReceiveTransf
 export class ReceiveTransferResponse extends createZodDto(contracts.ReceiveTransferResponse) {}
 export class IssueReservationRequest extends createZodDto(contracts.IssueReservationRequest) {}
 export class IssueReservationResponse extends createZodDto(contracts.IssueReservationResponse) {}
+export class ImportOrdersRequest extends createZodDto(contracts.ImportOrdersRequest) {}
+export class ImportOrdersResponse extends createZodDto(contracts.ImportOrdersResponse) {}
+export class OrderImport extends createZodDto(contracts.OrderImport) {}
+export class Order extends createZodDto(contracts.Order) {}
+export class OrderList extends createZodDto(contracts.OrderList) {}
+export class DecideOrderRequest extends createZodDto(contracts.DecideOrderRequest) {}
+export class DecideOrderResponse extends createZodDto(contracts.DecideOrderResponse) {}
 export class Problem extends createZodDto(contracts.Problem) {}
 
 /** A header's OpenAPI schema from the zod schema that parses it. */
