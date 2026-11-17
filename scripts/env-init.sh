@@ -10,6 +10,17 @@ cd "$(dirname "$0")/.."
 pw() { node -e "console.log(require('node:crypto').randomBytes(16).toString('hex'))"; }
 
 umask 077
+# Every checkout of this repository shares one Compose project (`name: shearpath`), so one
+# PostgreSQL volume, whose superuser password is fixed when the volume is first created. A git
+# worktree therefore links its .env to the main checkout's, so all of them use the same passwords;
+# the loop below then writes through the link. An existing .env is left as it is.
+if [[ ! -e .env && ! -L .env ]]; then
+  main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  if [[ -n $main && $main != "$(pwd -P)" ]]; then
+    ln -s "$main/.env" .env
+    echo "linked .env to the main checkout's: $main/.env"
+  fi
+fi
 touch .env
 # A file without a final newline would glue the first new line onto its last one.
 if [[ -s .env && $(tail -c1 .env) != '' ]]; then echo >> .env; fi
