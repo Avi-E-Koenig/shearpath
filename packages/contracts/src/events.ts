@@ -58,6 +58,22 @@ export const StockIssuedV1 = z.object({
   sheets: Sheets,
 });
 
+/** An order from upstream passed validation and awaits the order approver (Ordering, Order Import). */
+export const OrderImportedV1 = z.object({
+  orderId: Id,
+  importId: Id,
+  sourceSystem: z.string().min(1),
+  sourceOrderId: z.string().min(1),
+  sourceRevision: z.string().min(1),
+  items: z.array(z.object({ orderItemId: Id, revision: z.number().int().positive(), quantity: z.number().int().positive() })).min(1),
+});
+
+/** The order approver accepted an order: its items are now plannable demand (Ordering, Order Approval). */
+export const OrderApprovedV1 = z.object({ orderId: Id, note: z.string().min(1).optional() });
+
+/** The order approver rejected an order: none of its items will be planned (Ordering, Order Approval). */
+export const OrderRejectedV1 = z.object({ orderId: Id, note: z.string().min(1).optional() });
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -66,6 +82,9 @@ export const eventSchemas = {
   TransferDispatched: { 1: TransferDispatchedV1 },
   TransferReceived: { 1: TransferReceivedV1 },
   StockIssued: { 1: StockIssuedV1 },
+  OrderImported: { 1: OrderImportedV1 },
+  OrderApproved: { 1: OrderApprovedV1 },
+  OrderRejected: { 1: OrderRejectedV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;

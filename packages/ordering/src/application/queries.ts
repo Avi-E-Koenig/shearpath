@@ -1,0 +1,12 @@
+import { DomainRefusal, type WorkspaceTx } from '@shearpath/platform';
+import { type Import, type Order, selectImport, selectOrders } from '../infrastructure/orders-sql.ts';
+
+/** Every order with its status and items, for the order approver's and planner's views. */
+export const listOrders = (tx: WorkspaceTx): Promise<Order[]> => selectOrders(tx);
+
+/** An import's status lookup: its counts and each record's outcome and errors (Order Import). */
+export async function getImport(tx: WorkspaceTx, importId: string): Promise<Import> {
+  const found = await selectImport(tx, importId);
+  if (!found) throw new DomainRefusal({ status: 404, code: 'import-not-found', detail: 'no such import' });
+  return found;
+}

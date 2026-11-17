@@ -1,3 +1,14 @@
 // The Ordering context: import, validation, approval, order items and revisions.
 // Its published API: other packages import only what this file exports (ADR 0016).
-export {};
+export {
+  approveOrder,
+  type DecideOrder,
+  type ImportOrders,
+  importOrders,
+  type ImportRecordResult,
+  type ImportResult,
+  rejectOrder,
+} from './application/commands.ts';
+export { getImport, listOrders } from './application/queries.ts';
+export { type FieldError, validateOrderRecord } from './domain/import-validation.ts';
+export { type Import, type ImportRecord, type Order } from './infrastructure/orders-sql.ts';

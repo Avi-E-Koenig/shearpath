@@ -211,3 +211,73 @@ describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §
     expect(response.body.code).toBe('bad-request');
   });
 });
+
+describe('demo step 2 over REST: import and approve (Order Import, Order Approval)', () => {
+  // The shared demo workspace outlives each test, so each test imports its own source orders.
+  const orderRecord = (sourceOrderId: string) => ({
+    sourceOrderId,
+    sourceRevision: '1',
+    customer: 'Fictional Fabrication Ltd',
+    items: [{ sourceLineId: `${sourceOrderId}-1`, material: 'aluminium', thickness: 2, width: 500, length: 500, unit: 'mm', quantity: 8, rotationAllowed: true }],
+  });
+
+  it('imports orders once per Idempotency-Key, with each record outcome, and lists them pending approval', async () => {
+    const { agent } = await visitor();
+    const id = `O-${randomUUID()}`;
+    const body = { sourceSystem: 'fictional-erp', orders: [orderRecord(id), { ...orderRecord(`${id}-bad`), items: [] }] };
+    const first = await agent.post('/api/v1/ordering/imports').set('Idempotency-Key', `import-${id}`).send(body).expect(201);
+    expect(first.body).toEqual({
+      importId: expect.any(String),
+      records: [
+        { position: 0, sourceOrderId: id, sourceRevision: '1', outcome: 'imported', orderId: expect.any(String), errors: [] },
+        {
+          position: 1,
+          sourceOrderId: `${id}-bad`,
+          sourceRevision: '1',
+          outcome: 'rejected',
+          errors: [{ path: 'items', code: 'no-valid-lines', message: 'the order has no valid lines' }],
+        },
+      ],
+    });
+    const again = await agent.post('/api/v1/ordering/imports').set('Idempotency-Key', `import-${id}`).send(body).expect(201);
+    expect(again.body).toEqual(first.body);
+
+    const status = await agent.get(`/api/v1/ordering/imports/${first.body.importId}`).expect(200);
+    expect(status.body).toMatchObject({ importedCount: 1, duplicateCount: 0, rejectedCount: 1, transport: 'api' });
+    expect(status.body.records[1]).toMatchObject({ outcome: 'rejected', payload: body.orders[1] });
+
+    const orders = await agent.get('/api/v1/ordering/orders').expect(200);
+    expect((orders.body as { sourceOrderId: string }[]).find((order) => order.sourceOrderId === id)).toMatchObject({
+      status: 'pending_approval',
+      items: [{ sourceLineId: `${id}-1`, widthMm: 500, quantity: 8 }],
+    });
+  });
+
+  it('refuses a malformed import envelope as validation-failed, before any record is looked at', async () => {
+    const { agent } = await visitor();
+    const response = await agent.post('/api/v1/ordering/imports').set('Idempotency-Key', 'import-empty').send({ sourceSystem: 'fictional-erp', orders: [] }).expect(400);
+    expect(response.body).toMatchObject({ code: 'validation-failed' });
+  });
+
+  it('approves a pending order, and refuses a second decision with order-not-pending', async () => {
+    const { agent } = await visitor();
+    const id = `O-${randomUUID()}`;
+    const imported = await agent
+      .post('/api/v1/ordering/imports')
+      .set('Idempotency-Key', `import-${id}`)
+      .send({ sourceSystem: 'fictional-erp', orders: [orderRecord(id)] })
+      .expect(201);
+    const orderId = imported.body.records[0].orderId as string;
+
+    const approved = await agent
+      .post(`/api/v1/ordering/orders/${orderId}/approve`)
+      .set('Idempotency-Key', `approve-${id}`)
+      .send({ note: 'confirmed by phone' })
+      .expect(200);
+    expect(approved.body).toEqual({ orderId, status: 'accepted' });
+
+    const rejected = await agent.post(`/api/v1/ordering/orders/${orderId}/reject`).set('Idempotency-Key', `reject-${id}`).send({}).expect(409);
+    expect(rejected.body).toMatchObject({ status: 409, code: 'order-not-pending' });
+    await agent.post(`/api/v1/ordering/orders/${randomUUID()}/approve`).set('Idempotency-Key', `approve-missing-${id}`).send({}).expect(404);
+  });
+});
