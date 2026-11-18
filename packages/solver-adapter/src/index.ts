@@ -18,3 +18,4 @@ export {
   validateLayout,
 } from './domain/validate-layout.ts';
 export { type CutAllowances, precomputedLayout } from './domain/precomputed.ts';
+export { expectedSheets, solverInput, type SolverInstance } from './domain/solver-input.ts';

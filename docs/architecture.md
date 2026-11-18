@@ -169,6 +169,14 @@ sequenceDiagram
 - **Failure handling.** A lease expires if a worker dies, and the job requeues, with capped attempts. Each claim issues a new attempt token. Lease renewal and completion are conditional on the current token, so a worker that lost its lease can't renew it or save a result. A run that ends early keeps its best valid layout and records why it ended. Only "no valid layout" fails the job. No stock is touched at any point ([ADR 0005](adr/0005-solver-behind-validated-adapter.md)).
 - **The demo's precomputed layout** is a `layout_candidate` with `source = precomputed`. PackingSolver's pinned certificate ships with `solver-adapter`; when a new cutting job's sheet, profile and demand match it exactly, it becomes the job's first candidate, validated the same way as a live result. "Re-solve" queues a normal solve job ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)).
 - **The solver commit** is pinned and recorded with every candidate ([Solver Version Pin](<../vault/concepts/Solver Version Pin.md>)).
+- **Release A's runner** (#34):
+  - An idle worker polls the queue every `SOLVER_POLL_MS` (1 s) rather than waiting for `NOTIFY`.
+  - Memory is one worker-wide limit for now (`SOLVER_MEMORY_MB`, which PackingSolver enforces itself), not set per request; the container's `mem_limit` caps all its solves together.
+  - The cap is the request's `timeLimitSeconds` if the planner set one, otherwise the job's size class (120, 300 or 900 s, Quiet-Period Stop). The worker kills the solver 15 s past the cap, or when the quiet-period rule says the search went quiet.
+  - A crash keeps the last certificate if it passes validation (stop reason `crashed`); after any stop but a quiet one or a clean exit, an invalid certificate may be half-written, so the attempt is retried instead of failing the job.
+  - A worker shutting down gives its jobs back without counting the attempt. A solver binary that won't start stops the worker claiming and fails its health check.
+  - Live solves are refused for profiles with kerf or edge trim until validation checks them.
+  - The live solve runs in CI's separate, non-required Live solve job (`pnpm test:live`).
 
 ## 6. Cross-cutting concerns
 

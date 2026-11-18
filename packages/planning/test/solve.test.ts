@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { failureText, solveSettings } from '../src/domain/solve.ts';
 
 describe('solve settings (Quiet-Period Stop)', () => {
-  it('fills in the defaults by mode: a minute for an interactive solve, ten for a background one', () => {
-    expect(solveSettings({})).toEqual({ mode: 'interactive', stopMethod: 'auto', timeLimitSeconds: 60 });
-    expect(solveSettings({ mode: 'background' })).toEqual({ mode: 'background', stopMethod: 'auto', timeLimitSeconds: 600 });
+  it('fills in the defaults, and leaves the cap to the job’s size unless the planner set one', () => {
+    expect(solveSettings({})).toEqual({ mode: 'interactive', stopMethod: 'auto' });
+    expect(solveSettings({ mode: 'background' })).toEqual({ mode: 'background', stopMethod: 'auto' });
   });
 
   it('keeps what the planner asked for', () => {

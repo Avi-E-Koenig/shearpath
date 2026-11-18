@@ -46,7 +46,7 @@ const SolveJobRow = z.object({
   attempts: z.number().int().nonnegative(),
   settings: SettingsRow,
   candidateId: absentIfNull(z.uuid()),
-  stopReason: absentIfNull(z.enum(['finished', 'quiet-period', 'time-limit', 'memory-limit'])),
+  stopReason: absentIfNull(z.enum(['finished', 'quiet-period', 'time-limit', 'memory-limit', 'crashed'])),
   solverCommit: absentIfNull(z.string()),
   failure: absentIfNull(z.string()),
   createdAt: Timestamp,
@@ -161,10 +161,15 @@ export async function markFailed(tx: Transaction, job: { workspaceId: string; id
   `);
 }
 
-/** Puts a job back in the queue after an attempt that ended without a result. */
-export async function markRequeued(tx: WorkspaceTx, job: { workspaceId: string; id: string }): Promise<void> {
+/**
+ * Puts a job back in the queue after an attempt that ended without a result. An attempt the
+ * worker gave back unfinished (it was shutting down) doesn't count against the job's attempts.
+ */
+export async function markRequeued(tx: WorkspaceTx, job: { workspaceId: string; id: string; countAttempt: boolean }): Promise<void> {
   await tx.query(sql`
-    update planning.solve_job set state = 'queued', attempt_token = null, lease_expires_at = null
+    update planning.solve_job
+    set state = 'queued', attempt_token = null, lease_expires_at = null,
+        attempts = attempts - ${job.countAttempt ? 0 : 1}
     where workspace_id = ${job.workspaceId} and id = ${job.id}
   `);
 }

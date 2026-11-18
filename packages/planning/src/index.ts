@@ -16,8 +16,10 @@ export {
   claimSolveJob,
   type ClaimedSolve,
   completeSolveJob,
+  failSolveJob,
   renewSolveLease,
   requestSolve,
+  releaseSolveAttempt,
   type SolveAttempt,
   type SolveOutcome,
 } from './application/solve.ts';

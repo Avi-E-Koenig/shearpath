@@ -385,7 +385,7 @@ CREATE TABLE planning.solve_job (
     CONSTRAINT solve_job_settings_check CHECK ((jsonb_typeof(settings) = 'object'::text)),
     CONSTRAINT solve_job_solver_commit_check CHECK ((solver_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT solve_job_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text]))),
-    CONSTRAINT solve_job_stop_reason_check CHECK ((stop_reason = ANY (ARRAY['finished'::text, 'quiet-period'::text, 'time-limit'::text, 'memory-limit'::text])))
+    CONSTRAINT solve_job_stop_reason_check CHECK ((stop_reason = ANY (ARRAY['finished'::text, 'quiet-period'::text, 'time-limit'::text, 'memory-limit'::text, 'crashed'::text])))
 );
 
 ALTER TABLE ONLY planning.solve_job FORCE ROW LEVEL SECURITY;

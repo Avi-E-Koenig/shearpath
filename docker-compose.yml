@@ -87,9 +87,15 @@ services:
       <<: *database
       HEALTH_PORT: 8081
       SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
+      SOLVER_MEMORY_MB: ${SOLVER_MEMORY_MB:-1024}
+      SOLVER_POLL_MS: ${SOLVER_POLL_MS:-1000}
+      SOLVER_LEASE_SECONDS: ${SOLVER_LEASE_SECONDS:-30}
       DB_USER: shearpath_solver
       DB_PASSWORD: ${SOLVER_DB_PASSWORD:?}
     depends_on: *needs-postgres
+    # The container's limit caps all its solves together (ADR 0010): each solve's own limit times
+    # SOLVER_CONCURRENCY, plus room for Node.
+    mem_limit: ${SOLVER_WORKER_MEMORY:-1536m}
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

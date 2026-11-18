@@ -34,6 +34,8 @@ Evidence from the public benchmarks (step 4, E5):
 | Medium (6–50) | W = 60 s, k = 1, cap 300 s |
 | Large (> 50) | run at least ~300 s, then W = 60 s, k = 1, cap 900 s |
 
+A cap the planner sets on the request wins over the table's, and a large job's minimum run shrinks to fit under it. `quiet` keeps the window but drops the minimum run; `fixed` runs to the cap. The worker measures quiet time on its own clock, from when it reads each improvement.
+
 For large jobs this is about 3× the solver time (about 4 extra minutes each) for about 1 sheet-equivalent across 12 jobs. The minimum should be a setting driven by material value: keep searching while expected material saved × material price is worth more than solver time plus the planner's wait. Caveat: in this data size and problem type are tangled (all the large instances are mixed-size).
 
 ## Known weakness

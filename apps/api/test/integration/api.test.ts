@@ -325,7 +325,7 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
       cuttingJobId,
       solveJobId: expect.any(String),
       state: 'queued',
-      settings: { mode: 'background', stopMethod: 'auto', timeLimitSeconds: 600 },
+      settings: { mode: 'background', stopMethod: 'auto' },
     });
     expect((await solve().expect(202)).body).toEqual(queued.body);
     const twice = await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-again-${id}`).send({}).expect(409);

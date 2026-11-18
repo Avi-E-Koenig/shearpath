@@ -12,9 +12,11 @@ import {
   completeSolveJob,
   createCuttingJob,
   createCuttingProfile,
+  failSolveJob,
   getCuttingJob,
   MAX_SOLVE_ATTEMPTS,
   releaseCuttingJob,
+  releaseSolveAttempt,
   renewSolveLease,
   requestSolve,
 } from '../../src/index.ts';
@@ -88,7 +90,7 @@ describe('requesting a live solve (demo step 3, re-solve)', () => {
     const { workspace, run, cuttingJobId, panels, blanks } = await draftJob();
 
     const { solveJobId, settings } = await run((tx) => requestSolve(tx, { cuttingJobId }));
-    expect(settings).toEqual({ mode: 'interactive', stopMethod: 'auto', timeLimitSeconds: 60 });
+    expect(settings).toEqual({ mode: 'interactive', stopMethod: 'auto' });
     expect((await run((tx) => getCuttingJob(tx, cuttingJobId))).solves).toEqual([
       { id: solveJobId, state: 'queued', attempts: 0, settings, createdAt: expect.any(String) },
     ]);
@@ -109,7 +111,7 @@ describe('requesting a live solve (demo step 3, re-solve)', () => {
   it('refuses a second solve while one is open, a solve of a released job, and one of no job', async () => {
     const { draftJob } = await database();
     const draft = await draftJob();
-    const { settings } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId, settings: { mode: 'background' } }));
+    const { settings } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId, settings: { mode: 'background', timeLimitSeconds: 600 } }));
     expect(settings).toEqual({ mode: 'background', stopMethod: 'auto', timeLimitSeconds: 600 });
     expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('solve-in-progress');
     expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: crypto.randomUUID() })))).toBe('cutting-job-not-found');
@@ -132,6 +134,13 @@ describe('what a solve may be asked of', () => {
     const { lotId } = (await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId)));
     await draft.run((tx) => reserve(tx, { lotId, sheets: 10, cuttingJobId: crypto.randomUUID() }));
     expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('lot-has-no-free-sheets');
+  });
+
+  it('refuses a solve for a profile with kerf or edge trim, which validation can’t check yet', async () => {
+    const { db, draftJob } = await database();
+    const draft = await draftJob();
+    await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = 3 WHERE workspace_id = '${draft.workspace}'`);
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('profile-not-supported');
   });
 
   it('refuses a solve once the demand it planned is no longer accepted', async () => {
@@ -260,6 +269,30 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     expect(await events(draft.workspace, 'SolveFailed')).toEqual([
       expect.objectContaining({ failure: `no result after ${MAX_SOLVE_ATTEMPTS} attempts: the last attempt's worker stopped renewing its lease` }),
     ]);
+  });
+
+  it('takes back an attempt given up for a shutdown without counting it', async () => {
+    const { solver, draftJob } = await database();
+    const draft = await draftJob();
+    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    for (let restart = 0; restart < MAX_SOLVE_ATTEMPTS + 1; restart++) {
+      const claimed = (await claimSolveJob(solver, lease))!;
+      expect(claimed.attempt).toBe(1);
+      expect(await releaseSolveAttempt(solver, claimed)).toBe('released');
+      expect(await releaseSolveAttempt(solver, claimed)).toBe('superseded');
+    }
+    expect((await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId))).solves).toEqual([expect.objectContaining({ state: 'queued', attempts: 0 })]);
+  });
+
+  it('fails the job at once when the solver ran as asked and found no layout', async () => {
+    const { solver, draftJob, events } = await database();
+    const draft = await draftJob();
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    const claimed = (await claimSolveJob(solver, lease))!;
+    const failure = 'the solver found no layout (time-limit)';
+    expect(await failSolveJob(solver, { ...claimed, failure })).toBe('failed');
+    expect(await failSolveJob(solver, { ...claimed, failure })).toBe('superseded');
+    expect(await events(draft.workspace, 'SolveFailed')).toEqual([{ cuttingJobId: draft.cuttingJobId, solveJobId, failure }]);
   });
 
   it('fails the job when the result is not a valid layout, and saves no candidate', async () => {
