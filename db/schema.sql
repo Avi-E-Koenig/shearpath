@@ -415,6 +415,15 @@ ALTER TABLE ONLY planning.work_order_revision FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE planning.work_order_revision OWNER TO shearpath_migrator;
 
+CREATE TABLE platform.consumer_checkpoint (
+    consumer text NOT NULL,
+    publication_seq bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT consumer_checkpoint_consumer_check CHECK ((consumer ~ '^[a-z][a-z-]*$'::text)),
+    CONSTRAINT consumer_checkpoint_publication_seq_check CHECK ((publication_seq >= 0))
+);
+
+ALTER TABLE platform.consumer_checkpoint OWNER TO shearpath_migrator;
+
 CREATE TABLE platform.idempotency_key (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
     key text NOT NULL,
@@ -637,6 +646,9 @@ ALTER TABLE ONLY planning.work_order_revision
 
 ALTER TABLE ONLY planning.work_order_revision
     ADD CONSTRAINT work_order_revision_workspace_id_work_order_id_revision_key UNIQUE (workspace_id, work_order_id, revision);
+
+ALTER TABLE ONLY platform.consumer_checkpoint
+    ADD CONSTRAINT consumer_checkpoint_pkey PRIMARY KEY (consumer);
 
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
@@ -1093,6 +1105,11 @@ GRANT UPDATE(finished_at) ON TABLE planning.solve_job TO shearpath_solver;
 
 GRANT SELECT ON TABLE planning.work_order_revision TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE planning.work_order_revision TO shearpath_app;
+
+GRANT SELECT ON TABLE platform.consumer_checkpoint TO shearpath_events;
+GRANT SELECT ON TABLE platform.consumer_checkpoint TO shearpath_readonly;
+
+GRANT UPDATE(publication_seq) ON TABLE platform.consumer_checkpoint TO shearpath_events;
 
 GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
 GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;

@@ -23,6 +23,7 @@ export {
   TransferDispatchedV1,
   TransferReceivedV1,
 } from './events.ts';
+export { LiveEnvelope, type LiveTopic, liveTopics } from './live.ts';
 export { apiProblemCodes, IdempotencyKey, Problem, ProblemCode } from './problem.ts';
 export {
   Balance,
