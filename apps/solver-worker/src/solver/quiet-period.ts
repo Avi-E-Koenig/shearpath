@@ -2,8 +2,8 @@ import type { SolveSettings } from '@shearpath/planning';
 
 // The quiet-period stop (vault: Quiet-Period Stop): once a layout exists, stop when nothing better
 // has come for max(W, k × t_last), t_last being when the last improvement came. Before the first
-// layout the clock doesn't run. The window depends on the job's expected sheets; large jobs also
-// run a minimum time, because their late gains come after long quiet stretches.
+// layout the clock doesn't run. The window, a minimum run and the cap depend on the job's expected
+// sheets; large jobs run a minimum time, because their late gains come after long quiet stretches.
 
 export interface StopPlan {
   /** W: the shortest quiet window, in seconds. */
@@ -18,17 +18,28 @@ export interface StopPlan {
   readonly quiet: boolean;
 }
 
-/** The plan for a job of this size under these settings. The cap is always the request's. */
-export function stopPlan(expectedSheets: number, settings: SolveSettings): StopPlan {
-  const capSeconds = settings.timeLimitSeconds;
-  if (settings.stopMethod === 'fixed') return { windowSeconds: capSeconds, factor: 1, minimumSeconds: capSeconds, capSeconds, quiet: false };
-  if (settings.stopMethod === 'quiet') return { windowSeconds: 60, factor: 1, minimumSeconds: 0, capSeconds, quiet: true };
-  if (expectedSheets <= 5) return { windowSeconds: 30, factor: 1, minimumSeconds: 0, capSeconds, quiet: true };
-  if (expectedSheets <= 50) return { windowSeconds: 60, factor: 1, minimumSeconds: 0, capSeconds, quiet: true };
-  return { windowSeconds: 60, factor: 1, minimumSeconds: 300, capSeconds, quiet: true };
+/** The vault's table: small (≤ 5 expected sheets), medium (6–50) and large jobs. */
+function bySize(expectedSheets: number) {
+  if (expectedSheets <= 5) return { windowSeconds: 30, minimumSeconds: 0, capSeconds: 120 };
+  if (expectedSheets <= 50) return { windowSeconds: 60, minimumSeconds: 0, capSeconds: 300 };
+  return { windowSeconds: 60, minimumSeconds: 300, capSeconds: 900 };
 }
 
-/** Whether to stop now, `elapsedSeconds` into the run, given when the last improvement came (if any). */
+/**
+ * The plan for a job of this size under these settings. A cap the planner set wins over the
+ * table's, and the minimum run shrinks to fit under it.
+ */
+export function stopPlan(expectedSheets: number, settings: SolveSettings): StopPlan {
+  const size = bySize(expectedSheets);
+  const capSeconds = settings.timeLimitSeconds ?? size.capSeconds;
+  const minimumSeconds = settings.stopMethod === 'auto' ? Math.min(size.minimumSeconds, capSeconds) : 0;
+  return { windowSeconds: size.windowSeconds, factor: 1, minimumSeconds, capSeconds, quiet: settings.stopMethod !== 'fixed' };
+}
+
+/**
+ * Whether to stop now, `elapsedSeconds` into the run, given when the last improvement came (if
+ * any), both on the worker's clock.
+ */
 export function quietLongEnough(plan: StopPlan, elapsedSeconds: number, lastImprovementSeconds: number | undefined): boolean {
   if (!plan.quiet || lastImprovementSeconds === undefined || elapsedSeconds < plan.minimumSeconds) return false;
   const window = Math.max(plan.windowSeconds, plan.factor * lastImprovementSeconds);

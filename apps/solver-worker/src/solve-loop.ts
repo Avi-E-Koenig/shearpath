@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import {
   abandonSolveAttempt,
@@ -5,6 +6,7 @@ import {
   claimSolveJob,
   completeSolveJob,
   failSolveJob,
+  releaseSolveAttempt,
   renewSolveLease,
 } from '@shearpath/planning';
 import type { Database } from '@shearpath/platform';
@@ -23,7 +25,8 @@ export interface SolverSetup {
  * Claims solve jobs and runs them (ADR 0010): up to SOLVER_CONCURRENCY at once, each under a lease
  * it renews while the solver runs. A renewal refused means another attempt holds the job, so the
  * solve is stopped and its result dropped. On shutdown the running solves stop and their jobs go
- * back to the queue.
+ * back to the queue, the attempt uncounted. A solver that won't start stops the loop and fails the
+ * worker's health check: the image is broken, not the jobs.
  */
 @Injectable()
 export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -32,6 +35,8 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
   private readonly running = new Set<Promise<void>>();
   private readonly stopping = new AbortController();
   private loop?: Promise<void>;
+  /** Why the loop stopped claiming, when the solver couldn't be started. */
+  broken?: string;
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
@@ -48,11 +53,6 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
     await Promise.allSettled(this.running);
   }
 
-  /** Waits until every solve started so far has settled: for tests. */
-  async idle() {
-    while (this.running.size > 0) await Promise.allSettled(this.running);
-  }
-
   private async claimForever() {
     const { signal } = this.stopping;
     while (!signal.aborted) {
@@ -64,12 +64,17 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
           this.logger.error(`claiming a solve job failed: ${(error as Error).message}`);
         }
       }
+      if (claimed && signal.aborted) {
+        // Shutdown began while the claim was in flight: give the job straight back.
+        await releaseSolveAttempt(this.db, claimed).catch(() => undefined);
+        break;
+      }
       if (claimed) {
         const solve = this.solve(claimed).finally(() => this.running.delete(solve));
         this.running.add(solve);
         continue;
       }
-      await sleep(this.config.SOLVER_POLL_MS, signal);
+      await sleep(this.config.SOLVER_POLL_MS, undefined, { signal }).catch(() => undefined);
     }
   }
 
@@ -103,9 +108,16 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
       clearInterval(renewal);
       if (result.kind === 'aborted') {
         if (this.stopping.signal.aborted) {
-          const outcome = await abandonSolveAttempt(this.db, { ...claimed, reason: 'the worker shutting down' });
+          const outcome = await releaseSolveAttempt(this.db, claimed);
           this.logger.log(`${job}: stopped for shutdown, ${outcome}`);
         }
+        return;
+      }
+      if (result.kind === 'unavailable') {
+        await releaseSolveAttempt(this.db, claimed);
+        this.broken = result.reason;
+        this.logger.error(`${job}: ${result.reason}; the worker stops claiming solve jobs`);
+        this.stopping.abort();
         return;
       }
       if (result.kind === 'nothing') {
@@ -134,15 +146,3 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
     }
   }
 }
-
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done);
-  });

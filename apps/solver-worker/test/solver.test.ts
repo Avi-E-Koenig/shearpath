@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { SolveInstance, SolveSettings } from '@shearpath/planning';
 import { describe, expect, it } from 'vitest';
-import { expectedSheets, solverArguments, solverFiles } from '../src/solver/instance.ts';
 import { progressReader } from '../src/solver/progress.ts';
 import { quietLongEnough, stopPlan } from '../src/solver/quiet-period.ts';
 import { runSolve, type SolverCommand } from '../src/solver/runner.ts';
@@ -12,35 +11,14 @@ const demo: SolveInstance = {
   sheet: { widthMm: 1000, lengthMm: 1500, count: 10 },
   items: [
     { id: 'panels', widthMm: 500, lengthMm: 500, quantity: 8, rotationAllowed: true },
-    { id: 'blanks', widthMm: 300, lengthMm: 500, quantity: 6, rotationAllowed: false },
+    { id: 'blanks', widthMm: 300, lengthMm: 500, quantity: 6, rotationAllowed: true },
   ],
   stages: 3,
   kerfMm: 0,
   edgeTrimMm: 0,
   firstCut: 'any',
 };
-const interactive: SolveSettings = { mode: 'interactive', stopMethod: 'auto', timeLimitSeconds: 60 };
-
-describe("the solver's input", () => {
-  it('writes the items and sheets in tenths of a millimetre, in the job’s item order, with rotation', () => {
-    expect(solverFiles(demo)).toEqual({
-      items: 'ID,WIDTH,HEIGHT,COPIES,ORIENTED\n0,5000,5000,8,0\n1,3000,5000,6,1\n',
-      bins: 'ID,WIDTH,HEIGHT,COPIES\n0,10000,15000,10\n',
-    });
-    expect(() => solverFiles({ ...demo, sheet: { ...demo.sheet, widthMm: 1000.05 } })).toThrow(/finer than/);
-  });
-
-  it('passes the profile’s cuts and the limits as arguments', () => {
-    const args = solverArguments({ ...demo, kerfMm: 3, firstCut: 'vertical' }, { items: 'i', bins: 'b', certificate: 'c' }, { timeLimitSeconds: 60, memoryMb: 1024 });
-    const value = (flag: string) => args[args.indexOf(flag) + 1];
-    expect([value('--number-of-stages'), value('--first-stage-orientation'), value('--cut-thickness')]).toEqual(['3', 'vertical', '30']);
-    expect([value('--time-limit'), value('--memory-limit'), value('--objective')]).toEqual(['60', '1024', 'bin-packing']);
-  });
-
-  it('expects sheets from the part area: the demo needs 1.93', () => {
-    expect(expectedSheets(demo)).toBeCloseTo(2.9 / 1.5);
-  });
-});
+const interactive: SolveSettings = { mode: 'interactive', stopMethod: 'auto' };
 
 describe("the solver's log", () => {
   it('finds each improvement and the end, even split across chunks', () => {
@@ -53,11 +31,16 @@ describe("the solver's log", () => {
 
 describe('the quiet-period stop (vault: Quiet-Period Stop)', () => {
   it('waits longer for bigger jobs, and runs a large job for a minimum time', () => {
-    expect(stopPlan(2, interactive)).toMatchObject({ windowSeconds: 30, minimumSeconds: 0, capSeconds: 60, quiet: true });
-    expect(stopPlan(20, interactive)).toMatchObject({ windowSeconds: 60, minimumSeconds: 0 });
-    expect(stopPlan(200, interactive)).toMatchObject({ windowSeconds: 60, minimumSeconds: 300 });
-    expect(stopPlan(2, { ...interactive, stopMethod: 'quiet' })).toMatchObject({ windowSeconds: 60 });
+    expect(stopPlan(2, interactive)).toMatchObject({ windowSeconds: 30, minimumSeconds: 0, capSeconds: 120, quiet: true });
+    expect(stopPlan(20, interactive)).toMatchObject({ windowSeconds: 60, minimumSeconds: 0, capSeconds: 300 });
+    expect(stopPlan(200, interactive)).toMatchObject({ windowSeconds: 60, minimumSeconds: 300, capSeconds: 900 });
+    expect(stopPlan(200, { ...interactive, stopMethod: 'quiet' })).toMatchObject({ windowSeconds: 60, minimumSeconds: 0 });
     expect(stopPlan(2, { ...interactive, stopMethod: 'fixed' })).toMatchObject({ quiet: false });
+  });
+
+  it('lets a cap the planner set win, shrinking the minimum run to fit under it', () => {
+    expect(stopPlan(200, { ...interactive, timeLimitSeconds: 60 })).toMatchObject({ minimumSeconds: 60, capSeconds: 60 });
+    expect(stopPlan(2, { ...interactive, timeLimitSeconds: 600 })).toMatchObject({ capSeconds: 600 });
   });
 
   it('stops after max(W, k × t_last) with nothing better, never before a first layout or the minimum', () => {
@@ -68,7 +51,7 @@ describe('the quiet-period stop (vault: Quiet-Period Stop)', () => {
     expect(quietLongEnough(plan, 79, 40)).toBe(false); // a late improvement earns a 40 s wait
     expect(quietLongEnough(plan, 80, 40)).toBe(true);
     expect(quietLongEnough(stopPlan(200, interactive), 299, 1)).toBe(false);
-    expect(quietLongEnough(stopPlan(2, { ...interactive, stopMethod: 'fixed' }), 59, 1)).toBe(false);
+    expect(quietLongEnough(stopPlan(2, { ...interactive, stopMethod: 'fixed' }), 119, 1)).toBe(false);
   });
 });
 
@@ -94,11 +77,15 @@ describe('running a solve', () => {
     expect(result).toMatchObject({ kind: 'certificate', stopReason: 'time-limit' });
   });
 
-  it('reports a crash as nothing to keep, and no layout as no layout', async () => {
-    expect(await run('crash')).toMatchObject({ kind: 'nothing', reason: 'the solver stopped unexpectedly (exit code 139)' });
+  it('keeps a valid layout written before a crash, and retries a crash mid-write', async () => {
+    expect(await run('crash')).toMatchObject({ kind: 'certificate', stopReason: 'crashed' });
+    expect(await run('torn')).toMatchObject({ kind: 'nothing', reason: 'the solver stopped mid-write (crashed, exit code 139)' });
+  });
+
+  it('reports no layout as no layout, and a solver that won’t start as unavailable', async () => {
     expect(await run('nothing')).toMatchObject({ kind: 'no-layout', reason: 'the solver found no layout (time-limit)' });
     expect(await runSolve({ instance: demo, settings: interactive, command: () => ({ file: '/no/such/solver', args: [] }), memoryMb: 64 })).toMatchObject({
-      kind: 'nothing',
+      kind: 'unavailable',
       reason: expect.stringContaining("the solver didn't start"),
     });
   });

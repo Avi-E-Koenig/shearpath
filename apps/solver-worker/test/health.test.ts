@@ -37,4 +37,23 @@ describe('solver-worker health', () => {
     }
     await expect(fetch(`http://127.0.0.1:${port}/health`)).rejects.toThrow();
   });
+
+  it('reports unhealthy once the solver failed to start', async () => {
+    vi.stubEnv('HEALTH_PORT', '0');
+    const db = { query: () => Promise.resolve([]), end: () => Promise.resolve() } as unknown as Database;
+    const module = await Test.createTestingModule({ imports: [WorkerModule] })
+      .overrideProvider(DATABASE)
+      .useValue(db)
+      .overrideProvider(SOLVER)
+      .useValue({})
+      .overrideProvider(SolveLoop)
+      .useValue({ broken: "the solver didn't start: spawn ENOENT" })
+      .compile();
+    await module.init();
+    try {
+      expect((await fetch(`http://127.0.0.1:${module.get(WorkerHealth).port}/health`)).status).toBe(503);
+    } finally {
+      await module.close();
+    }
+  });
 });

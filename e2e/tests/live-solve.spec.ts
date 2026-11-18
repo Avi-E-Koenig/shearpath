@@ -3,9 +3,10 @@ import { expect, type APIRequestContext, test } from '@playwright/test';
 
 // The live-solve smoke test (#34, ADR 0009, ADR 0010): through the proxy, the api queues a re-solve
 // of the two-order demo job, solver-worker claims it, runs the pinned PackingSolver in its own
-// container, and the solver's layout appears on the job as a candidate.
+// container, and the solver's layout appears on the job as a candidate. Tagged @live: it runs in
+// CI's separate Live solve job (`pnpm test:live`), not in the required Backend tests.
 
-test('a live re-solve of the two-order demo job produces a solver candidate', async ({ request }) => {
+test('a live re-solve of the two-order demo job produces a solver candidate', { tag: '@live' }, async ({ request }) => {
   test.setTimeout(120_000);
   const id = randomUUID();
   const post = async (path: string, data: object, status: number) => {

@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "lint": "eslint .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --grep-invert @live",
+    "test:e2e:live": "playwright test --grep @live"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

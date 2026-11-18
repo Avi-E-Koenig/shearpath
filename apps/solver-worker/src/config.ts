@@ -5,8 +5,6 @@ const Config = z.object({
   HEALTH_PORT: z.coerce.number().int().default(8081),
   // Solves each worker runs at once, each in its own child process (ADR 0010).
   SOLVER_CONCURRENCY: z.coerce.number().int().positive().default(1),
-  // The PackingSolver binary, copied into the worker's image from the pinned solver image.
-  SOLVER_BINARY: z.string().min(1).default('packingsolver_rectangleguillotine'),
   // The commit that binary was built from, recorded with every candidate (Solver Version Pin).
   SOLVER_COMMIT: z.string().regex(/^[0-9a-f]{40}$/, 'SOLVER_COMMIT must be a 40-character commit').optional(),
   // Each solve's memory limit, which PackingSolver enforces itself (ADR 0010: 1 GiB by default).

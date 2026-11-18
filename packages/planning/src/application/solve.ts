@@ -199,6 +199,19 @@ export async function completeSolveJob(
 }
 
 /**
+ * Gives an attempt back unfinished, because the worker is shutting down: the job returns to the
+ * queue as it was, and the attempt doesn't count against it. A restart isn't a failure.
+ */
+export async function releaseSolveAttempt(db: Database, attempt: SolveAttempt): Promise<'released' | 'superseded'> {
+  return inUnitOfWork(db, attempt.workspaceId, async (tx) => {
+    const held = await lockHeld(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, attemptToken: attempt.attemptToken });
+    if (!held) return 'superseded';
+    await markRequeued(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, countAttempt: false });
+    return 'released';
+  });
+}
+
+/**
  * Ends the job without a layout, when the attempt ran as asked and found none: another attempt
  * would only repeat it.
  */
@@ -225,7 +238,7 @@ export async function abandonSolveAttempt(
     const held = await lockHeld(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, attemptToken: attempt.attemptToken });
     if (!held) return 'superseded';
     if (held.attempts < held.maxAttempts) {
-      await markRequeued(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId });
+      await markRequeued(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, countAttempt: true });
       return 'requeued';
     }
     const failure = failureText(`${exhausted(held.attempts)}: the last ended with ${attempt.reason}`);

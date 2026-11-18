@@ -3,7 +3,7 @@
 
 export type ProgressEvent = { readonly kind: 'improvement'; readonly atSeconds: number; readonly sheets: number } | { readonly kind: 'final' };
 
-const ROW = /^\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+(?:\.\d+)?)\s/;
+const ROW = /^\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+(?:\.\d+)?)(?:\s|$)/;
 
 /** Turns log chunks into events; a chunk may end mid-line. */
 export function progressReader() {

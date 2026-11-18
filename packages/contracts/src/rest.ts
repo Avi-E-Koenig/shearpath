@@ -233,11 +233,11 @@ export const WorkOrder = z.object({
   route: z.array(z.enum(['cut', 'fold'])),
 });
 
-/** How long a live solve may run and how it decides to stop (Quiet-Period Stop); defaults by mode. */
+/** How long a live solve may run and how it decides to stop (Quiet-Period Stop); with no time limit, the job's size sets the cap. */
 export const SolveSettings = z.object({
   mode: z.enum(['interactive', 'background']),
   stopMethod: z.enum(['auto', 'quiet', 'fixed']),
-  timeLimitSeconds: z.number().int().positive(),
+  timeLimitSeconds: z.number().int().positive().optional(),
 });
 
 /** POST /planning/cutting-jobs/{id}/solve: queue a live re-solve of a draft job (ADR 0009, ADR 0010). */
@@ -257,7 +257,7 @@ export const SolveJob = z.object({
   attempts: z.number().int().nonnegative(),
   settings: SolveSettings,
   candidateId: Id.optional(),
-  stopReason: z.enum(['finished', 'quiet-period', 'time-limit', 'memory-limit']).optional(),
+  stopReason: z.enum(['finished', 'quiet-period', 'time-limit', 'memory-limit', 'crashed']).optional(),
   solverCommit: z.string().optional(),
   failure: z.string().optional(),
   createdAt: z.iso.datetime({ offset: true }),
