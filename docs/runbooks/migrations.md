@@ -98,6 +98,7 @@ mkdir -p backups
 
 - Create `db/migrations/<UTC timestamp>_<name>.sql` with a `-- migrate:up` and a `-- migrate:down` section. The reverse must restore the schema exactly, because CI's round trip checks it. If the reverse can't keep data, say so in a `-- Loses data:` line under `-- migrate:down`.
 - Every table that holds workspace data gets `workspace_id` with `ENABLE` and `FORCE ROW LEVEL SECURITY`, a policy on `platform.current_workspace_id()`, and an explicit grant for each role that needs it. Tables without workspace data say why in a comment ([ADR 0020](../adr/0020-database-roles-and-forced-rls.md)).
+- A backfill across workspaces can't see any rows: the migrator is `NOBYPASSRLS` and `FORCE` applies to the owner. Lift it for the statement only, in the migration's own transaction (`NO FORCE ROW LEVEL SECURITY`, the `UPDATE`, then `FORCE` again), and test that `FORCE` is back on; see `20261118160000_live_delivery_checkpoint.sql`.
 - In prod, a migration may only add what the running code tolerates. Removing or renaming happens in a later release.
 - Run `pnpm db:snapshot`, then commit `db/schema.sql` and `db/required-migrations.txt` with the migration. The snapshot's diff is where a reviewer sees a missing grant or policy.
 - `pnpm test:integration` runs the round trip, the snapshot check, `deploy:check`, the partial-batch reverse and the database rules against a local cluster. CI runs the same tests.

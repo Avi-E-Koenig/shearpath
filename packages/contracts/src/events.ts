@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { liveTopics, type LiveTopic } from './live.ts';
 
 // Event payloads, each with its own versioned schema, separate from the REST shapes (D8). A
 // payload's version changes only when its shape does, and old versions keep parsing, so stored
@@ -150,6 +151,8 @@ export interface EventOf<T extends EventType, V extends keyof (typeof eventSchem
   readonly type: T;
   readonly schemaVersion: V;
   readonly payload: z.infer<(typeof eventSchemas)[T][V] & z.ZodType>;
+  /** The live topics it goes to (ADR 0013). */
+  readonly topics: readonly LiveTopic[];
 }
 
 /** Builds an event, parsing its payload against its schema, so no command records a malformed one. */
@@ -159,5 +162,6 @@ export function event<T extends EventType, V extends keyof (typeof eventSchemas)
   payload: z.input<(typeof eventSchemas)[T][V] & z.ZodType>,
 ): EventOf<T, V> {
   const schema = eventSchemas[type][schemaVersion] as z.ZodType;
-  return { type, schemaVersion, payload: schema.parse(payload) as EventOf<T, V>['payload'] };
+  const parsed = schema.parse(payload) as EventOf<T, V>['payload'];
+  return { type, schemaVersion, payload: parsed, topics: liveTopics(type, parsed as Record<string, unknown>) };
 }
