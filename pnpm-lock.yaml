@@ -223,6 +223,9 @@ importers:
       '@shearpath/stock-ledger':
         specifier: workspace:*
         version: link:../../packages/stock-ledger
+      '@socket.io/postgres-adapter':
+        specifier: 0.5.0
+        version: 0.5.0(socket.io-adapter@2.5.8)
       '@swc-node/register':
         specifier: ^1.12.1
         version: 1.12.1(@swc/core@1.16.13)(@swc/types@0.1.28)(typescript@6.0.3)
@@ -241,6 +244,9 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
+      socket.io:
+        specifier: 4.8.4
+        version: 4.8.4
       zod:
         specifier: ^4.6.5
         version: 4.6.5
@@ -251,9 +257,6 @@ importers:
       '@shearpath/db':
         specifier: workspace:*
         version: link:../../db
-      '@socket.io/postgres-adapter':
-        specifier: 0.5.0
-        version: 0.5.0(socket.io-adapter@2.5.8)
       '@types/cookie-parser':
         specifier: ^1.4.10
         version: 1.4.10(@types/express@5.0.6)
@@ -272,9 +275,6 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
-      socket.io:
-        specifier: 4.8.4
-        version: 4.8.4
       socket.io-client:
         specifier: 4.8.4
         version: 4.8.4
@@ -528,6 +528,9 @@ importers:
 
   packages/platform:
     dependencies:
+      '@shearpath/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       pg:
         specifier: ^8.23.1
         version: 8.23.1

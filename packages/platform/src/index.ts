@@ -27,10 +27,9 @@ export {
   type DeliveryOptions,
   LIVE_DELIVERY,
   LIVE_EVENT,
-  type LiveEnvelope,
   liveRoom,
   NOTIFY_LIMIT_BYTES,
-  type NumberedEvent,
+  TooLargeToSend,
 } from './live-delivery.ts';
 export { DomainRefusal, type Refusal } from './refusal.ts';
 export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';

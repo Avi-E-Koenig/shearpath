@@ -447,6 +447,7 @@ CREATE TABLE platform.outbox_event (
     payload jsonb NOT NULL,
     occurred_at timestamp with time zone DEFAULT now() NOT NULL,
     publication_seq bigint,
+    topics text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT outbox_event_schema_version_check CHECK ((schema_version > 0)),
     CONSTRAINT outbox_event_type_check CHECK ((type ~ '^[A-Z][A-Za-z]+$'::text))
 );
@@ -706,6 +707,8 @@ CREATE UNIQUE INDEX solve_job_one_open ON planning.solve_job USING btree (worksp
 CREATE INDEX solve_job_open ON planning.solve_job USING btree (created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
 
 CREATE INDEX work_order_revision_order_item ON planning.work_order_revision USING btree (workspace_id, order_item_id);
+
+CREATE INDEX outbox_event_topics ON platform.outbox_event USING gin (topics);
 
 CREATE INDEX outbox_event_unnumbered ON platform.outbox_event USING btree (id) WHERE (publication_seq IS NULL);
 

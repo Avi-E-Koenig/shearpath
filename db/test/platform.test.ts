@@ -47,7 +47,7 @@ function barrier(n: number) {
 
 const count = async (query: string, database = db) => Number((await psql(database, query)).trim());
 
-const probe = { type: 'ProbeRecorded', schemaVersion: 1, payload: { probe: true } };
+const probe = { type: 'ProbeRecorded', schemaVersion: 1, payload: { probe: true }, topics: [] };
 
 describe('the unit of work (ADR 0011)', () => {
   /** Two commands that each read the key table, then add a key: a write skew SERIALIZABLE refuses. */
@@ -273,6 +273,26 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
     await expect(eventsPool.query(sql`select count(*)::int as n from platform.outbox_event`)).resolves.toEqual([
       { n: expect.any(Number) },
     ]);
+  });
+
+  it('lets shearpath_events move only its checkpoint, and nobody else change it', async () => {
+    await expect(eventsPool.query(sql`update platform.consumer_checkpoint set publication_seq = publication_seq where consumer = 'live-delivery'`)).resolves.toEqual([]);
+    await expect(eventsPool.query(sql`update platform.consumer_checkpoint set consumer = 'other'`)).rejects.toThrow(/permission denied/);
+    await expect(eventsPool.query(sql`insert into platform.consumer_checkpoint (consumer) values ('other')`)).rejects.toThrow(/permission denied/);
+    await expect(eventsPool.query(sql`delete from platform.consumer_checkpoint`)).rejects.toThrow(/permission denied/);
+    await expect(appPool.query(sql`select * from platform.consumer_checkpoint`)).rejects.toThrow(/permission denied/);
+    await expect(eventsPool.query(sql`update platform.outbox_event set topics = '{}'`)).rejects.toThrow(/permission denied/);
+  });
+
+  it('keeps row-level security forced on the outbox after the topics backfill', async () => {
+    expect(await count(`SELECT relforcerowsecurity::int FROM pg_class WHERE oid = 'platform.outbox_event'::regclass`, outboxDb)).toBe(1);
+  });
+
+  it('stores each event’s topics as the command recorded them', async () => {
+    const workspace = await scratch.workspace(outboxDb);
+    await inUnitOfWork(appPool, workspace, (tx) => recordEvent(tx, { ...probe, topics: ['stock', 'job:x'] }));
+    const [row] = await admin.query<{ topics: string[] }>(sql`select topics from platform.outbox_event order by id desc limit 1`);
+    expect(row!.topics).toEqual(['stock', 'job:x']);
   });
 
   it('numbers events from every workspace in one sequence', async () => {

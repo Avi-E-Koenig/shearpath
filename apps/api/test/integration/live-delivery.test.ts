@@ -1,6 +1,6 @@
 import { createAdapter } from '@socket.io/postgres-adapter';
 import { databaseConfig, scratchDatabases } from '@shearpath/db';
-import { event, LiveEnvelope, liveTopics } from '@shearpath/contracts';
+import { event, LiveEnvelope } from '@shearpath/contracts';
 import {
   adapterBroadcast,
   type Database,
@@ -11,6 +11,8 @@ import {
   numberOutbox,
   recordEvent,
   sql,
+  type Transaction,
+  type TransactionMode,
   type WorkspaceId,
 } from '@shearpath/platform';
 import { randomUUID } from 'node:crypto';
@@ -91,7 +93,7 @@ const record = (inWorkspace: WorkspaceId, ...recorded: ReturnType<typeof event>[
     for (const each of recorded) await recordEvent(tx, each);
   });
 
-const topics = (e: { type: string; payload: Readonly<Record<string, unknown>> }) => liveTopics(e.type, e.payload);
+const options = { batchSize: 500 };
 const checkpoint = async () =>
   Number((await events.query<{ seq: string }>(sql`select publication_seq as seq from platform.consumer_checkpoint where consumer = 'live-delivery'`))[0]!.seq);
 
@@ -107,7 +109,7 @@ describe('live delivery through the Socket.IO postgres adapter', () => {
     await record(workspace, reserved, solve);
     await numberOutbox(events);
     const before = await checkpoint();
-    expect(await deliverLive(events, { topics })).toBe(2);
+    expect(await deliverLive(events, options)).toBe(2);
 
     await vi.waitFor(() => expect(job.map((e) => e.type)).toEqual(['StockReserved', 'SolveRequested']));
     await vi.waitFor(() => expect(stock).toEqual([{ topic: 'stock', seq: before + 1, type: 'StockReserved', version: 1, payload: reserved.payload }]));
@@ -118,7 +120,7 @@ describe('live delivery through the Socket.IO postgres adapter', () => {
     expect(await checkpoint()).toBe(before + 2);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(elsewhere).toEqual([]);
-    expect(await deliverLive(events, { topics })).toBe(0);
+    expect(await deliverLive(events, options)).toBe(0);
   });
 
   it('sends nothing and keeps the checkpoint when a pass fails, then sends it all on the next', async () => {
@@ -129,26 +131,38 @@ describe('live delivery through the Socket.IO postgres adapter', () => {
     await numberOutbox(events);
     const before = await checkpoint();
 
-    // The second event fails after the first was sent: the crash lands before the commit.
-    let calls = 0;
-    const failing = (e: Parameters<typeof topics>[0]) => {
-      if (++calls === 2) throw new Error('the sender crashed');
-      return topics(e);
-    };
-    await expect(deliverLive(events, { topics: failing })).rejects.toThrow('the sender crashed');
+    // The sender dies after every pg_notify and the checkpoint update ran, before the commit.
+    const crashing = {
+      transaction: (mode: TransactionMode, work: (tx: Transaction) => Promise<unknown>) =>
+        events.transaction(mode, async (tx) => {
+          await work(tx);
+          throw new Error('the sender crashed');
+        }),
+    } as unknown as Database;
+    await expect(deliverLive(crashing, options)).rejects.toThrow('the sender crashed');
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(stock).toEqual([]);
     expect(await checkpoint()).toBe(before);
 
-    expect(await deliverLive(events, { topics })).toBe(2);
+    expect(await deliverLive(events, options)).toBe(2);
     await vi.waitFor(() => expect(stock.map((e) => e.seq)).toEqual([before + 1, before + 2]));
   });
 
-  it('refuses an event too large for one NOTIFY, without moving past it', async () => {
+  it('stops at an event too large for one NOTIFY, after sending the ones before it, until it is skipped by hand', async () => {
+    const orders = await listen([liveRoom(workspace, 'orders')]);
     const before = await checkpoint();
-    await record(workspace, event('OrderRejected', 1, { orderId: randomUUID(), note: 'x'.repeat(9000) }));
+    const rejected = (note: string) => event('OrderRejected', 1, { orderId: randomUUID(), note });
+    await record(workspace, rejected('first'), rejected('x'.repeat(9000)), rejected('third'));
     await numberOutbox(events);
-    await expect(deliverLive(events, { topics })).rejects.toThrow(/too large to send live/);
-    expect(await checkpoint()).toBe(before);
+
+    await expect(deliverLive(events, options)).rejects.toThrow(`event ${before + 2} (OrderRejected) is too large to send live`);
+    await vi.waitFor(() => expect(orders.map((e) => e.seq)).toEqual([before + 1]));
+    expect(await checkpoint()).toBe(before + 1);
+    await expect(deliverLive(events, options)).rejects.toThrow(/too large/);
+
+    // docs/runbooks/live-delivery.md: move the checkpoint onto the oversized event.
+    await events.query(sql`update platform.consumer_checkpoint set publication_seq = ${before + 2} where consumer = 'live-delivery'`);
+    expect(await deliverLive(events, options)).toBe(1);
+    await vi.waitFor(() => expect(orders.map((e) => e.seq)).toEqual([before + 1, before + 3]));
   });
 });
