@@ -43,6 +43,11 @@ export async function requestSolve(
   if (await selectOpenSolveJob(tx, job.id)) refuse(409, 'solve-in-progress', 'the cutting job already has a solve queued or running');
 
   const profile = (await selectCuttingProfile(tx, job.cuttingProfileRevisionId))!;
+  // Independent validation doesn't check kerf gaps or trimmed edges yet (ADR 0005), so a solver
+  // layout for such a profile couldn't be trusted.
+  if (profile.kerfMm !== 0 || profile.edgeTrimMm !== 0) {
+    refuse(422, 'profile-not-supported', 'live solves need a profile with no kerf and no edge trim until validation checks them');
+  }
   const lot = (await getLot(tx, job.lotId)) ?? refuse(404, 'lot-not-found', 'the cutting job’s lot no longer exists');
   const workOrders = await selectWorkOrders(tx, job.id);
   if (lot.free === 0) refuse(409, 'lot-has-no-free-sheets', 'every sheet of the cutting job’s lot is reserved; a solve would have none to use');
@@ -190,6 +195,21 @@ export async function completeSolveJob(
     const sheets = layout.sheets.length;
     await recordEvent(tx, event('LayoutCandidateReady', 1, { cuttingJobId: held.cuttingJobId, candidateId, source: 'solver', sheets }));
     return { outcome: 'saved', candidateId, sheets } as const;
+  });
+}
+
+/**
+ * Ends the job without a layout, when the attempt ran as asked and found none: another attempt
+ * would only repeat it.
+ */
+export async function failSolveJob(db: Database, attempt: SolveAttempt & { readonly failure: string }): Promise<'failed' | 'superseded'> {
+  return inUnitOfWork(db, attempt.workspaceId, async (tx) => {
+    const held = await lockHeld(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, attemptToken: attempt.attemptToken });
+    if (!held) return 'superseded';
+    const failure = failureText(attempt.failure);
+    await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure });
+    await recordEvent(tx, event('SolveFailed', 1, { cuttingJobId: held.cuttingJobId, solveJobId: attempt.solveJobId, failure }));
+    return 'failed';
   });
 }
 

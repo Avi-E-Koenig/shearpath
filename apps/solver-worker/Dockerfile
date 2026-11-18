@@ -1,9 +1,22 @@
 # syntax=docker/dockerfile:1
 # The solver-worker image, built from the repository root. Apps run from source through swc
-# (ADR 0017). The PackingSolver binary joins this image with #34's solve-flow PR.
-FROM node:24-slim
+# (ADR 0017). The PackingSolver binary is copied from the pinned solver image (solver/Dockerfile,
+# published to GHCR by the solver-image workflow), so this build compiles no C++. That image is
+# private: run `docker login ghcr.io` with a token that has read:packages before building.
+# checks/solver-pin.test.ts keeps SOLVER_COMMIT equal to solver/Dockerfile's pin.
+ARG SOLVER_COMMIT=43e3071eb34a06451f9823452b581f77d537359e
+FROM ghcr.io/avi-e-koenig/shearpath-solver:${SOLVER_COMMIT} AS solver
+
+# trixie, as the solver image, so the binary finds the C and C++ runtimes it was built against.
+FROM node:24-trixie-slim
+ARG SOLVER_COMMIT
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
+COPY --from=solver /usr/local/bin/packingsolver_rectangleguillotine /usr/local/bin/
+# Fails the build if the binary needs a library this image lacks.
+RUN ! ldd /usr/local/bin/packingsolver_rectangleguillotine | grep 'not found'
+# Recorded with every candidate the worker saves (Solver Version Pin).
+ENV SOLVER_COMMIT=${SOLVER_COMMIT}
 WORKDIR /repo
 
 # Dependencies first, keyed on the lockfile alone, so a source change doesn't refetch them.

@@ -16,6 +16,7 @@ export {
   claimSolveJob,
   type ClaimedSolve,
   completeSolveJob,
+  failSolveJob,
   renewSolveLease,
   requestSolve,
   type SolveAttempt,

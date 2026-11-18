@@ -53,11 +53,11 @@ A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events
 
 ## Run it
 
-Needs Node 24, Corepack (for the pinned pnpm) and Docker.
+Needs Node 24, Corepack (for the pinned pnpm) and Docker. `solver-worker` copies PackingSolver from a private GHCR image, so log in once: `gh auth refresh -s read:packages`, then `gh auth token | docker login ghcr.io -u <your GitHub login> --password-stdin`.
 
 ```shell
 pnpm check             # install, then typecheck, lint, test and build every package (Turborepo, capped concurrency)
-pnpm test:integration  # the database tests against PostgreSQL in Docker: migrations, snapshot, deploy gate, row-level security
+pnpm test:integration  # the database tests against PostgreSQL in Docker: migrations, snapshot, deploy gate, row-level security, a live solve
 pnpm db:setup dev      # a fresh machine's one migration command: local passwords, roles, then every migration
 SEED_ALLOWED=true pnpm db:seed dev   # the demo workspace and its plant, after the stack is built (dev and staging only)
 docker compose up      # the whole stack; `pnpm stack:smoke` does the last two steps and checks every service is healthy

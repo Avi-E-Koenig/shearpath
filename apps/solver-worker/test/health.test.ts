@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import type { Database } from '@shearpath/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATABASE } from '../src/database.ts';
+import { SOLVER, SolveLoop } from '../src/solve-loop.ts';
 import { WorkerHealth, WorkerModule } from '../src/worker.module.ts';
 
 describe('solver-worker health', () => {
@@ -18,6 +19,11 @@ describe('solver-worker health', () => {
     const module = await Test.createTestingModule({ imports: [WorkerModule] })
       .overrideProvider(DATABASE)
       .useValue(db)
+      // Health alone: no solver, and no claim loop polling the stand-in pool.
+      .overrideProvider(SOLVER)
+      .useValue({})
+      .overrideProvider(SolveLoop)
+      .useValue({})
       .compile();
     await module.init();
     const port = module.get(WorkerHealth).port;

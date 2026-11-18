@@ -281,9 +281,15 @@ importers:
       '@nestjs/core':
         specifier: ^12.1.2
         version: 12.1.2(@nestjs/common@12.1.2(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.1.2)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@shearpath/planning':
+        specifier: workspace:*
+        version: link:../../packages/planning
       '@shearpath/platform':
         specifier: workspace:*
         version: link:../../packages/platform
+      '@shearpath/solver-adapter':
+        specifier: workspace:*
+        version: link:../../packages/solver-adapter
       '@swc-node/register':
         specifier: ^1.12.1
         version: 1.12.1(@swc/core@1.16.13)(@swc/types@0.1.28)(typescript@6.0.3)
@@ -303,6 +309,18 @@ importers:
       '@nestjs/testing':
         specifier: ^12.1.2
         version: 12.1.2(@nestjs/common@12.1.2(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.1.2)(@nestjs/platform-express@12.1.2)
+      '@shearpath/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@shearpath/inventory':
+        specifier: workspace:*
+        version: link:../../packages/inventory
+      '@shearpath/ordering':
+        specifier: workspace:*
+        version: link:../../packages/ordering
+      '@shearpath/stock-ledger':
+        specifier: workspace:*
+        version: link:../../packages/stock-ledger
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1

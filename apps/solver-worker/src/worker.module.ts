@@ -2,6 +2,7 @@ import { Inject, Injectable, Module, type OnApplicationBootstrap, type OnApplica
 import { type Database, type HealthServer, sql, startHealthServer } from '@shearpath/platform';
 import { loadConfig } from './config.ts';
 import { DATABASE, DatabaseModule } from './database.ts';
+import { SOLVER, SolveLoop, type SolverSetup } from './solve-loop.ts';
 
 /** GET /health for the worker, which has no HTTP API of its own: healthy while the database answers. */
 @Injectable()
@@ -26,9 +27,16 @@ export class WorkerHealth implements OnApplicationBootstrap, OnApplicationShutdo
   }
 }
 
-/** The solver worker: job claiming and the PackingSolver runner arrive with #34's solve-flow PR. */
+/** The binary in the worker's image, and the commit it was built from (Solver Version Pin). */
+function installedSolver(): SolverSetup {
+  const config = loadConfig();
+  if (!config.SOLVER_COMMIT) throw new Error('SOLVER_COMMIT is not set: the worker records it with every candidate');
+  return { command: (args) => ({ file: config.SOLVER_BINARY, args }), commit: config.SOLVER_COMMIT };
+}
+
+/** The solver worker: claims solve jobs and runs each as a PackingSolver child process (ADR 0010). */
 @Module({
   imports: [DatabaseModule],
-  providers: [WorkerHealth],
+  providers: [WorkerHealth, { provide: SOLVER, useFactory: installedSolver }, SolveLoop],
 })
 export class WorkerModule {}

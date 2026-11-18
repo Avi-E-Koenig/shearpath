@@ -169,6 +169,7 @@ sequenceDiagram
 - **Failure handling.** A lease expires if a worker dies, and the job requeues, with capped attempts. Each claim issues a new attempt token. Lease renewal and completion are conditional on the current token, so a worker that lost its lease can't renew it or save a result. A run that ends early keeps its best valid layout and records why it ended. Only "no valid layout" fails the job. No stock is touched at any point ([ADR 0005](adr/0005-solver-behind-validated-adapter.md)).
 - **The demo's precomputed layout** is a `layout_candidate` with `source = precomputed`. PackingSolver's pinned certificate ships with `solver-adapter`; when a new cutting job's sheet, profile and demand match it exactly, it becomes the job's first candidate, validated the same way as a live result. "Re-solve" queues a normal solve job ([ADR 0009](adr/0009-precomputed-demo-layout-with-live-resolve.md)).
 - **The solver commit** is pinned and recorded with every candidate ([Solver Version Pin](<../vault/concepts/Solver Version Pin.md>)).
+- **Release A's runner** (#34): an idle worker polls the queue every `SOLVER_POLL_MS` (1 s) rather than waiting for `NOTIFY`. PackingSolver enforces each solve's memory limit itself (`--memory-limit`, `SOLVER_MEMORY_MB`) and its own time limit (the request's cap); the worker kills it 15 s past the cap, or when the quiet-period rule says the search went quiet. Live solves are refused for profiles with kerf or edge trim until validation checks them.
 
 ## 6. Cross-cutting concerns
 
