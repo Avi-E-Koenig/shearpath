@@ -264,10 +264,16 @@ describe('the outbox and its publisher (ADR 0006, ADR 0020)', () => {
     `);
   const reset = () => admin.query(sql`truncate platform.outbox_event`);
 
-  it('lets shearpath_app write events but not read them, and shearpath_events change nothing but the number', async () => {
+  it('lets shearpath_app write events and read back only its workspace’s, and shearpath_events change nothing but the number', async () => {
     const workspace = await scratch.workspace(outboxDb);
+    const elsewhere = await scratch.workspace(outboxDb);
     await record(workspace);
-    await expect(appPool.query(sql`select id from platform.outbox_event`)).rejects.toThrow(/permission denied/);
+    await record(elsewhere);
+    // No workspace: nothing (forced row-level security). In one: its own events alone, for replay (ADR 0013).
+    await expect(appPool.query(sql`select id from platform.outbox_event`)).resolves.toEqual([]);
+    const own = await inUnitOfWork(appPool, workspace, (tx) => tx.query<{ workspace_id: string }>(sql`select workspace_id from platform.outbox_event`));
+    expect(new Set(own.map((row) => row.workspace_id))).toEqual(new Set([workspace]));
+    await expect(appPool.query(sql`update platform.outbox_event set payload = '{}'`)).rejects.toThrow(/permission denied/);
     await expect(eventsPool.query(sql`update platform.outbox_event set payload = '{}'`)).rejects.toThrow(/permission denied/);
     await expect(eventsPool.query(sql`select id from platform.workspace`)).rejects.toThrow(/permission denied/);
     await expect(eventsPool.query(sql`select count(*)::int as n from platform.outbox_event`)).resolves.toEqual([

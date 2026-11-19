@@ -465,6 +465,25 @@ ALTER TABLE platform.outbox_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
     CACHE 1
 );
 
+CREATE TABLE platform.socket_io_attachments (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    payload bytea
+);
+
+ALTER TABLE platform.socket_io_attachments OWNER TO shearpath_migrator;
+
+CREATE SEQUENCE platform.socket_io_attachments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE platform.socket_io_attachments_id_seq OWNER TO shearpath_migrator;
+
+ALTER SEQUENCE platform.socket_io_attachments_id_seq OWNED BY platform.socket_io_attachments.id;
+
 CREATE TABLE platform.workspace (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
@@ -567,6 +586,8 @@ CREATE TABLE public.schema_migrations (
 
 ALTER TABLE public.schema_migrations OWNER TO shearpath_migrator;
 
+ALTER TABLE ONLY platform.socket_io_attachments ALTER COLUMN id SET DEFAULT nextval('platform.socket_io_attachments_id_seq'::regclass);
+
 ALTER TABLE ONLY inventory.lot
     ADD CONSTRAINT lot_pkey PRIMARY KEY (workspace_id, id);
 
@@ -659,6 +680,9 @@ ALTER TABLE ONLY platform.outbox_event
 
 ALTER TABLE ONLY platform.outbox_event
     ADD CONSTRAINT outbox_event_publication_seq_key UNIQUE (publication_seq);
+
+ALTER TABLE ONLY platform.socket_io_attachments
+    ADD CONSTRAINT socket_io_attachments_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY platform.workspace
     ADD CONSTRAINT workspace_pkey PRIMARY KEY (id);
@@ -1117,12 +1141,17 @@ GRANT UPDATE(publication_seq) ON TABLE platform.consumer_checkpoint TO shearpath
 GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
 GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
 
-GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
+GRANT SELECT,INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
 GRANT INSERT ON TABLE platform.outbox_event TO shearpath_solver;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
+
+GRANT SELECT,INSERT,DELETE ON TABLE platform.socket_io_attachments TO shearpath_app;
+GRANT SELECT ON TABLE platform.socket_io_attachments TO shearpath_readonly;
+
+GRANT USAGE ON SEQUENCE platform.socket_io_attachments_id_seq TO shearpath_app;
 
 GRANT SELECT,INSERT ON TABLE platform.workspace TO shearpath_app;
 GRANT SELECT ON TABLE platform.workspace TO shearpath_readonly;

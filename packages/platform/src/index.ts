@@ -29,6 +29,7 @@ export {
   LIVE_EVENT,
   liveRoom,
   NOTIFY_LIMIT_BYTES,
+  readReplay,
   TooLargeToSend,
 } from './live-delivery.ts';
 export { DomainRefusal, type Refusal } from './refusal.ts';
