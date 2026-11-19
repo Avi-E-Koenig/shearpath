@@ -406,3 +406,39 @@ async function until(condition: () => Promise<boolean>) {
   }
   throw new Error('timed out waiting for the database');
 }
+
+describe('the demo reset’s grants (ADR 0015, ADR 0020)', () => {
+  let solver: Database;
+  beforeAll(async () => {
+    solver = await scratch.pool(db, 'shearpath_solver');
+  });
+
+  it('lets shearpath_app retire only its own workspace, and change nothing else of it', async () => {
+    const own = await scratch.workspace(db);
+    const other = await scratch.workspace(db);
+    // Outside its workspace's transaction the update finds nothing to change (forced row-level security).
+    const elsewhere = await inUnitOfWork(app, own, (tx) =>
+      tx.query(sql`update platform.workspace set retired_at = now() where id = ${other} returning id`),
+    );
+    expect(elsewhere).toEqual([]);
+    await expect(inUnitOfWork(app, own, (tx) => tx.query(sql`update platform.workspace set name = 'renamed' where id = ${own}`))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(inUnitOfWork(app, own, (tx) => tx.query(sql`update platform.workspace set fictional = false where id = ${own}`))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(inUnitOfWork(app, own, (tx) => tx.query(sql`delete from platform.workspace where id = ${own}`))).rejects.toThrow(/permission denied/);
+    const retired = await inUnitOfWork(app, own, (tx) => tx.query(sql`update platform.workspace set retired_at = now() where id = ${own} returning id`));
+    expect(retired).toEqual([{ id: own }]);
+    expect(await count(`SELECT count(*) FROM platform.workspace WHERE id = '${other}' AND retired_at IS NULL`)).toBe(1);
+  });
+
+  it('lets shearpath_solver see whether each workspace is retired, and nothing else of it', async () => {
+    const workspace = await scratch.workspace(db);
+    const rows = await solver.query<{ id: string }>(sql`select id from platform.workspace where id = ${workspace} and retired_at is null`);
+    expect(rows).toEqual([{ id: workspace }]);
+    await expect(solver.query(sql`select name from platform.workspace`)).rejects.toThrow(/permission denied/);
+    await expect(solver.query(sql`select fictional from platform.workspace`)).rejects.toThrow(/permission denied/);
+    await expect(solver.query(sql`update platform.workspace set retired_at = now()`)).rejects.toThrow(/permission denied/);
+  });
+});

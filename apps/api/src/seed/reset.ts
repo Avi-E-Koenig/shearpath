@@ -9,8 +9,10 @@ if (process.env.SEED_ALLOWED !== 'true') {
 }
 const db = await openDatabase(loadDatabaseConfig());
 try {
-  const { workspaceId, retired } = await resetDemo(db);
+  const { workspaceId, retired, failed } = await resetDemo(db);
   console.log(`the demo is now workspace ${workspaceId}; retired: ${retired.length ? retired.join(', ') : 'none'}`);
+  for (const { workspaceId: old, error } of failed) console.error(`could not retire ${old}; run the reset again:`, error);
+  if (failed.length) process.exitCode = 1;
 } finally {
   await db.end();
 }

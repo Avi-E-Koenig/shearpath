@@ -5,19 +5,26 @@ import type { Database } from './database.ts';
 import { recordEvent } from './outbox.ts';
 import { sql } from './sql.ts';
 import { inUnitOfWork } from './unit-of-work.ts';
-import { readInWorkspace, scopeToWorkspace, WorkspaceId } from './workspace.ts';
+import { readInWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';
 
 // The workspace registry (ADR 0015): creating a workspace, finding the demo's current one, and
 // checking the one a session is pinned to.
 
-/** Creates a workspace inside a transaction scoped to its own id, which row-level security requires. */
-export async function createWorkspace(db: Database, workspace: { name: string; fictional: boolean }): Promise<WorkspaceId> {
+/**
+ * Creates a workspace inside a transaction scoped to its own id, which row-level security requires.
+ * `setUp` runs in the same transaction, so nobody finds the workspace before what it starts with.
+ */
+export async function createWorkspace(
+  db: Database,
+  workspace: { name: string; fictional: boolean },
+  setUp: (tx: WorkspaceTx) => Promise<void> = async () => undefined,
+): Promise<WorkspaceId> {
   const id = WorkspaceId.parse(randomUUID());
-  await db.transaction('read committed', async (tx) => {
-    const scoped = await scopeToWorkspace(tx, id);
-    await scoped.query(sql`
+  await inUnitOfWork(db, id, async (tx) => {
+    await tx.query(sql`
       insert into platform.workspace (id, name, fictional) values (${id}, ${workspace.name}, ${workspace.fictional})
     `);
+    await setUp(tx);
   });
   return id;
 }

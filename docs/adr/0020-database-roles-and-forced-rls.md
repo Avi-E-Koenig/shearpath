@@ -9,6 +9,8 @@ The schema is owned by `shearpath_migrator`, used only by the person running mig
 
 *Amended 2026-11-17, for the live solve ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34), PR 4): `solver-worker` moves from `shearpath_app` to a fifth role, `shearpath_solver`, so it can claim the oldest solve job across workspaces ([ADR 0010](0010-solver-workers-with-postgres-queue.md)).*
 
+*Amended 2026-11-19, for the demo reset ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34), PR 5d): `shearpath_app` may set `retired_at` on its own workspace, and `shearpath_solver` may see which workspaces are retired, so it skips their queued solves ([ADR 0015](0015-workspace-scoped-data.md)).*
+
 ## Roles
 
 - **`shearpath_migrator`** owns every schema. Its credentials are used only by whoever runs dbmate ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)), and never appear in an app's environment file in staging or prod.
@@ -25,5 +27,5 @@ Roles are cluster-wide, so they are not created by a migration: a migration's re
 
 ## Consequences
 
-- Integration tests check these rules directly: another workspace's rows are invisible, ledger lines can't be updated or deleted, `shearpath_app` can't bypass row-level security, `shearpath_events` can read no business table but the outbox and update nothing there but `publication_seq`, and `shearpath_solver` sees other workspaces only in the solve queue.
+- Integration tests check these rules directly: another workspace's rows are invisible, ledger lines can't be updated or deleted, `shearpath_app` can't bypass row-level security, `shearpath_events` can read no business table but the outbox and update nothing there but `publication_seq`, and `shearpath_solver` sees other workspaces only in the solve queue, and of the workspaces themselves only whether each is retired.
 - Each new workspace table's migration must enable and force row-level security, using `platform.current_workspace_id()` ([ADR 0015](0015-workspace-scoped-data.md)), and grant each role explicitly. The schema snapshot includes owners and grants ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)), so its diff makes a missing grant or policy visible in review.

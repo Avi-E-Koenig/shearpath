@@ -97,4 +97,12 @@ describe('a demo reset during a running solve (ADR 0015)', () => {
     const active = await admin.query<{ id: string }>(sql`select id from platform.workspace where fictional and retired_at is null`);
     expect(active.map((row) => row.id)).toEqual([workspaceId]);
   });
+
+  it('leaves exactly one active demo workspace when two resets overlap', async () => {
+    const [a, b] = await Promise.all([resetDemo(appPool), resetDemo(appPool)]);
+    expect([...a.failed, ...b.failed]).toEqual([]);
+    const active = await admin.query<{ id: string }>(sql`select id from platform.workspace where fictional and retired_at is null`);
+    expect(active).toHaveLength(1);
+    expect([a.workspaceId, b.workspaceId]).toContain(active[0]!.id);
+  });
 });

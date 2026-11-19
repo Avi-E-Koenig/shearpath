@@ -1,7 +1,7 @@
 import type { DemoRole, LiveTopic } from '@shearpath/contracts';
 import { io } from 'socket.io-client';
 import { onScopeDispose, type Ref, ref, shallowRef, watch } from 'vue';
-import { rejoinWorkspace } from '../api.ts';
+import { rejoinWorkspace, stillJoined } from '../api.ts';
 import { LiveClient, type LiveStatus } from './live-client.ts';
 
 // Vue's view of live updates: one LiveClient for the page, and live resources that reload over
@@ -24,13 +24,18 @@ export function startLive(role: DemoRole) {
   });
 }
 
-/** WorkspaceRetired: a demo reset replaced this workspace; join the new one (ADR 0015). */
+/**
+ * WorkspaceRetired: a demo reset replaced this workspace; join the new one (ADR 0015). Re-querying
+ * asks the session, since a retirement numbered before the subscribe's boundary is not replayed.
+ */
 export function followWorkspace() {
   client?.follow('workspace', {
     apply: (event) => {
       if (event.type === 'WorkspaceRetired') void rejoinWorkspace();
     },
-    requery: async () => undefined,
+    requery: async () => {
+      if (!(await stillJoined())) window.location.reload();
+    },
   });
 }
 

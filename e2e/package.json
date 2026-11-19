@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "lint": "eslint .",
-    "test:e2e": "playwright test --project chromium --grep-invert @live && playwright test --project reset",
+    "test:e2e": "playwright test --project chromium --grep-invert @live && playwright test --project reset --no-deps",
     "test:e2e:live": "playwright test --project chromium --grep @live"
   },
   "devDependencies": {
