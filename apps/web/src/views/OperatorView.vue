@@ -50,7 +50,7 @@ async function reportCut() {
       scrapLocationId: locationId('scrap'),
       sheetsConsumed: sheets,
       parts: job.workOrders.map((workOrder) => ({ workOrderId: workOrder.workOrderId, quantity: workOrder.quantity })),
-      // As planned: one strip for each waste rectangle the released layout leaves.
+      // As planned: one scrap strip for each offcut rectangle the released layout leaves.
       scrapStrips: releasedLayout(job)?.sheets.reduce((strips, sheet) => strips + sheet.waste.length, 0) ?? 0,
     }),
   );
@@ -135,7 +135,7 @@ async function reportFold(partGroupId: string, quantity: number) {
         :key="group.partGroupId"
         :data-state="group.state"
       >
-        {{ group.sourceLineId }}: {{ group.pieces }} pieces, {{ group.state }}
+        {{ group.sourceLineId }}: {{ group.pieces }} parts, {{ group.state }}
         <button
           v-if="toFold(group)"
           :disabled="action.busy.value"

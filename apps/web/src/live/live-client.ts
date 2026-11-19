@@ -140,8 +140,9 @@ export class LiveClient {
     topic.joined = false;
     topic.buffer = [];
     if (!maySubscribe(this.role, topic.name)) {
-      // Not live under this role; its views still show it as loaded.
+      // Not live under this role (its views still show it as loaded): leave the room it may be in.
       topic.buffer = undefined;
+      void this.socket.timeout(this.ackTimeout).emitWithAck('unsubscribe', { topic: topic.name }).catch(() => undefined);
       return;
     }
     const request: SubscribeRequest = { topic: topic.name, cursor: topic.cursor, role: this.role };

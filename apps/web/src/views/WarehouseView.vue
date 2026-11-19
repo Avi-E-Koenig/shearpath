@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The warehouse (demo steps 1, 4 and 6's moves): takes sheets in, issues a released job's reserved
 // sheets to the guillotine, and moves stock between locations with two-sided transfers (ADR 0003).
-import type { Transfer } from '@shearpath/contracts';
+import type { Reservation, Transfer } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { computed, reactive } from 'vue';
 import { get, post } from '../api.ts';
@@ -11,13 +11,22 @@ import { useLiveResource } from '../live/use-live.ts';
 import { loadJob, loadJobs, loadLots, locationCode, locationId, locations, releasedSheets, shortId } from '../plant.ts';
 
 type TransferT = z.infer<typeof Transfer>;
+type ReservationT = z.infer<typeof Reservation>;
 
 const lots = useLiveResource(loadLots, () => ['stock']);
 const transfers = useLiveResource(() => get<TransferT[]>('/ledger/transfers'), () => ['stock']);
-// Reservations arrive as StockReserved on `stock`: the released jobs reload with it.
+// Reservations and issues arrive as StockReserved and StockIssued on `stock`: the released jobs,
+// with each one's reservation as Inventory has it, reload with them.
 const released = useLiveResource(async () => {
   const summaries = (await loadJobs()).filter((job) => job.status === 'released');
-  return Promise.all(summaries.map((job) => loadJob(job.id)));
+  return Promise.all(
+    summaries.map(async (summary) => {
+      const job = await loadJob(summary.id);
+      const reservation =
+        job.reservation.status === 'reserved' ? await get<ReservationT>(`/inventory/reservations/${job.reservation.reservationId}`) : undefined;
+      return { ...job, issue: reservation?.state };
+    }),
+  );
 }, () => ['stock']);
 const balances = useLiveResource(() => get<{ itemId: string; locationId: string; quantity: number }[]>('/ledger/balances'), () => ['stock']);
 const action = useAction();
@@ -33,7 +42,7 @@ async function recordIntake() {
 
 /** Demo step 4: a transfer from the lot's rack to the guillotine, then the reservation issued on it. */
 async function issue(job: NonNullable<typeof released.data.value>[number]) {
-  if (job.reservation.status !== 'reserved') return;
+  if (job.reservation.status !== 'reserved' || job.issue !== 'active') return;
   const reservationId = job.reservation.reservationId;
   const lot = lots.data.value?.find((found) => found.id === job.lotId);
   const sheets = releasedSheets(job);
@@ -47,7 +56,7 @@ async function issue(job: NonNullable<typeof released.data.value>[number]) {
     });
     await post(`/inventory/reservations/${reservationId}/issue`, { transferId });
   });
-  await transfers.reload();
+  await Promise.all([transfers.reload(), released.reload()]);
 }
 
 const move = reactive({ itemId: '', fromLocationId: '', toLocationId: '', quantity: 1 });
@@ -70,6 +79,11 @@ function pickBalance(key: string) {
 async function requestMove() {
   const requested = await action.run(() => post<{ transferId: string }>('/ledger/transfers', move));
   if (requested) await action.run(() => post(`/ledger/transfers/${requested.transferId}/dispatch`));
+  await transfers.reload();
+}
+
+async function dispatch(transfer: TransferT) {
+  await action.run(() => post(`/ledger/transfers/${transfer.id}/dispatch`));
   await transfers.reload();
 }
 
@@ -161,9 +175,9 @@ async function receive(transfer: TransferT) {
         v-for="job in released.data.value ?? []"
         :key="job.id"
       >
-        Job {{ shortId(job.id) }}: {{ releasedSheets(job) }} sheets, reservation {{ job.reservation.status }}
+        Job {{ shortId(job.id) }}: {{ releasedSheets(job) }} sheets, reservation {{ job.issue ?? job.reservation.status }}
         <button
-          v-if="job.reservation.status === 'reserved'"
+          v-if="job.issue === 'active'"
           :disabled="action.busy.value"
           @click="issue(job)"
         >
@@ -184,7 +198,10 @@ async function receive(transfer: TransferT) {
       <legend>Move stock</legend>
       <label>
         Stock
-        <select @change="pickBalance(($event.target as HTMLSelectElement).value)">
+        <select
+          aria-label="Stock to move"
+          @change="pickBalance(($event.target as HTMLSelectElement).value)"
+        >
           <option value="">choose</option>
           <option
             v-for="balance in movable"
@@ -197,7 +214,10 @@ async function receive(transfer: TransferT) {
       </label>
       <label>
         To
-        <select v-model="move.toLocationId">
+        <select
+          v-model="move.toLocationId"
+          aria-label="Destination"
+        >
           <option
             v-for="location in locations.filter((l) => l.type !== 'in_transit')"
             :key="location.id"
@@ -216,7 +236,7 @@ async function receive(transfer: TransferT) {
         :disabled="action.busy.value || !move.itemId || !move.toLocationId"
         @click="requestMove"
       >
-        Send
+        Dispatch
       </button>
     </fieldset>
     <table>
@@ -233,6 +253,13 @@ async function receive(transfer: TransferT) {
           <td>{{ transfer.receivedQuantity }} / {{ transfer.quantity }}</td>
           <td>{{ transfer.state }}</td>
           <td>
+            <button
+              v-if="transfer.state === 'requested'"
+              :disabled="action.busy.value"
+              @click="dispatch(transfer)"
+            >
+              Dispatch
+            </button>
             <button
               v-if="transfer.state === 'in_transit' || transfer.state === 'partially_arrived'"
               :disabled="action.busy.value"

@@ -196,6 +196,8 @@ describe('roles', () => {
     client.setRole('operator');
     await settle();
     expect(socket.requests.filter((r) => r.event === 'subscribe')).toEqual([]);
+    // It leaves the room it was in under the earlier role.
+    expect(socket.requests.filter((r) => r.event === 'unsubscribe').map((r) => r.payload)).toEqual([{ topic: 'stock' }]);
     client.setRole('warehouse');
     expect(socket.subscribe().request.role).toBe('warehouse');
   });

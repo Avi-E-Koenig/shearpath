@@ -13,6 +13,7 @@ export class Balance extends createZodDto(contracts.Balance) {}
 export class BalanceList extends createZodDto(contracts.BalanceList) {}
 export class Lot extends createZodDto(contracts.Lot) {}
 export class LotList extends createZodDto(contracts.LotList) {}
+export class Reservation extends createZodDto(contracts.Reservation) {}
 export class RecordIntakeRequest extends createZodDto(contracts.RecordIntakeRequest) {}
 export class RecordIntakeResponse extends createZodDto(contracts.RecordIntakeResponse) {}
 export class RequestTransferRequest extends createZodDto(contracts.RequestTransferRequest) {}

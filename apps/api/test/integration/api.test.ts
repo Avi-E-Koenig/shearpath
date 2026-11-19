@@ -187,6 +187,8 @@ describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §
       .send({ transferId })
       .expect(200);
     expect(issued.body).toEqual({ reservationId, transferId });
+    expect((await agent.get(`/api/v1/inventory/reservations/${reservationId}`).expect(200)).body).toMatchObject({ state: 'issued', transferId, quantity: 2 });
+    await agent.get(`/api/v1/inventory/reservations/${randomUUID()}`).expect(404);
     expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('in-transit')]: 2 });
     expect((await agent.get('/api/v1/inventory/lots').expect(200)).body[0]).toMatchObject({ onHand: 8, reserved: 0, free: 8 });
 

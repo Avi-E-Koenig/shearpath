@@ -85,6 +85,7 @@ export {
   ReportRequest,
   ReportResponse,
   ReservationState,
+  Reservation,
   ReserveCuttingJobResponse,
   RouteName,
   RequestSolveRequest,

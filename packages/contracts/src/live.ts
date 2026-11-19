@@ -17,7 +17,8 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
 
 /**
  * The topics of release A:
- *   `stock`              every change to lots, reservations, transfers and issues: balances move
+ *   `stock`              every change to lots, reservations, transfers, issues and production
+ *                        reports (a cut or fold consumes and makes stock): balances move
  *   `orders`             orders imported, approved or rejected
  *   `job:<cuttingJobId>` one cutting job: created, solves, candidates, release, reservations made
  *                        for it and production. Cancellations and issues carry no cuttingJobId,
@@ -25,7 +26,15 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
  */
 export type LiveTopic = 'stock' | 'orders' | `job:${string}`;
 
-const STOCK = new Set(['IntakeRecorded', 'StockReserved', 'ReservationCancelled', 'TransferDispatched', 'TransferReceived', 'StockIssued']);
+const STOCK = new Set([
+  'IntakeRecorded',
+  'StockReserved',
+  'ReservationCancelled',
+  'TransferDispatched',
+  'TransferReceived',
+  'StockIssued',
+  'ProductionReported',
+]);
 const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected']);
 const JOB = new Set(['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'StockReserved', 'ProductionReported']);
 

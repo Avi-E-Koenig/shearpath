@@ -83,6 +83,16 @@ export const TransferList = z.array(Transfer);
 export const ReceiveTransferRequest = z.object({ quantity: z.number().int().positive().max(1_000_000) });
 export const ReceiveTransferResponse = z.object({ state: TransferState, receivedQuantity: z.number().int().positive() });
 
+/** GET /inventory/reservations/{id}: a reservation's state, and the transfer that took its sheets once issued. */
+export const Reservation = z.object({
+  id: Id,
+  lotId: Id,
+  cuttingJobId: Id,
+  quantity: z.number().int().positive(),
+  state: z.enum(['active', 'issued', 'cancelled']),
+  transferId: Id.optional(),
+});
+
 /** POST /inventory/reservations/{id}/issue: demo step 4, the reservation's sheets leave on a transfer. */
 export const IssueReservationRequest = z.object({ transferId: Id });
 export const IssueReservationResponse = z.object({ reservationId: Id, transferId: Id });

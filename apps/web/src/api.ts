@@ -1,5 +1,6 @@
-// The web app's REST calls (ADR 0012), through the proxy's /api. Every command carries a fresh
-// Idempotency-Key, so a double click or a retried request is answered from the first one.
+// The web app's REST calls (ADR 0012), through the proxy's /api. Each command carries a key of its
+// own (Idempotency-Key), so a network retry of that request is answered once; a second click is a
+// second command, which the views prevent by disabling their buttons while one runs.
 
 const BASE = '/api/v1';
 
@@ -18,6 +19,7 @@ async function parse<T>(response: Response): Promise<T> {
   const body = response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok) {
     const problem = (body ?? {}) as { code?: string; detail?: string; title?: string };
+    if (problem.code === 'workspace-required' || problem.code === 'workspace-retired') await rejoinWorkspace();
     throw new ApiError(response.status, problem.code ?? 'error', problem.detail ?? problem.title ?? `request failed (${response.status})`);
   }
   return body as T;
@@ -39,3 +41,20 @@ export async function post<T>(path: string, body: unknown = {}): Promise<T> {
 
 /** Pins the visitor's workspace cookie (ADR 0015): joins the current demo workspace if needed. */
 export const startSession = () => get<{ workspaceId: string }>('/session');
+
+let rejoining = false;
+
+/**
+ * The workspace is gone (a demo reset retired it) or was never pinned: join the current one and
+ * reload, so every view, the plant's locations and live updates start over in it (ADR 0015).
+ */
+export async function rejoinWorkspace(): Promise<void> {
+  if (rejoining) return;
+  rejoining = true;
+  try {
+    await startSession();
+  } finally {
+    rejoining = false;
+  }
+  window.location.reload();
+}

@@ -8,11 +8,13 @@ describe('live topics (ADR 0013)', () => {
     expect(liveTopics('IntakeRecorded', { lotId: 'x' })).toEqual(['stock']);
     expect(liveTopics('StockReserved', { cuttingJobId })).toEqual(['stock', `job:${cuttingJobId}`]);
     expect(liveTopics('TransferReceived', {})).toEqual(['stock']);
+    // A cut or fold consumes and makes stock, so its report reaches both.
+    expect(liveTopics('ProductionReported', { cuttingJobId })).toEqual(['stock', `job:${cuttingJobId}`]);
   });
 
-  it('sends orders to orders, and a job’s solves, candidates, release and production to the job', () => {
+  it('sends orders to orders, and a job’s solves, candidates and release to the job', () => {
     expect(liveTopics('OrderApproved', { orderId: 'x' })).toEqual(['orders']);
-    for (const type of ['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'ProductionReported']) {
+    for (const type of ['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased']) {
       expect(liveTopics(type, { cuttingJobId })).toEqual([`job:${cuttingJobId}`]);
     }
   });

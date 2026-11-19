@@ -18,7 +18,8 @@ const ready = ref(false);
 
 watch(role, (next) => setLiveRole(next));
 
-onMounted(async () => {
+/** The workspace and the plant first, then the views and live updates; tried again until it works. */
+async function start(failures = 0): Promise<void> {
   try {
     const response = await fetch('/api/v1/health');
     api.value = response.ok ? 'ok' : 'unavailable';
@@ -28,8 +29,11 @@ onMounted(async () => {
     ready.value = true;
   } catch {
     api.value = 'unavailable';
+    setTimeout(() => void start(failures + 1), Math.min(1000 * 2 ** failures, 15_000));
   }
-});
+}
+
+onMounted(() => start());
 </script>
 
 <template>

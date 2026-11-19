@@ -3,6 +3,12 @@ import { expect, type Page, test } from '@playwright/test';
 // The demo story through the role views (#34), with two tabs of one visitor: the planner's and
 // the warehouse's. What one does reaches the other live (ADR 0013), without a reload.
 
+const balancesAt = async (page: Page, locationId: string) =>
+  ((await (await page.request.get('/api/v1/ledger/balances')).json()) as { itemId: string; locationId: string; quantity: number }[]).filter(
+    (balance) => balance.locationId === locationId,
+  );
+const locationIdOf = async (page: Page, code: string) =>
+  ((await (await page.request.get('/api/v1/ledger/locations')).json()) as { id: string; code: string }[]).find((l) => l.code === code)!.id;
 const lotsOf = async (page: Page) => (await (await page.request.get('/api/v1/inventory/lots')).json()) as { id: string }[];
 
 test('planner, warehouse, operator and supervisor drive the two-order story, with live updates between tabs', async ({ context }) => {
@@ -47,13 +53,17 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
 
   // Step 4: the warehouse sees the release live, issues the sheets and receives them.
   const released = warehouse.getByRole('region', { name: 'Released jobs' }).locator('li', { hasText: `Job ${jobName}` });
-  await expect(released).toContainText('2 sheets, reservation reserved');
+  await expect(released).toContainText('2 sheets, reservation active');
   await released.getByRole('button', { name: 'Issue to guillotine' }).click();
+  await expect(released).toContainText('reservation issued');
+  await expect(released.getByRole('button', { name: 'Issue to guillotine' })).toHaveCount(0);
   const transfer = warehouse.getByRole('region', { name: 'Transfers' }).locator('tr', { hasText: 'guillotine-in' }).filter({ hasText: '0 / 2' });
   await transfer.first().getByRole('button', { name: 'Receive' }).click();
   await expect(warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-in"]').first()).toBeVisible();
 
   // Step 5: the operator reports the cut as planned.
+  const guillotineOut = await locationIdOf(warehouse, 'guillotine-out');
+  const outBefore = new Set((await balancesAt(warehouse, guillotineOut)).map((balance) => balance.itemId));
   await planner.getByLabel('Role').selectOption('operator');
   await planner.getByRole('button', { name: `Job ${jobName}` }).click();
   const machines = planner.getByRole('region', { name: `Job ${jobName} at the machines` });
@@ -61,12 +71,29 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(machines.locator('li[data-state="cut"]')).toHaveCount(2);
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(1);
 
+
+  // Step 6: the warehouse moves the 8 panels to folding, and the operator folds them.
+  const panelsItem = (await balancesAt(warehouse, guillotineOut)).find((balance) => !outBefore.has(balance.itemId) && balance.quantity === 8)!.itemId;
   // The cut parts land at the guillotine's output in the warehouse tab, live.
-  await expect(warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-out"]', { hasText: '8 pieces' }).first()).toBeVisible();
+  await expect(
+    warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-out"]', { hasText: `parts ${panelsItem.slice(0, 8)}` }),
+  ).toContainText('8 pieces');
+  const moveForm = warehouse.getByRole('group', { name: 'Move stock' });
+  await moveForm.getByRole('combobox', { name: 'Stock to move' }).selectOption({ label: `parts ${panelsItem.slice(0, 8)} at guillotine-out (8)` });
+  await moveForm.getByRole('combobox', { name: 'Destination' }).selectOption({ label: 'folding-in' });
+  await moveForm.getByRole('button', { name: 'Dispatch' }).click();
+  const toFolding = warehouse.getByRole('region', { name: 'Transfers' }).locator('tr', { hasText: 'folding-in' }).filter({ hasText: '0 / 8' });
+  await toFolding.first().getByRole('button', { name: 'Receive' }).click();
+  await expect(
+    warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="folding-in"]', { hasText: `parts ${panelsItem.slice(0, 8)}` }),
+  ).toContainText('8 pieces');
+  await machines.getByRole('button', { name: 'Report fold' }).click();
+  await expect(machines.locator('li[data-state="folded"]')).toHaveCount(1);
+  await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(0);
 
   // Step 7: the supervisor traces an order back to its lot.
   await planner.getByLabel('Role').selectOption('supervisor');
   await planner.locator(`tr[data-order="${panels}"]`).getByRole('button', { name: 'Trace' }).click();
-  await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('8 pieces cut at guillotine-out');
+  await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('8 parts folded, at folding-out (8)');
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('cut from 2 sheets of lot');
 });

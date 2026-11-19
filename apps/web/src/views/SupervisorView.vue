@@ -71,7 +71,8 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
           v-for="group in item.partGroups"
           :key="group.partGroupId"
         >
-          {{ group.pieces }} pieces {{ group.state }} at {{ group.locations.map((l) => `${l.code} (${l.quantity})`).join(', ') }}
+          {{ group.pieces }} parts {{ group.state }},
+          {{ group.locations.length ? `at ${group.locations.map((l) => `${l.code} (${l.quantity})`).join(', ')}` : 'used up by the next operation' }}
         </li>
         <li
           v-for="cut in item.cuts"

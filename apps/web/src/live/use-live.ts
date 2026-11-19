@@ -1,7 +1,7 @@
 import type { DemoRole, LiveTopic } from '@shearpath/contracts';
 import { io } from 'socket.io-client';
 import { onScopeDispose, type Ref, ref, shallowRef, watch } from 'vue';
-import { startSession } from '../api.ts';
+import { rejoinWorkspace } from '../api.ts';
 import { LiveClient, type LiveStatus } from './live-client.ts';
 
 // Vue's view of live updates: one LiveClient for the page, and live resources that reload over
@@ -17,9 +17,7 @@ let client: LiveClient | undefined;
 export function startLive(role: DemoRole) {
   const socket = io({ transports: ['websocket'], autoConnect: false });
   client = new LiveClient(socket, role, {
-    rejoinWorkspace: async () => {
-      await startSession();
-    },
+    rejoinWorkspace,
     onStatus: (status) => {
       liveStatus.value = status;
     },
@@ -72,7 +70,11 @@ export function useLiveResource<T>(load: () => Promise<T>, topics: () => LiveTop
       lastLiveSeq.value = Math.max(lastLiveSeq.value, event.seq);
       void reload();
     },
-    requery: () => reload(),
+    // A failed load must fail the join, so the live client tries again instead of moving on.
+    requery: async () => {
+      await reload();
+      if (error.value) throw new Error(error.value);
+    },
   };
   let unfollow: (() => void)[] = [];
   watch(
