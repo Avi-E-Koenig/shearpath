@@ -1,4 +1,12 @@
-import { createWorkspace, currentDemoWorkspace, type Database, inUnitOfWork, type WorkspaceId } from '@shearpath/platform';
+import {
+  activeDemoWorkspaces,
+  createWorkspace,
+  currentDemoWorkspace,
+  inUnitOfWork,
+  type Database,
+  retireWorkspace,
+  type WorkspaceId,
+} from '@shearpath/platform';
 import { createCuttingProfile, type CreateCuttingProfile, listCuttingProfiles } from '@shearpath/planning';
 import { createLocation, type LocationType } from '@shearpath/stock-ledger';
 
@@ -39,10 +47,38 @@ export async function seedDemoPlant(db: Database): Promise<{ workspaceId: Worksp
     });
     return { workspaceId: existing, created: false };
   }
-  const workspaceId = await createWorkspace(db, { name: 'Demo plant', fictional: true });
-  await inUnitOfWork(db, workspaceId, async (tx) => {
+  return { workspaceId: await createDemoPlant(db), created: true };
+}
+
+/** A new demo workspace with its plant, in one transaction: no visitor joins it half built. */
+function createDemoPlant(db: Database): Promise<WorkspaceId> {
+  return createWorkspace(db, { name: 'Demo plant', fictional: true }, async (tx) => {
     for (const location of DEMO_LOCATIONS) await createLocation(tx, location);
     await createCuttingProfile(tx, DEMO_CUTTING_PROFILE);
   });
-  return { workspaceId, created: true };
+}
+
+/**
+ * The demo reset (ADR 0015): replaces, never deletes. A freshly seeded workspace first, which new
+ * sessions join from then on, then every other active demo workspace retired in favour of the
+ * newest, each in its own transaction. Listing after creating, and keeping only the newest, leaves
+ * one active workspace even when two resets overlap. A solve still running in a retired workspace
+ * finishes there, where nothing reads it; queued ones are no longer claimed. A retirement that
+ * fails is reported, and the rest still go ahead.
+ */
+export async function resetDemo(
+  db: Database,
+): Promise<{ workspaceId: WorkspaceId; retired: WorkspaceId[]; failed: { workspaceId: WorkspaceId; error: unknown }[] }> {
+  await createDemoPlant(db);
+  const [workspaceId, ...earlier] = await activeDemoWorkspaces(db);
+  const retired: WorkspaceId[] = [];
+  const failed: { workspaceId: WorkspaceId; error: unknown }[] = [];
+  for (const old of earlier) {
+    try {
+      if (await retireWorkspace(db, old, workspaceId!)) retired.push(old);
+    } catch (error) {
+      failed.push({ workspaceId: old, error });
+    }
+  }
+  return { workspaceId: workspaceId!, retired, failed };
 }

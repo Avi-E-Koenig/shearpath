@@ -966,6 +966,8 @@ ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY outbox_publisher ON platform.outbox_event TO shearpath_events USING (true);
 
+CREATE POLICY solver_retired ON platform.workspace FOR SELECT TO shearpath_solver USING (true);
+
 ALTER TABLE platform.workspace ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY workspace_isolation ON platform.idempotency_key USING ((workspace_id = platform.current_workspace_id()));
@@ -1155,6 +1157,11 @@ GRANT USAGE ON SEQUENCE platform.socket_io_attachments_id_seq TO shearpath_app;
 
 GRANT SELECT,INSERT ON TABLE platform.workspace TO shearpath_app;
 GRANT SELECT ON TABLE platform.workspace TO shearpath_readonly;
+
+GRANT SELECT(id) ON TABLE platform.workspace TO shearpath_solver;
+
+GRANT UPDATE(retired_at) ON TABLE platform.workspace TO shearpath_app;
+GRANT SELECT(retired_at) ON TABLE platform.workspace TO shearpath_solver;
 
 GRANT SELECT ON TABLE production.lineage_link TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE production.lineage_link TO shearpath_app;

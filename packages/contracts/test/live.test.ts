@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTopics } from '../src/index.ts';
+import { liveTopics, maySubscribe } from '../src/index.ts';
 
 describe('live topics (ADR 0013)', () => {
   const cuttingJobId = '6f1c1b1e-0000-4000-8000-000000000001';
@@ -17,6 +17,11 @@ describe('live topics (ADR 0013)', () => {
     for (const type of ['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased']) {
       expect(liveTopics(type, { cuttingJobId })).toEqual([`job:${cuttingJobId}`]);
     }
+  });
+
+  it('sends a retired workspace to `workspace`, which every role may follow', () => {
+    expect(liveTopics('WorkspaceRetired', { replacedBy: cuttingJobId })).toEqual(['workspace']);
+    for (const role of ['planner', 'warehouse', 'operator', 'supervisor'] as const) expect(maySubscribe(role, 'workspace')).toBe(true);
   });
 
   it('sends an event type it doesn’t know nowhere', () => {

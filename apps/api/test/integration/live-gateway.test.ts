@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { scratchDatabases } from '@shearpath/db';
 import { event, LiveEnvelope, MAX_REPLAY, type SubscribeReply, type SubscribeRequest } from '@shearpath/contracts';
-import { type Database, deliverLive, inUnitOfWork, numberOutbox, recordEvent, sql, type WorkspaceId } from '@shearpath/platform';
+import { type Database, deliverLive, inUnitOfWork, numberOutbox, recordEvent, retireWorkspace, sql, type WorkspaceId } from '@shearpath/platform';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { io as connectClient, type Socket } from 'socket.io-client';
@@ -195,6 +195,25 @@ describe('subscribing', () => {
       ).map((row) => Number(row.seq));
       expect(applied).toEqual(expected);
     }
+  });
+});
+
+describe('a demo reset (ADR 0015)', () => {
+  it('tells a connected socket its workspace was retired, then drops it and refuses it', async () => {
+    const doomed = await scratch.workspace(db);
+    const { connected, subscribe, live, socket } = browser(doomed);
+    await connected;
+    expect(await subscribe({ topic: 'workspace', role: 'operator' })).toMatchObject({ outcome: 'requery' });
+
+    expect(await retireWorkspace(appPool, doomed, workspace)).toBe(true);
+    await publish();
+    await vi.waitFor(() => expect(live.map((e) => [e.topic, e.type, e.payload])).toEqual([['workspace', 'WorkspaceRetired', { replacedBy: workspace }]]));
+
+    // A later subscribe finds the workspace retired: the socket is dropped, and refused on return.
+    const disconnected = new Promise<string>((resolve) => socket.once('disconnect', (reason) => resolve(reason)));
+    void subscribe({ topic: 'stock', role: 'planner' }).catch(() => undefined);
+    expect(await disconnected).toBe('io server disconnect');
+    await expect(browser(doomed).connected).rejects.toThrow('workspace-retired');
   });
 });
 

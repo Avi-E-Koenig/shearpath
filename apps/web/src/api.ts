@@ -40,7 +40,19 @@ export async function post<T>(path: string, body: unknown = {}): Promise<T> {
 }
 
 /** Pins the visitor's workspace cookie (ADR 0015): joins the current demo workspace if needed. */
-export const startSession = () => get<{ workspaceId: string }>('/session');
+/** The workspace this page joined at startup. */
+let joined: string | undefined;
+
+export async function startSession(): Promise<string> {
+  const { workspaceId } = await get<{ workspaceId: string }>('/session');
+  joined ??= workspaceId;
+  return workspaceId;
+}
+
+/** Whether the session still pins the workspace this page joined; a demo reset moves it. */
+export async function stillJoined(): Promise<boolean> {
+  return (await startSession()) === joined;
+}
 
 let rejoining = false;
 

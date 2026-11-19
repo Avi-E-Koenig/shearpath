@@ -75,13 +75,15 @@ const OpenRow = z.object({
 
 /**
  * The oldest job a worker may claim, locked, across workspaces: one queued, or one running whose
- * lease has expired. Jobs another worker holds locked are skipped, not waited for.
+ * lease has expired. Jobs another worker holds locked are skipped, not waited for, and so are jobs
+ * of a workspace a demo reset retired, which nothing reads any more (ADR 0015).
  */
 export async function lockOldestClaimable(tx: Transaction): Promise<z.infer<typeof OpenRow> | undefined> {
   const rows = await tx.query(sql`
     select workspace_id as "workspaceId", id, cutting_job_id as "cuttingJobId", attempts, max_attempts as "maxAttempts"
     from planning.solve_job
-    where state = 'queued' or (state = 'running' and lease_expires_at < now())
+    where (state = 'queued' or (state = 'running' and lease_expires_at < now()))
+      and not exists (select 1 from platform.workspace w where w.id = solve_job.workspace_id and w.retired_at is not null)
     order by created_at, id
     limit 1
     for update skip locked
