@@ -23,8 +23,9 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
  *   `job:<cuttingJobId>` one cutting job: created, solves, candidates, release, reservations made
  *                        for it and production. Cancellations and issues carry no cuttingJobId,
  *                        so they reach `stock` only.
+ *   `workspace`          the workspace itself: a demo reset retired it (ADR 0015). Every role.
  */
-export type LiveTopic = 'stock' | 'orders' | `job:${string}`;
+export type LiveTopic = 'stock' | 'orders' | 'workspace' | `job:${string}`;
 
 const STOCK = new Set([
   'IntakeRecorded',
@@ -36,6 +37,7 @@ const STOCK = new Set([
   'ProductionReported',
 ]);
 const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected']);
+const WORKSPACE = new Set(['WorkspaceRetired']);
 const JOB = new Set(['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'StockReserved', 'ProductionReported']);
 
 /** The topics an event goes to. An event type the lists don't know goes nowhere live. */
@@ -43,6 +45,7 @@ export function liveTopics(type: string, payload: Readonly<Record<string, unknow
   const topics: LiveTopic[] = [];
   if (STOCK.has(type)) topics.push('stock');
   if (ORDERS.has(type)) topics.push('orders');
+  if (WORKSPACE.has(type)) topics.push('workspace');
   if (JOB.has(type) && typeof payload.cuttingJobId === 'string') topics.push(`job:${payload.cuttingJobId}`);
   return topics;
 }
@@ -59,10 +62,11 @@ const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders
   supervisor: { stock: true, orders: true, jobs: true },
 };
 
-export const LiveTopicName = z.union([z.literal('stock'), z.literal('orders'), z.string().regex(/^job:[0-9a-f-]{36}$/)]);
+export const LiveTopicName = z.union([z.literal('stock'), z.literal('orders'), z.literal('workspace'), z.string().regex(/^job:[0-9a-f-]{36}$/)]);
 
 export function maySubscribe(role: DemoRole, topic: string): boolean {
   const may = MAY_SUBSCRIBE[role];
+  if (topic === 'workspace') return true;
   if (topic === 'stock') return may.stock;
   if (topic === 'orders') return may.orders;
   return topic.startsWith('job:') && may.jobs;

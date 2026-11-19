@@ -108,6 +108,12 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     const { topic, cursor, role } = request.data;
     if (!maySubscribe(role, topic)) return { outcome: 'forbidden' };
     const { workspaceId } = socket.data;
+    // Retired since this socket connected (a demo reset): drop it. It reconnects, is refused with
+    // workspace-retired, and rejoins the new workspace (ADR 0015).
+    if ((await workspaceStatus(this.db, workspaceId)) !== 'active') {
+      socket.disconnect(true);
+      return { outcome: 'unavailable' };
+    }
     const room = liveRoom(workspaceId, topic);
     const mine = mark(socket, room);
     await socket.join(room);

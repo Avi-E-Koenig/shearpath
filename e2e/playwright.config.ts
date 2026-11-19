@@ -16,6 +16,10 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  // Chromium only for now; other browsers are out of scope (#84).
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Chromium only for now; other browsers are out of scope (#84). The demo reset retires the
+  // workspace every other test uses, so `test:e2e` runs its project alone, after the others.
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /demo-reset/ },
+    { name: 'reset', use: { ...devices['Desktop Chrome'] }, testMatch: /demo-reset/ },
+  ],
 });

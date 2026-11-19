@@ -24,6 +24,16 @@ export function startLive(role: DemoRole) {
   });
 }
 
+/** WorkspaceRetired: a demo reset replaced this workspace; join the new one (ADR 0015). */
+export function followWorkspace() {
+  client?.follow('workspace', {
+    apply: (event) => {
+      if (event.type === 'WorkspaceRetired') void rejoinWorkspace();
+    },
+    requery: async () => undefined,
+  });
+}
+
 export function setLiveRole(role: DemoRole) {
   client?.setRole(role);
 }

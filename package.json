@@ -16,6 +16,7 @@
     "test:e2e": "pnpm --filter @shearpath/e2e test:e2e",
     "test:live": "pnpm --filter @shearpath/solver-worker test:live && pnpm --filter @shearpath/e2e test:e2e:live",
     "db:setup": "bash scripts/db-setup.sh",
+    "db:reset": "bash scripts/db-reset.sh",
     "db:seed": "bash scripts/db-seed.sh",
     "db:bootstrap": "bash scripts/db-bootstrap.sh",
     "dbmate": "bash scripts/dbmate.sh",

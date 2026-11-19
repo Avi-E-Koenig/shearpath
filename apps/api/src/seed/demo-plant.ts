@@ -1,4 +1,12 @@
-import { createWorkspace, currentDemoWorkspace, type Database, inUnitOfWork, type WorkspaceId } from '@shearpath/platform';
+import {
+  activeDemoWorkspaces,
+  createWorkspace,
+  currentDemoWorkspace,
+  type Database,
+  inUnitOfWork,
+  retireWorkspace,
+  type WorkspaceId,
+} from '@shearpath/platform';
 import { createCuttingProfile, type CreateCuttingProfile, listCuttingProfiles } from '@shearpath/planning';
 import { createLocation, type LocationType } from '@shearpath/stock-ledger';
 
@@ -39,10 +47,29 @@ export async function seedDemoPlant(db: Database): Promise<{ workspaceId: Worksp
     });
     return { workspaceId: existing, created: false };
   }
+  return { workspaceId: await createDemoPlant(db), created: true };
+}
+
+/** A new demo workspace with its plant. */
+async function createDemoPlant(db: Database): Promise<WorkspaceId> {
   const workspaceId = await createWorkspace(db, { name: 'Demo plant', fictional: true });
   await inUnitOfWork(db, workspaceId, async (tx) => {
     for (const location of DEMO_LOCATIONS) await createLocation(tx, location);
     await createCuttingProfile(tx, DEMO_CUTTING_PROFILE);
   });
-  return { workspaceId, created: true };
+  return workspaceId;
+}
+
+/**
+ * The demo reset (ADR 0015): replaces, never deletes. A freshly seeded workspace first, which new
+ * sessions join from then on, then every earlier demo workspace retired, each in its own
+ * transaction. A solve still running there finishes into the retired workspace, which nothing
+ * reads; queued ones are no longer claimed.
+ */
+export async function resetDemo(db: Database): Promise<{ workspaceId: WorkspaceId; retired: WorkspaceId[] }> {
+  const earlier = await activeDemoWorkspaces(db);
+  const workspaceId = await createDemoPlant(db);
+  const retired: WorkspaceId[] = [];
+  for (const old of earlier) if (await retireWorkspace(db, old, workspaceId)) retired.push(old);
+  return { workspaceId, retired };
 }

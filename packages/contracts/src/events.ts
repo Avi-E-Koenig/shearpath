@@ -125,6 +125,12 @@ export const ProductionReportedV2 = z.discriminatedUnion('operation', [
   z.object({ runId: Id, operation: z.literal('fold'), cuttingJobId: Id, sourcePartGroupId: Id, partGroups: ReportedPartGroups }),
 ]);
 
+/**
+ * A demo reset replaced this workspace with `replacedBy` and retired it (ADR 0015). Recorded in the
+ * retired workspace, so its connected browsers learn it there and rejoin the new one.
+ */
+export const WorkspaceRetiredV1 = z.object({ replacedBy: Id });
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -142,6 +148,7 @@ export const eventSchemas = {
   SolveRequested: { 1: SolveRequestedV1 },
   SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },
+  WorkspaceRetired: { 1: WorkspaceRetiredV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;
