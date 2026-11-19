@@ -132,6 +132,18 @@ export async function selectCuttingJob(tx: WorkspaceTx, id: string): Promise<Cut
   return rows[0] && CuttingJobRow.parse(rows[0]);
 }
 
+/** Every cutting job in the workspace, newest first. */
+export async function selectCuttingJobs(tx: WorkspaceTx): Promise<CuttingJobSummaryRow[]> {
+  const rows = await tx.query(sql`
+    select id, cutting_profile_revision_id as "cuttingProfileRevisionId", lot_id as "lotId", status, created_at as "createdAt"
+    from planning.cutting_job order by created_at desc, id
+  `);
+  return z.array(CuttingJobSummaryRow).parse(rows);
+}
+
+const CuttingJobSummaryRow = CuttingJobRow.pick({ id: true, cuttingProfileRevisionId: true, lotId: true, status: true, createdAt: true });
+export type CuttingJobSummaryRow = z.infer<typeof CuttingJobSummaryRow>;
+
 /** Releases a draft job with one of its candidates. False if it was no longer a draft. */
 export async function markReleased(tx: WorkspaceTx, jobId: string, candidateId: string): Promise<boolean> {
   const rows = await tx.query(sql`

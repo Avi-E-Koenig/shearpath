@@ -62,12 +62,13 @@ export function maySubscribe(role: DemoRole, topic: string): boolean {
 /**
  * `subscribe`, acknowledged with a SubscribeReply. The client sends only this: the gateway itself
  * joins the room, then fixes the boundary, then replays (ADR 0013). `cursor` is the last seq the
- * client applied on this topic, 0 for none. `role` is the demo role the client shows; role
+ * client applied on this topic. A client with none yet, about to load the topic over REST, leaves it
+ * out: the reply is then `requery`, with no replay read. `role` is the demo role the client shows; role
  * switching is presentation, not security (ADR 0007), so the server takes it as sent.
  */
 export const SubscribeRequest = z.object({
   topic: LiveTopicName,
-  cursor: z.number().int().nonnegative(),
+  cursor: z.number().int().nonnegative().optional(),
   role: DemoRole,
 });
 export type SubscribeRequest = z.infer<typeof SubscribeRequest>;

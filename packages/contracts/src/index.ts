@@ -45,6 +45,8 @@ export {
   CreateCuttingJobRequest,
   CreateCuttingJobResponse,
   CuttingJob,
+  CuttingJobList,
+  CuttingJobSummary,
   CuttingProfile,
   CuttingProfileList,
   DecideOrderRequest,

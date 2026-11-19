@@ -1,0 +1,32 @@
+import type { CuttingJob, CuttingJobSummary, Location, Lot, Order } from '@shearpath/contracts';
+import type { z } from 'zod';
+import { shallowRef } from 'vue';
+import { get } from './api.ts';
+
+// Shared reads and the demo plant's fixed places (the two-order scenario's locations).
+
+export type LocationT = z.infer<typeof Location>;
+export type LotT = z.infer<typeof Lot>;
+export type OrderT = z.infer<typeof Order>;
+export type JobT = z.infer<typeof CuttingJob>;
+export type JobSummaryT = z.infer<typeof CuttingJobSummary>;
+
+/** The plant's locations, loaded once: they don't change during the demo. */
+export const locations = shallowRef<LocationT[]>([]);
+
+export async function loadLocations() {
+  locations.value = await get<LocationT[]>('/ledger/locations');
+}
+
+export const locationCode = (id: string) => locations.value.find((location) => location.id === id)?.code ?? id.slice(0, 8);
+export const locationId = (code: string) => locations.value.find((location) => location.code === code)?.id;
+
+export const loadLots = () => get<LotT[]>('/inventory/lots');
+export const loadOrders = () => get<OrderT[]>('/ordering/orders');
+export const loadJobs = () => get<JobSummaryT[]>('/planning/cutting-jobs');
+export const loadJob = (id: string) => get<JobT>(`/planning/cutting-jobs/${id}`);
+
+/** The sheets a released job uses: its released candidate's. */
+export const releasedSheets = (job: JobT) => job.candidates.find((candidate) => candidate.id === job.releasedCandidateId)?.sheets;
+
+export const shortId = (id: string) => id.slice(0, 8);

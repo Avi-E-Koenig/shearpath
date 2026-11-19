@@ -35,6 +35,7 @@ export class CuttingProfileList extends createZodDto(contracts.CuttingProfileLis
 export class CreateCuttingJobRequest extends createZodDto(contracts.CreateCuttingJobRequest) {}
 export class CreateCuttingJobResponse extends createZodDto(contracts.CreateCuttingJobResponse) {}
 export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
+export class CuttingJobList extends createZodDto(contracts.CuttingJobList) {}
 export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
 export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
 export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}

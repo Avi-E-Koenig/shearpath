@@ -4,6 +4,8 @@ import {
   type CuttingProfile,
   selectCandidates,
   selectCuttingJob,
+  selectCuttingJobs,
+  type CuttingJobSummaryRow,
   selectCuttingProfiles,
   selectWorkOrders,
   type WorkOrder,
@@ -13,6 +15,9 @@ import type { ReservationState } from './commands.ts';
 
 /** Every cutting profile revision, for the planner's choice. */
 export const listCuttingProfiles = (tx: WorkspaceTx): Promise<CuttingProfile[]> => selectCuttingProfiles(tx);
+
+/** Every cutting job, newest first, for the planner's and operator's lists. */
+export const listCuttingJobs = (tx: WorkspaceTx): Promise<CuttingJobSummaryRow[]> => selectCuttingJobs(tx);
 
 export interface CuttingJob {
   readonly id: string;

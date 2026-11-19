@@ -279,6 +279,10 @@ export const CuttingJob = z.object({
   solves: z.array(SolveJob),
 });
 
+/** GET /planning/cutting-jobs: every job in the workspace, newest first, without its layouts. */
+export const CuttingJobSummary = CuttingJob.pick({ id: true, cuttingProfileRevisionId: true, lotId: true, status: true, createdAt: true });
+export const CuttingJobList = z.array(CuttingJobSummary);
+
 /** POST /planning/cutting-jobs/{id}/release: the planner releases one of the job's candidates. */
 export const ReleaseCuttingJobRequest = z.object({ candidateId: Id });
 

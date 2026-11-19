@@ -10,7 +10,7 @@ export {
   type ReservationState,
   reserveForCuttingJob,
 } from './application/commands.ts';
-export { type CuttingJob, getCuttingJob, listCuttingProfiles } from './application/queries.ts';
+export { type CuttingJob, getCuttingJob, listCuttingJobs, listCuttingProfiles } from './application/queries.ts';
 export {
   abandonSolveAttempt,
   claimSolveJob,
