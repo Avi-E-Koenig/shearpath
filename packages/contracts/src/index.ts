@@ -23,7 +23,18 @@ export {
   TransferDispatchedV1,
   TransferReceivedV1,
 } from './events.ts';
-export { LiveEnvelope, type LiveTopic, liveTopics } from './live.ts';
+export {
+  DemoRole,
+  LiveEnvelope,
+  LiveRefusal,
+  type LiveTopic,
+  LiveTopicName,
+  liveTopics,
+  MAX_REPLAY,
+  maySubscribe,
+  SubscribeReply,
+  SubscribeRequest,
+} from './live.ts';
 export { apiProblemCodes, IdempotencyKey, Problem, ProblemCode } from './problem.ts';
 export {
   Balance,

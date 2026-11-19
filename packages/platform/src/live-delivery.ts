@@ -2,6 +2,7 @@ import type { LiveEnvelope } from '@shearpath/contracts';
 import { z } from 'zod';
 import type { Database } from './database.ts';
 import { sql } from './sql.ts';
+import type { WorkspaceTx } from './workspace.ts';
 
 // Live delivery (ADR 0013): a consumer in `events` sends every numbered outbox event, in
 // publication order, to Socket.IO rooms on every `api` replica. It speaks the broadcast message of
@@ -130,4 +131,33 @@ export class TooLargeToSend extends Error {
     this.name = 'TooLargeToSend';
     this.seq = seq;
   }
+}
+
+/**
+ * The replay for one subscribe, in the subscriber's workspace (ADR 0013), as shearpath_app: the
+ * boundary, the highest publication_seq right now, then the topic's events after the cursor up to
+ * it, at most `limit`. The caller must already have joined the room, so anything numbered after
+ * the boundary reaches the client live. `complete` is false when there were more than `limit`:
+ * the client re-queries instead. Row-level security keeps both to the workspace.
+ */
+export async function readReplay(
+  tx: WorkspaceTx,
+  request: { topic: string; cursor: number; limit: number },
+): Promise<{ boundary: number; events: LiveEnvelope[]; complete: boolean }> {
+  const [row] = await tx.query(sql`select coalesce(max(publication_seq), 0) as seq from platform.outbox_event`);
+  const boundary = Checkpoint.parse(row).seq;
+  const rows = z.array(Row).parse(
+    await tx.query(sql`
+      select workspace_id, publication_seq as seq, type, schema_version, payload, topics
+      from platform.outbox_event
+      where topics @> array[${request.topic}]::text[]
+        and publication_seq > ${request.cursor} and publication_seq <= ${boundary}
+      order by publication_seq
+      limit ${request.limit + 1}
+    `),
+  );
+  const events = rows
+    .slice(0, request.limit)
+    .map((event) => ({ topic: request.topic, seq: event.seq, type: event.type, version: event.schema_version, payload: event.payload }));
+  return { boundary, events, complete: rows.length <= request.limit };
 }

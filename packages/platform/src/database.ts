@@ -106,6 +106,11 @@ export class Database implements Queryable {
     return (await this.#pool.query<R>(query.text, query.values as unknown[])).rows;
   }
 
+  /** The node-postgres pool itself, for a library that takes one: the Socket.IO adapter (ADR 0013). */
+  get pool(): pg.Pool {
+    return this.#pool;
+  }
+
   /**
    * Runs `work` in one transaction on one connection: committed if it returns, rolled back if it
    * throws. A connection that broke along the way is destroyed, not returned to the pool.

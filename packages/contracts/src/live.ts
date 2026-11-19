@@ -37,3 +37,53 @@ export function liveTopics(type: string, payload: Readonly<Record<string, unknow
   if (JOB.has(type) && typeof payload.cuttingJobId === 'string') topics.push(`job:${payload.cuttingJobId}`);
   return topics;
 }
+
+/** The demo roles (ADR 0007). */
+export const DemoRole = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
+export type DemoRole = z.infer<typeof DemoRole>;
+
+/** Which topics each role may subscribe to: by duty. Role switching is presentation, not security. */
+const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders: boolean; readonly jobs: boolean }> = {
+  planner: { stock: true, orders: true, jobs: true },
+  warehouse: { stock: true, orders: false, jobs: true },
+  operator: { stock: false, orders: false, jobs: true },
+  supervisor: { stock: true, orders: true, jobs: true },
+};
+
+export const LiveTopicName = z.union([z.literal('stock'), z.literal('orders'), z.string().regex(/^job:[0-9a-f-]{36}$/)]);
+
+export function maySubscribe(role: DemoRole, topic: string): boolean {
+  const may = MAY_SUBSCRIBE[role];
+  if (topic === 'stock') return may.stock;
+  if (topic === 'orders') return may.orders;
+  return topic.startsWith('job:') && may.jobs;
+}
+
+/**
+ * `subscribe`, acknowledged with a SubscribeReply. The client has already joined nothing: the
+ * gateway joins the room, then fixes the boundary, then replays (ADR 0013). `cursor` is the last
+ * seq the client applied on this topic, 0 for none.
+ */
+export const SubscribeRequest = z.object({
+  topic: LiveTopicName,
+  cursor: z.number().int().nonnegative(),
+  role: DemoRole,
+});
+export type SubscribeRequest = z.infer<typeof SubscribeRequest>;
+
+/** The most events one replay returns; a longer gap means re-query instead. */
+export const MAX_REPLAY = 1000;
+
+export const SubscribeReply = z.discriminatedUnion('outcome', [
+  /** Joined: apply `events`, then live events above `boundary`, dropping any at or below the cursor. */
+  z.object({ outcome: z.literal('joined'), boundary: z.number().int().nonnegative(), events: z.array(LiveEnvelope) }),
+  /** Joined, but the gap is too long to replay: re-query over REST, then continue from `boundary`. */
+  z.object({ outcome: z.literal('requery'), boundary: z.number().int().nonnegative() }),
+  /** Not joined: the role may not see the topic, or the request was malformed. */
+  z.object({ outcome: z.enum(['forbidden', 'invalid']) }),
+]);
+export type SubscribeReply = z.infer<typeof SubscribeReply>;
+
+/** Why the gateway refused a connection, as the connect_error's message. */
+export const LiveRefusal = z.enum(['workspace-required', 'workspace-retired', 'live-unavailable']);
+export type LiveRefusal = z.infer<typeof LiveRefusal>;

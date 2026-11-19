@@ -1,3 +1,4 @@
+import { LiveModule, useLiveAdapter } from './live/live.module.ts';
 import { type INestApplication, Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
@@ -18,7 +19,7 @@ import { SessionController } from './session/session.controller.ts';
  * problem details.
  */
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, LiveModule],
   controllers: [HealthController, SessionController, InventoryController, LedgerController, OrderingController, PlanningController, ProductionController],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
@@ -32,5 +33,6 @@ export class AppModule {}
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix('api/v1');
   app.use(cookieParser());
+  useLiveAdapter(app);
   app.enableShutdownHooks();
 }
