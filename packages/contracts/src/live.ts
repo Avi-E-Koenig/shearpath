@@ -60,9 +60,10 @@ export function maySubscribe(role: DemoRole, topic: string): boolean {
 }
 
 /**
- * `subscribe`, acknowledged with a SubscribeReply. The client has already joined nothing: the
- * gateway joins the room, then fixes the boundary, then replays (ADR 0013). `cursor` is the last
- * seq the client applied on this topic, 0 for none.
+ * `subscribe`, acknowledged with a SubscribeReply. The client sends only this: the gateway itself
+ * joins the room, then fixes the boundary, then replays (ADR 0013). `cursor` is the last seq the
+ * client applied on this topic, 0 for none. `role` is the demo role the client shows; role
+ * switching is presentation, not security (ADR 0007), so the server takes it as sent.
  */
 export const SubscribeRequest = z.object({
   topic: LiveTopicName,
@@ -71,7 +72,7 @@ export const SubscribeRequest = z.object({
 });
 export type SubscribeRequest = z.infer<typeof SubscribeRequest>;
 
-/** The most events one replay returns; a longer gap means re-query instead. */
+/** The most events one replay returns; a gap with more events means re-query instead. */
 export const MAX_REPLAY = 1000;
 
 export const SubscribeReply = z.discriminatedUnion('outcome', [
@@ -79,11 +80,25 @@ export const SubscribeReply = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('joined'), boundary: z.number().int().nonnegative(), events: z.array(LiveEnvelope) }),
   /** Joined, but the gap is too long to replay: re-query over REST, then continue from `boundary`. */
   z.object({ outcome: z.literal('requery'), boundary: z.number().int().nonnegative() }),
-  /** Not joined: the role may not see the topic, or the request was malformed. */
-  z.object({ outcome: z.enum(['forbidden', 'invalid']) }),
+  /**
+   * Not joined: the role may not see the topic, the request was malformed, or the replay couldn't
+   * be read right now (`unavailable`: subscribe again later).
+   */
+  z.object({ outcome: z.enum(['forbidden', 'invalid', 'unavailable']) }),
 ]);
 export type SubscribeReply = z.infer<typeof SubscribeReply>;
 
-/** Why the gateway refused a connection, as the connect_error's message. */
+/** `unsubscribe`, acknowledged with an UnsubscribeReply: leave the topic's room. */
+export const UnsubscribeRequest = z.object({ topic: LiveTopicName });
+export type UnsubscribeRequest = z.infer<typeof UnsubscribeRequest>;
+
+export const UnsubscribeReply = z.object({ outcome: z.enum(['left', 'invalid']) });
+export type UnsubscribeReply = z.infer<typeof UnsubscribeReply>;
+
+/**
+ * Why the gateway refused a connection, as the connect_error's message. `live-unavailable` is
+ * passing (the replica isn't listening yet, or is shutting down): the client connects again after
+ * a backoff. The workspace refusals need the client to join a workspace first.
+ */
 export const LiveRefusal = z.enum(['workspace-required', 'workspace-retired', 'live-unavailable']);
 export type LiveRefusal = z.infer<typeof LiveRefusal>;

@@ -6,6 +6,7 @@ import { type Database, deliverLive, inUnitOfWork, numberOutbox, recordEvent, sq
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { io as connectClient, type Socket } from 'socket.io-client';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
 import { DATABASE } from '../../src/database.ts';
@@ -54,7 +55,7 @@ function browser(cookieWorkspace: string | null = workspace) {
   const socket = connectClient(url, {
     transports: ['websocket'],
     reconnection: false,
-    extraHeaders: cookieWorkspace ? { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` } : {},
+    extraHeaders: cookieWorkspace !== null ? { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` } : {},
   });
   sockets.push(socket);
   const live: LiveEnvelope[] = [];
@@ -87,8 +88,19 @@ describe('connecting (ADR 0013, ADR 0015)', () => {
     await expect(browser(randomUUID()).connected).rejects.toThrow('workspace-required');
   });
 
+  it('refuses a malformed workspace cookie as missing', async () => {
+    await expect(browser('%E0%A4%A').connected).rejects.toThrow('workspace-required');
+  });
+
+  it('refuses a socket in a retired workspace', async () => {
+    const retired = await scratch.workspace(db);
+    await admin.query(sql`update platform.workspace set retired_at = now() where id = ${retired}`);
+    await expect(browser(retired).connected).rejects.toThrow('workspace-retired');
+  });
+
   it('accepts a socket in an active workspace', async () => {
     await expect(browser().connected).resolves.toBeUndefined();
+    expect((await request(app.getHttpServer()).get('/api/v1/health')).status).toBe(200);
   });
 });
 
@@ -137,6 +149,46 @@ describe('subscribing', () => {
     expect(await subscribe({ topic: 'stock', cursor: start, role: 'planner' })).toEqual({ outcome: 'requery', boundary: start + MAX_REPLAY + 1 });
     expect(await subscribe({ topic: 'stock', cursor: start + 1, role: 'planner' })).toMatchObject({ outcome: 'joined' });
   });
+
+  it('says re-query when the cursor is above the boundary, as after a reset', async () => {
+    const boundary = await highest();
+    const { connected, subscribe } = browser();
+    await connected;
+    expect(await subscribe({ topic: 'stock', cursor: boundary + 50, role: 'planner' })).toEqual({ outcome: 'requery', boundary });
+  });
+
+  it('gets every event recorded during subscription setup to the client, by replay or live', async () => {
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const start = await highest();
+      const { connected, subscribe, live } = browser();
+      await connected;
+      // Events numbered and sent while the gateway joins, fixes the boundary and replays: the
+      // subscribe starts a little later each attempt, to land at a different point among them.
+      const [reply] = await Promise.all([
+        new Promise((resolve) => setTimeout(resolve, attempt * 4)).then(() => subscribe({ topic: 'stock', cursor: start, role: 'planner' })),
+        (async () => {
+          for (let i = 0; i < 6; i++) {
+            await record(workspace, 1);
+            await publish();
+          }
+        })(),
+      ]);
+      expect(reply.outcome).toBe('joined');
+      const { boundary, events: replayed } = reply as Extract<SubscribeReply, { outcome: 'joined' }>;
+      const end = await highest();
+      // What a client applies: the replay, then live events above the boundary.
+      await vi.waitFor(() => expect(boundary === end || live.some((e) => e.seq === end)).toBe(true));
+      const applied = [...replayed.map((e) => e.seq), ...live.filter((e) => e.seq > boundary).map((e) => e.seq)];
+      const expected = (
+        await admin.query<{ seq: string }>(sql`
+          select publication_seq as seq from platform.outbox_event
+          where workspace_id = ${workspace} and publication_seq > ${start} and publication_seq <= ${end}
+          order by publication_seq
+        `)
+      ).map((row) => Number(row.seq));
+      expect(applied).toEqual(expected);
+    }
+  });
 });
 
 describe('losing the adapter connection (ADR 0013)', () => {
@@ -151,8 +203,10 @@ describe('losing the adapter connection (ADR 0013)', () => {
     `);
     expect(await disconnected).toBe('io server disconnect');
     await expect(browser().connected).rejects.toThrow('live-unavailable');
+    expect((await request(app.getHttpServer()).get('/api/v1/health')).status).toBe(503);
 
     await vi.waitFor(() => expect(app.get(LiveLink).listening).toBe(true), { timeout: 10_000 });
     await expect(browser().connected).resolves.toBeUndefined();
+    expect((await request(app.getHttpServer()).get('/api/v1/health')).status).toBe(200);
   });
 });

@@ -11,7 +11,7 @@ import type { WorkspaceTx } from './workspace.ts';
 // order they were sent, so an event is sent exactly when its checkpoint moves past it. A crash
 // before the commit sends nothing and leaves the checkpoint, so the event goes out on the next
 // pass. Clients still drop duplicates and replay what they missed: a NOTIFY reaches only the
-// replicas listening at that moment.
+// replicas listening at that moment. The api's gateway reads that replay here too (readReplay).
 
 /** The live-delivery consumer's checkpoint row (db/migrations, platform.consumer_checkpoint). */
 export const LIVE_DELIVERY = 'live-delivery';
@@ -137,8 +137,10 @@ export class TooLargeToSend extends Error {
  * The replay for one subscribe, in the subscriber's workspace (ADR 0013), as shearpath_app: the
  * boundary, the highest publication_seq right now, then the topic's events after the cursor up to
  * it, at most `limit`. The caller must already have joined the room, so anything numbered after
- * the boundary reaches the client live. `complete` is false when there were more than `limit`:
- * the client re-queries instead. Row-level security keeps both to the workspace.
+ * the boundary reaches the client live. `complete` is false when there were more than `limit`, or
+ * when the cursor is above the boundary (a cursor from before a reset, or from another workspace),
+ * which no replay can mend: the client re-queries instead. Row-level security keeps both to the
+ * workspace.
  */
 export async function readReplay(
   tx: WorkspaceTx,
@@ -146,6 +148,7 @@ export async function readReplay(
 ): Promise<{ boundary: number; events: LiveEnvelope[]; complete: boolean }> {
   const [row] = await tx.query(sql`select coalesce(max(publication_seq), 0) as seq from platform.outbox_event`);
   const boundary = Checkpoint.parse(row).seq;
+  if (request.cursor > boundary) return { boundary, events: [], complete: false };
   const rows = z.array(Row).parse(
     await tx.query(sql`
       select workspace_id, publication_seq as seq, type, schema_version, payload, topics

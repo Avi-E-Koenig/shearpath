@@ -1,4 +1,3 @@
-import { LiveModule, useLiveAdapter } from './live/live.module.ts';
 import { type INestApplication, Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
@@ -8,6 +7,7 @@ import { HealthController } from './health.controller.ts';
 import { ProblemDetailsFilter } from './http/problem-details.filter.ts';
 import { InventoryController } from './inventory/inventory.controller.ts';
 import { LedgerController } from './ledger/ledger.controller.ts';
+import { LiveModule, useLiveAdapter } from './live/live.module.ts';
 import { OrderingController } from './ordering/ordering.controller.ts';
 import { PlanningController } from './planning/planning.controller.ts';
 import { ProductionController } from './production/production.controller.ts';

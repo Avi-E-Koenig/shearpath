@@ -1,6 +1,6 @@
 import { type BeforeApplicationShutdown, Inject, Logger } from '@nestjs/common';
 import { ConnectedSocket, MessageBody, type OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
-import { LiveRefusal, LiveTopicName, MAX_REPLAY, maySubscribe, SubscribeReply, SubscribeRequest } from '@shearpath/contracts';
+import { LiveRefusal, MAX_REPLAY, maySubscribe, type SubscribeReply, SubscribeRequest, type UnsubscribeReply, UnsubscribeRequest } from '@shearpath/contracts';
 import { type Database, liveRoom, readInWorkspace, readReplay, WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { Server, Socket } from 'socket.io';
 import { DATABASE } from '../database.ts';
@@ -14,7 +14,13 @@ export function handshakeWorkspace(cookieHeader: string | undefined): WorkspaceI
   for (const part of (cookieHeader ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=');
     if (name === WORKSPACE_COOKIE) {
-      const parsed = WorkspaceId.safeParse(decodeURIComponent(value.join('=')));
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(value.join('='));
+      } catch {
+        return undefined; // malformed percent-encoding: no workspace, as REST's cookie parser has it
+      }
+      const parsed = WorkspaceId.safeParse(decoded);
       return parsed.success ? parsed.data : undefined;
     }
   }
@@ -62,14 +68,18 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     await this.server?.of('/').adapter.close();
   }
 
-  /** Why the socket may not connect, if it may not. A refused socket gets connect_error and doesn't retry. */
+  /** Why the socket may not connect, if it may not. A refused socket gets connect_error (see LiveRefusal). */
   private async admit(socket: LiveSocket): Promise<LiveRefusal | undefined> {
     if (!this.link.listening) return 'live-unavailable';
+    const generation = this.link.generation;
     const workspaceId = handshakeWorkspace(socket.handshake.headers.cookie);
     if (!workspaceId) return 'workspace-required';
     const status = await workspaceStatus(this.db, workspaceId);
     if (status === 'unknown') return 'workspace-required';
     if (status === 'retired') return 'workspace-retired';
+    // The connection lost meanwhile disconnected only the sockets already admitted: refuse this
+    // one too, or it would stay connected past the gap.
+    if (!this.link.listening || this.link.generation !== generation) return 'live-unavailable';
     socket.data.workspaceId = workspaceId;
     return undefined;
   }
@@ -81,17 +91,26 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     const { topic, cursor, role } = request.data;
     if (!maySubscribe(role, topic)) return { outcome: 'forbidden' };
     const { workspaceId } = socket.data;
-    await socket.join(liveRoom(workspaceId, topic));
-    const replay = await readInWorkspace(this.db, workspaceId, (tx) => readReplay(tx, { topic, cursor, limit: MAX_REPLAY }));
+    const room = liveRoom(workspaceId, topic);
+    await socket.join(room);
+    let replay: Awaited<ReturnType<typeof readReplay>>;
+    try {
+      replay = await readInWorkspace(this.db, workspaceId, (tx) => readReplay(tx, { topic, cursor, limit: MAX_REPLAY }));
+    } catch (error) {
+      // Without its replay the room's live events would land past a gap: leave it, and say so.
+      await socket.leave(room);
+      this.logger.warn(`replaying ${topic} failed: ${(error as Error).message}`);
+      return { outcome: 'unavailable' };
+    }
     if (!replay.complete) return { outcome: 'requery', boundary: replay.boundary };
     return { outcome: 'joined', boundary: replay.boundary, events: replay.events };
   }
 
   @SubscribeMessage('unsubscribe')
-  async unsubscribe(@ConnectedSocket() socket: LiveSocket, @MessageBody() body: unknown): Promise<{ outcome: 'left' | 'invalid' }> {
-    const topic = LiveTopicName.safeParse((body as { topic?: unknown } | undefined)?.topic);
-    if (!topic.success) return { outcome: 'invalid' };
-    await socket.leave(liveRoom(socket.data.workspaceId, topic.data));
+  async unsubscribe(@ConnectedSocket() socket: LiveSocket, @MessageBody() body: unknown): Promise<UnsubscribeReply> {
+    const request = UnsubscribeRequest.safeParse(body);
+    if (!request.success) return { outcome: 'invalid' };
+    await socket.leave(liveRoom(socket.data.workspaceId, request.data.topic));
     return { outcome: 'left' };
   }
 }

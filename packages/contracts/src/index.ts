@@ -34,6 +34,8 @@ export {
   maySubscribe,
   SubscribeReply,
   SubscribeRequest,
+  UnsubscribeReply,
+  UnsubscribeRequest,
 } from './live.ts';
 export { apiProblemCodes, IdempotencyKey, Problem, ProblemCode } from './problem.ts';
 export {
