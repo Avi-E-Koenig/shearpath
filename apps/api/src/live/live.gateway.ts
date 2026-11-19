@@ -7,7 +7,24 @@ import { DATABASE } from '../database.ts';
 import { WORKSPACE_COOKIE } from '../http/workspace.ts';
 import { LiveLink } from './live-link.ts';
 
-type LiveSocket = Socket<Record<string, never>, Record<string, never>, Record<string, never>, { workspaceId: WorkspaceId }>;
+type LiveSocket = Socket<
+  Record<string, never>,
+  Record<string, never>,
+  Record<string, never>,
+  {
+    workspaceId: WorkspaceId;
+    /** Per room, the latest subscribe or unsubscribe: a failed subscribe leaves only if it is still the latest. */
+    rooms?: Map<string, number>;
+  }
+>;
+
+/** Marks a subscribe or unsubscribe as the latest on its room, and returns its mark. */
+function mark(socket: LiveSocket, room: string): number {
+  const rooms = (socket.data.rooms ??= new Map());
+  const next = (rooms.get(room) ?? 0) + 1;
+  rooms.set(room, next);
+  return next;
+}
 
 /** The workspace cookie from a handshake's Cookie header (ADR 0015: never the handshake's query). */
 export function handshakeWorkspace(cookieHeader: string | undefined): WorkspaceId | undefined {
@@ -92,13 +109,15 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     if (!maySubscribe(role, topic)) return { outcome: 'forbidden' };
     const { workspaceId } = socket.data;
     const room = liveRoom(workspaceId, topic);
+    const mine = mark(socket, room);
     await socket.join(room);
     let replay: Awaited<ReturnType<typeof readReplay>>;
     try {
       replay = await readInWorkspace(this.db, workspaceId, (tx) => readReplay(tx, { topic, cursor, limit: MAX_REPLAY }));
     } catch (error) {
-      // Without its replay the room's live events would land past a gap: leave it, and say so.
-      await socket.leave(room);
+      // Without its replay the room's live events would land past a gap: leave it, and say so;
+      // unless a newer subscribe or unsubscribe on the room has decided since.
+      if (socket.data.rooms?.get(room) === mine) await socket.leave(room);
       this.logger.warn(`replaying ${topic} failed: ${(error as Error).message}`);
       return { outcome: 'unavailable' };
     }
@@ -110,7 +129,9 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
   async unsubscribe(@ConnectedSocket() socket: LiveSocket, @MessageBody() body: unknown): Promise<UnsubscribeReply> {
     const request = UnsubscribeRequest.safeParse(body);
     if (!request.success) return { outcome: 'invalid' };
-    await socket.leave(liveRoom(socket.data.workspaceId, request.data.topic));
+    const room = liveRoom(socket.data.workspaceId, request.data.topic);
+    mark(socket, room);
+    await socket.leave(room);
     return { outcome: 'left' };
   }
 }

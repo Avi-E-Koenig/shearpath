@@ -187,6 +187,8 @@ describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §
       .send({ transferId })
       .expect(200);
     expect(issued.body).toEqual({ reservationId, transferId });
+    expect((await agent.get(`/api/v1/inventory/reservations/${reservationId}`).expect(200)).body).toMatchObject({ state: 'issued', transferId, quantity: 2 });
+    await agent.get(`/api/v1/inventory/reservations/${randomUUID()}`).expect(404);
     expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('in-transit')]: 2 });
     expect((await agent.get('/api/v1/inventory/lots').expect(200)).body[0]).toMatchObject({ onHand: 8, reserved: 0, free: 8 });
 
@@ -317,6 +319,8 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
     expect(created.body).toMatchObject({ candidates: [{ source: 'precomputed', sheets: 2 }], workOrders: [{ orderItemId: panels }, { orderItemId: blanks }] });
     const { cuttingJobId } = created.body as { cuttingJobId: string };
     const candidateId = created.body.candidates[0].candidateId as string;
+    const listed = (await agent.get('/api/v1/planning/cutting-jobs').expect(200)).body as { id: string; status: string; lotId: string }[];
+    expect(listed).toContainEqual(expect.objectContaining({ id: cuttingJobId, status: 'draft', lotId: job.lotId }));
 
     // A live re-solve is queued for a solver worker, never run here: 202, once per key.
     const solve = () => agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-${id}`).send({ mode: 'background' });

@@ -150,6 +150,13 @@ describe('subscribing', () => {
     expect(await subscribe({ topic: 'stock', cursor: start + 1, role: 'planner' })).toMatchObject({ outcome: 'joined' });
   });
 
+  it('says re-query, with no replay, to a client with no cursor yet', async () => {
+    const boundary = await highest();
+    const { connected, subscribe } = browser();
+    await connected;
+    expect(await subscribe({ topic: 'stock', role: 'planner' })).toEqual({ outcome: 'requery', boundary });
+  });
+
   it('says re-query when the cursor is above the boundary, as after a reset', async () => {
     const boundary = await highest();
     const { connected, subscribe } = browser();

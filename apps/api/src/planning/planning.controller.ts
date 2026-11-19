@@ -3,6 +3,7 @@ import { ApiAcceptedResponse, ApiCreatedResponse, ApiOkResponse, ApiTags } from 
 import {
   createCuttingJob,
   getCuttingJob,
+  listCuttingJobs,
   listCuttingProfiles,
   releaseCuttingJob,
   requestSolve,
@@ -17,6 +18,7 @@ import {
   CreateCuttingJobRequest,
   CreateCuttingJobResponse,
   CuttingJob,
+  CuttingJobList,
   CuttingProfileList,
   ReleaseCuttingJobRequest,
   ReleaseCuttingJobResponse,
@@ -59,6 +61,13 @@ export class PlanningController {
     @Body() command: CreateCuttingJobRequest,
   ): Promise<CreateCuttingJobResponse> {
     return runCommand(this.db, workspaceId, target, command, createCuttingJob);
+  }
+
+  @Get('cutting-jobs')
+  @ApiOkResponse({ type: CuttingJobList })
+  @ZodSerializerDto(CuttingJobList)
+  jobs(@Workspace() workspaceId: WorkspaceId): Promise<CuttingJobList> {
+    return runQuery(this.db, workspaceId, listCuttingJobs);
   }
 
   @Get('cutting-jobs/:id')

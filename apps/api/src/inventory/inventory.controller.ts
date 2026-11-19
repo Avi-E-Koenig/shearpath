@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { issueAgainstReservation, listLots, recordIntake } from '@shearpath/inventory';
-import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
+import { getReservation, issueAgainstReservation, listLots, recordIntake } from '@shearpath/inventory';
+import { type CommandTarget, type Database, DomainRefusal, type WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
@@ -12,6 +12,7 @@ import {
   LotList,
   RecordIntakeRequest,
   RecordIntakeResponse,
+  Reservation,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
@@ -57,6 +58,18 @@ export class InventoryController {
     const command = { reservationId, transferId: body.transferId };
     await runCommand(this.db, workspaceId, target, command, issueAgainstReservation);
     return command;
+  }
+
+  @Get('reservations/:id')
+  @ApiOkResponse({ type: Reservation })
+  @ApiProblems(404)
+  @ZodSerializerDto(Reservation)
+  reservation(@Workspace() workspaceId: WorkspaceId, @Param('id', ParseUUIDPipe) reservationId: string): Promise<Reservation> {
+    return runQuery(this.db, workspaceId, async (tx) => {
+      const found = await getReservation(tx, reservationId);
+      if (!found) throw new DomainRefusal({ status: 404, code: 'reservation-not-found', detail: 'no such reservation' });
+      return found;
+    });
   }
 
   @Get('lots')

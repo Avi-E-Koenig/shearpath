@@ -17,7 +17,8 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
 
 /**
  * The topics of release A:
- *   `stock`              every change to lots, reservations, transfers and issues: balances move
+ *   `stock`              every change to lots, reservations, transfers, issues and production
+ *                        reports (a cut or fold consumes and makes stock): balances move
  *   `orders`             orders imported, approved or rejected
  *   `job:<cuttingJobId>` one cutting job: created, solves, candidates, release, reservations made
  *                        for it and production. Cancellations and issues carry no cuttingJobId,
@@ -25,7 +26,15 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
  */
 export type LiveTopic = 'stock' | 'orders' | `job:${string}`;
 
-const STOCK = new Set(['IntakeRecorded', 'StockReserved', 'ReservationCancelled', 'TransferDispatched', 'TransferReceived', 'StockIssued']);
+const STOCK = new Set([
+  'IntakeRecorded',
+  'StockReserved',
+  'ReservationCancelled',
+  'TransferDispatched',
+  'TransferReceived',
+  'StockIssued',
+  'ProductionReported',
+]);
 const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected']);
 const JOB = new Set(['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'StockReserved', 'ProductionReported']);
 
@@ -62,12 +71,13 @@ export function maySubscribe(role: DemoRole, topic: string): boolean {
 /**
  * `subscribe`, acknowledged with a SubscribeReply. The client sends only this: the gateway itself
  * joins the room, then fixes the boundary, then replays (ADR 0013). `cursor` is the last seq the
- * client applied on this topic, 0 for none. `role` is the demo role the client shows; role
+ * client applied on this topic. A client with none yet, about to load the topic over REST, leaves it
+ * out: the reply is then `requery`, with no replay read. `role` is the demo role the client shows; role
  * switching is presentation, not security (ADR 0007), so the server takes it as sent.
  */
 export const SubscribeRequest = z.object({
   topic: LiveTopicName,
-  cursor: z.number().int().nonnegative(),
+  cursor: z.number().int().nonnegative().optional(),
   role: DemoRole,
 });
 export type SubscribeRequest = z.infer<typeof SubscribeRequest>;

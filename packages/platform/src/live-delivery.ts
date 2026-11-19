@@ -136,7 +136,7 @@ export class TooLargeToSend extends Error {
 /**
  * The replay for one subscribe, in the subscriber's workspace (ADR 0013), as shearpath_app: the
  * boundary, the highest publication_seq right now, then the topic's events after the cursor up to
- * it, at most `limit`. The caller must already have joined the room, so anything numbered after
+ * it, at most `limit`; with no cursor, only the boundary. The caller must already have joined the room, so anything numbered after
  * the boundary reaches the client live. `complete` is false when there were more than `limit`, or
  * when the cursor is above the boundary (a cursor from before a reset, or from another workspace),
  * which no replay can mend: the client re-queries instead. Row-level security keeps both to the
@@ -144,17 +144,18 @@ export class TooLargeToSend extends Error {
  */
 export async function readReplay(
   tx: WorkspaceTx,
-  request: { topic: string; cursor: number; limit: number },
+  request: { topic: string; cursor?: number; limit: number },
 ): Promise<{ boundary: number; events: LiveEnvelope[]; complete: boolean }> {
   const [row] = await tx.query(sql`select coalesce(max(publication_seq), 0) as seq from platform.outbox_event`);
   const boundary = Checkpoint.parse(row).seq;
-  if (request.cursor > boundary) return { boundary, events: [], complete: false };
+  const { cursor } = request;
+  if (cursor === undefined || cursor > boundary) return { boundary, events: [], complete: false };
   const rows = z.array(Row).parse(
     await tx.query(sql`
       select workspace_id, publication_seq as seq, type, schema_version, payload, topics
       from platform.outbox_event
       where topics @> array[${request.topic}]::text[]
-        and publication_seq > ${request.cursor} and publication_seq <= ${boundary}
+        and publication_seq > ${cursor} and publication_seq <= ${boundary}
       order by publication_seq
       limit ${request.limit + 1}
     `),

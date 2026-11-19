@@ -83,6 +83,16 @@ export const TransferList = z.array(Transfer);
 export const ReceiveTransferRequest = z.object({ quantity: z.number().int().positive().max(1_000_000) });
 export const ReceiveTransferResponse = z.object({ state: TransferState, receivedQuantity: z.number().int().positive() });
 
+/** GET /inventory/reservations/{id}: a reservation's state, and the transfer that took its sheets once issued. */
+export const Reservation = z.object({
+  id: Id,
+  lotId: Id,
+  cuttingJobId: Id,
+  quantity: z.number().int().positive(),
+  state: z.enum(['active', 'issued', 'cancelled']),
+  transferId: Id.optional(),
+});
+
 /** POST /inventory/reservations/{id}/issue: demo step 4, the reservation's sheets leave on a transfer. */
 export const IssueReservationRequest = z.object({ transferId: Id });
 export const IssueReservationResponse = z.object({ reservationId: Id, transferId: Id });
@@ -278,6 +288,10 @@ export const CuttingJob = z.object({
   candidates: z.array(LayoutCandidate),
   solves: z.array(SolveJob),
 });
+
+/** GET /planning/cutting-jobs: every job in the workspace, newest first, without its layouts. */
+export const CuttingJobSummary = CuttingJob.pick({ id: true, cuttingProfileRevisionId: true, lotId: true, status: true, createdAt: true });
+export const CuttingJobList = z.array(CuttingJobSummary);
 
 /** POST /planning/cutting-jobs/{id}/release: the planner releases one of the job's candidates. */
 export const ReleaseCuttingJobRequest = z.object({ candidateId: Id });
