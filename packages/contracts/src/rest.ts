@@ -421,4 +421,33 @@ export const Alert = z.object({
   raisedAt: z.iso.datetime({ offset: true }),
 });
 
-export const Inbox = z.object({ alerts: z.array(Alert) });
+export const Task = z.object({
+  id: Id,
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+  kind: z.enum(['order-revision-exception']),
+  subject: z.object({ type: z.literal('order'), id: Id }),
+  title: z.string(),
+  details: z.record(z.string(), z.unknown()),
+  state: z.enum(['open', 'claimed', 'resolved']),
+  createdAt: z.iso.datetime({ offset: true }),
+  claimedBy: z.object({ role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']), name: z.string() }).optional(),
+  claimedAt: z.iso.datetime({ offset: true }).optional(),
+  resolvedAt: z.iso.datetime({ offset: true }).optional(),
+  resolution: z.string().optional(),
+});
+
+/** A role's inbox: the tasks still open or claimed, oldest first, and its alerts, newest first. */
+export const Inbox = z.object({ tasks: z.array(Task), alerts: z.array(Alert) });
+
+/** POST /coordination/tasks/{id}/claim: the role's person claims the task before acting. */
+export const ClaimTaskRequest = z.object({ role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']) });
+
+/** POST /ordering/orders/{id}/revisions/{revision}/approve and /reject: the order approver's decision on a revision. */
+export const DecideRevisionResponse = z.object({
+  orderId: Id,
+  revision: z.number().int().min(2),
+  status: z.enum(['accepted', 'rejected']),
+  /** The planner's exception task, when the order was already in production. */
+  taskId: Id.optional(),
+});

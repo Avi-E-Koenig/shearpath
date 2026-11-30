@@ -224,8 +224,9 @@ const OrderRow = z.object({
 export type Order = z.infer<typeof OrderRow>;
 
 /**
- * Every order, oldest import first and in import order, with its upstream ids and item revisions
- * (release A: revision 1 only); or only those with this upstream id, from this source system if named.
+ * Every order, oldest import first and in import order, with its upstream ids, its current source
+ * revision and each item's latest (accepted) revision, and a revision pending approval if any; or
+ * only those with this upstream id, from this source system if named.
  */
 export async function selectOrders(
   tx: WorkspaceTx,
@@ -233,7 +234,11 @@ export async function selectOrders(
 ): Promise<Order[]> {
   const rows = await tx.query(sql`
     select o.id, o.import_id as "importId", m.source_system as "sourceSystem", m.source_order_id as "sourceOrderId",
-           m.source_revision as "sourceRevision", o.customer, o.status, o.decided_at as "decidedAt",
+           -- The current revision's: the latest accepted revision, or the order's own.
+           coalesce((select v.source_revision from ordering.order_revision v
+                     where v.workspace_id = o.workspace_id and v.order_id = o.id and v.status = 'accepted'
+                     order by v.revision desc limit 1), m.source_revision) as "sourceRevision",
+           o.customer, o.status, o.decided_at as "decidedAt",
            o.decision_note as "decisionNote",
            coalesce((
              select json_agg(json_build_object(
@@ -244,8 +249,10 @@ export async function selectOrders(
              from ordering.order_item_revision r
              join ordering.external_id_map im
                on im.workspace_id = r.workspace_id and im.kind = 'order_item' and im.internal_id = r.order_item_id
-                 and im.source_revision = m.source_revision
+                 and im.import_id = o.import_id
              where r.workspace_id = o.workspace_id and r.order_id = o.id
+               and r.revision = (select max(latest.revision) from ordering.order_item_revision latest
+                                 where latest.workspace_id = r.workspace_id and latest.order_item_id = r.order_item_id)
            ), '[]') as items,
            (select json_build_object(
                      'revision', v.revision, 'sourceRevision', v.source_revision, 'importId', v.import_id,
@@ -333,10 +340,71 @@ export async function selectItemsForPlanning(tx: WorkspaceTx, orderItemIds: read
       on m.workspace_id = o.workspace_id and m.kind = 'order' and m.internal_id = o.id and m.import_id = o.import_id
     join ordering.external_id_map im
       on im.workspace_id = r.workspace_id and im.kind = 'order_item' and im.internal_id = r.order_item_id
-         and im.source_revision = m.source_revision
+         and im.import_id = o.import_id
     where r.order_item_id = any(${orderItemIds}::uuid[])
       and r.revision = (select max(latest.revision) from ordering.order_item_revision latest
                         where latest.workspace_id = r.workspace_id and latest.order_item_id = r.order_item_id)
   `);
   return z.array(PlannableItemRow).parse(rows);
+}
+
+const RevisionRow = z.object({
+  status: z.enum(['pending_approval', 'accepted', 'rejected']),
+  sourceOrderId: z.string(),
+  items: z.array(
+    z.object({
+      orderItemId: z.uuid(),
+      sourceLineId: z.string(),
+      position: z.number().int().nonnegative(),
+      material: z.string(),
+      thicknessMm: z.number(),
+      widthMm: z.number(),
+      lengthMm: z.number(),
+      quantity: z.number().int().positive(),
+      previousQuantity: z.number().int().positive(),
+      rotationAllowed: z.boolean(),
+    }),
+  ),
+});
+export type OrderRevision = z.infer<typeof RevisionRow>;
+
+export async function selectRevision(tx: WorkspaceTx, orderId: string, revision: number): Promise<OrderRevision | undefined> {
+  const rows = await tx.query(sql`
+    select v.status, m.source_order_id as "sourceOrderId", v.items
+    from ordering.order_revision v
+    join ordering."order" o on o.workspace_id = v.workspace_id and o.id = v.order_id
+    join ordering.external_id_map m
+      on m.workspace_id = o.workspace_id and m.kind = 'order' and m.internal_id = o.id and m.import_id = o.import_id
+    where v.order_id = ${orderId} and v.revision = ${revision}
+  `);
+  return rows[0] && RevisionRow.parse(rows[0]);
+}
+
+/** Records the order approver's decision on a pending revision. False if it was no longer pending. */
+export async function decideRevision(
+  tx: WorkspaceTx,
+  key: { orderId: string; revision: number },
+  decision: { status: 'accepted' | 'rejected'; note: string | undefined },
+): Promise<boolean> {
+  const rows = await tx.query(sql`
+    update ordering.order_revision set status = ${decision.status}, decided_at = now(), decision_note = ${decision.note ?? null}
+    where order_id = ${key.orderId} and revision = ${key.revision} and status = 'pending_approval'
+    returning order_id
+  `);
+  return rows.length === 1;
+}
+
+/** A further revision of an existing order item, numbered as its order's revision. */
+export async function insertItemRevision(
+  tx: WorkspaceTx,
+  orderId: string,
+  revision: number,
+  item: OrderRevision['items'][number],
+): Promise<void> {
+  await tx.query(sql`
+    insert into ordering.order_item_revision
+      (order_item_id, revision, order_id, position, material, thickness_mm, width_mm, length_mm, quantity, rotation_allowed)
+    values (${item.orderItemId}, ${revision}, ${orderId}, ${item.position}, ${item.material}, ${item.thicknessMm},
+            ${item.widthMm}, ${item.lengthMm}, ${item.quantity}, ${item.rotationAllowed})
+  `);
 }

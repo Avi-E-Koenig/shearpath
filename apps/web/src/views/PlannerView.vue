@@ -47,7 +47,10 @@ watch(
   () => panelsOrder.value?.id,
   () => void panelsCut.reload(),
 );
-const canSendRevision = computed(() => Boolean(panelsCut.data.value && panelsOrder.value && !panelsOrder.value.pendingRevision));
+// Once per demo run: while O-101 is still at its first revision (a rejected revision leaves it there).
+const canSendRevision = computed(() =>
+  Boolean(panelsCut.data.value && panelsOrder.value?.sourceRevision === '1' && !panelsOrder.value.pendingRevision),
+);
 
 /** The fictional upstream system sends O-101 revision 2: the customer now needs 6 panels, not 8. */
 async function sendRevision(order: OrderT) {
@@ -73,6 +76,11 @@ async function sendRevision(order: OrderT) {
 const pendingText = (order: OrderT) =>
   order.pendingRevision &&
   `revision ${order.pendingRevision.revision} pending: ${order.pendingRevision.items.map((item) => `${item.previousQuantity} → ${item.quantity}`).join(', ')}`;
+
+async function decideRevision(order: OrderT, decision: 'approve' | 'reject') {
+  await action.run(() => post(`/ordering/orders/${order.id}/revisions/${order.pendingRevision!.revision}/${decision}`));
+  await orders.reload();
+}
 
 async function decide(orderId: string, decision: 'approve' | 'reject') {
   await action.run(() => post(`/ordering/orders/${orderId}/${decision}`));
@@ -155,6 +163,20 @@ async function createJob() {
                 @click="decide(order.id, 'reject')"
               >
                 Reject
+              </button>
+            </template>
+            <template v-if="order.pendingRevision">
+              <button
+                :disabled="action.busy.value"
+                @click="decideRevision(order, 'approve')"
+              >
+                Approve revision
+              </button>
+              <button
+                :disabled="action.busy.value"
+                @click="decideRevision(order, 'reject')"
+              >
+                Reject revision
               </button>
             </template>
           </td>

@@ -2,6 +2,8 @@
 // Its published API: other packages import only what this file exports (ADR 0016).
 export {
   approveOrder,
+  approveRevision,
+  type DecideRevision,
   type DecideOrder,
   type ImportOrders,
   importOrders,
@@ -9,6 +11,7 @@ export {
   type ImportResult,
   type OrderingPorts,
   rejectOrder,
+  rejectRevision,
 } from './application/commands.ts';
 export { findOrders, getImport, itemsForPlanning, listOrders } from './application/queries.ts';
 export { type FieldError, validateOrderRecord } from './domain/import-validation.ts';

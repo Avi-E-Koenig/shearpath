@@ -91,6 +91,38 @@ export const OrderRevisionImportedV1 = z.object({
     .min(1),
 });
 
+/** The order approver accepted a revision: its items are now the order's demand (Ordering, Order Approval). */
+export const OrderRevisionApprovedV1 = z.object({
+  orderId: Id,
+  revision: z.number().int().min(2),
+  inProduction: z.boolean(),
+  items: z
+    .array(z.object({ orderItemId: Id, quantity: z.number().int().positive(), previousQuantity: z.number().int().positive() }))
+    .min(1),
+  note: z.string().min(1).optional(),
+});
+
+/** The order approver rejected a revision: the order stays at its current revision (Ordering, Order Approval). */
+export const OrderRevisionRejectedV1 = z.object({ orderId: Id, revision: z.number().int().min(2), note: z.string().min(1).optional() });
+
+const Role = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
+const TaskKind = z.enum(['order-revision-exception']);
+
+/** A task now waits for a role, at one station or all of them (Coordination, Task). */
+export const TaskCreatedV1 = z.object({
+  taskId: Id,
+  role: Role,
+  stationId: Id.optional(),
+  kind: TaskKind,
+  subject: z.object({ type: z.literal('order'), id: Id }),
+});
+
+/** One person of the role claimed the task before acting (Coordination, Task Claims and Handoff). */
+export const TaskClaimedV1 = z.object({ taskId: Id, kind: TaskKind, claimedBy: z.object({ role: Role, name: z.string().min(1) }) });
+
+/** The claimant resolved the task by doing it (Coordination, Task). */
+export const TaskResolvedV1 = z.object({ taskId: Id, kind: TaskKind, resolution: z.string().min(1) });
+
 /** An alert informed a role, at one station or all of them; nothing to claim (Coordination). */
 export const AlertRaisedV1 = z.object({
   notificationId: Id,
@@ -169,6 +201,11 @@ export const eventSchemas = {
   OrderRejected: { 1: OrderRejectedV1 },
   OrderRevisionImported: { 1: OrderRevisionImportedV1 },
   AlertRaised: { 1: AlertRaisedV1 },
+  OrderRevisionApproved: { 1: OrderRevisionApprovedV1 },
+  OrderRevisionRejected: { 1: OrderRevisionRejectedV1 },
+  TaskCreated: { 1: TaskCreatedV1 },
+  TaskClaimed: { 1: TaskClaimedV1 },
+  TaskResolved: { 1: TaskResolvedV1 },
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },

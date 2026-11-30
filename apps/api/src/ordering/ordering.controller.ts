@@ -1,6 +1,6 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { approveOrder, getImport, importOrders, listOrders, rejectOrder } from '@shearpath/ordering';
+import { approveOrder, approveRevision, getImport, importOrders, listOrders, rejectOrder, rejectRevision } from '@shearpath/ordering';
 import { plannedOrderItems } from '@shearpath/planning';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
@@ -10,6 +10,7 @@ import {
   ApiProblems,
   DecideOrderRequest,
   DecideOrderResponse,
+  DecideRevisionResponse,
   ImportOrdersRequest,
   ImportOrdersResponse,
   OrderImport,
@@ -77,6 +78,48 @@ export class OrderingController {
   ): Promise<DecideOrderResponse> {
     const { status } = await runCommand(this.db, workspaceId, target, { orderId, ...body }, rejectOrder);
     return { orderId, status };
+  }
+
+  /**
+   * The order approver accepts a revision pending approval: its items become the order's demand. An
+   * order already in production raises the planner's exception task instead of being rewritten.
+   */
+  @Post('orders/:id/revisions/:revision/approve')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: DecideRevisionResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(DecideRevisionResponse)
+  async approveRevision(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Param('revision', ParseIntPipe) revision: number,
+    @Body() body: DecideOrderRequest,
+  ): Promise<DecideRevisionResponse> {
+    const command = { orderId, revision, ...body };
+    const decided = await runCommand(this.db, workspaceId, target, command, (tx, received) =>
+      approveRevision(tx, received, { plannedOrderItems }),
+    );
+    return { orderId, revision, ...decided };
+  }
+
+  /** The order approver rejects a revision pending approval; the order stays at its current revision. */
+  @Post('orders/:id/revisions/:revision/reject')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: DecideRevisionResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(DecideRevisionResponse)
+  async rejectRevision(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Param('revision', ParseIntPipe) revision: number,
+    @Body() body: DecideOrderRequest,
+  ): Promise<DecideRevisionResponse> {
+    const { status } = await runCommand(this.db, workspaceId, target, { orderId, revision, ...body }, rejectRevision);
+    return { orderId, revision, status };
   }
 
   @Get('orders')

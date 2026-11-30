@@ -2,7 +2,16 @@ import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getInbox } from '@shearpath/coordination';
-import { approveOrder, getImport, importOrders, itemsForPlanning, listOrders, rejectOrder } from '../../src/index.ts';
+import {
+  approveOrder,
+  approveRevision,
+  getImport,
+  importOrders,
+  itemsForPlanning,
+  listOrders,
+  rejectOrder,
+  rejectRevision,
+} from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -276,7 +285,7 @@ describe('revisions (Order Import, Mid-Production Change Story)', () => {
         raisedAt: expect.any(String),
       },
     ]);
-    expect(await run((tx) => getInbox(tx, { role: 'operator' }))).toEqual({ alerts: [] });
+    expect(await run((tx) => getInbox(tx, { role: 'operator' }))).toEqual({ tasks: [], alerts: [] });
     expect(
       await query(`SELECT string_agg(type, ', ' ORDER BY id) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type IN ('OrderRevisionImported', 'AlertRaised')`),
     ).toBe('OrderRevisionImported, AlertRaised');
@@ -316,5 +325,81 @@ describe('revisions (Order Import, Mid-Production Change Story)', () => {
     const moved = { ...revision2, items: [{ ...revision2.items[0]!, sourceLineId: 'O-101-9' }] };
     expect((await importFrom([moved])).records[0]).toMatchObject({ outcome: 'rejected', errors: [{ path: 'items', code: 'revision-lines-changed' }] });
     expect((await plannerInbox(run)).alerts).toEqual([]);
+  });
+});
+
+describe('revision approval (Order Approval, Mid-Production Change Story)', () => {
+  async function pendingRevision2() {
+    const context = await setUp();
+    const { records } = await context.importFrom([o101]);
+    const orderId = records[0]!.orderId!;
+    await context.run((tx) => approveOrder(tx, { orderId }));
+    const orderItemId = (await context.run((tx) => listOrders(tx)))[0]!.items[0]!.orderItemId;
+    await context.importFrom([revision2]);
+    const decide = { orderId, revision: 2 };
+    return { ...context, orderId, orderItemId, decide };
+  }
+
+  it('makes an approved revision the demand of an order not yet planned, keeping revision 1, with no task', async () => {
+    const { workspace, run, orderId, orderItemId, decide } = await pendingRevision2();
+    expect(await run((tx) => approveRevision(tx, { ...decide, note: 'customer confirmed by phone' }, ports))).toEqual({ status: 'accepted' });
+
+    const [order] = await run((tx) => listOrders(tx));
+    expect(order).toMatchObject({ id: orderId, sourceRevision: '2', items: [{ orderItemId, revision: 2, quantity: 6, sourceLineId: 'O-101-1' }] });
+    expect(order!.items).toHaveLength(1);
+    expect(order!.pendingRevision).toBeUndefined();
+    expect(await run((tx) => itemsForPlanning(tx, [orderItemId]))).toEqual([expect.objectContaining({ revision: 2, quantity: 6 })]);
+    expect(await query(`SELECT string_agg(revision || ':' || quantity, ',' ORDER BY revision) FROM ordering.order_item_revision WHERE workspace_id = '${workspace}'`)).toBe('1:8,2:6');
+    expect((await run((tx) => getInbox(tx, { role: 'planner' }))).tasks).toEqual([]);
+    expect(await query(`SELECT payload->>'inProduction' FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'OrderRevisionApproved'`)).toBe('false');
+  });
+
+  it("raises the planner's exception task when the order is already in production", async () => {
+    const { workspace, run, orderId, orderItemId, decide } = await pendingRevision2();
+    planned.add(orderItemId);
+    const approved = await run((tx) => approveRevision(tx, decide, ports));
+    expect(approved).toEqual({ status: 'accepted', taskId: expect.any(String) });
+    const { tasks } = await run((tx) => getInbox(tx, { role: 'planner' }));
+    expect(tasks).toEqual([
+      expect.objectContaining({
+        id: approved.taskId,
+        role: 'planner',
+        kind: 'order-revision-exception',
+        subject: { type: 'order', id: orderId },
+        state: 'open',
+        title: 'O-101 revision 2 is approved while in production: 8 → 6. Reconcile its work orders.',
+        details: { sourceOrderId: 'O-101', revision: 2, items: [{ orderItemId, quantity: 6, previousQuantity: 8 }] },
+      }),
+    ]);
+    expect(
+      await query(`SELECT string_agg(type, ', ' ORDER BY id) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type IN ('OrderRevisionApproved', 'TaskCreated')`),
+    ).toBe('OrderRevisionApproved, TaskCreated');
+  });
+
+  it('rejects a revision: the order stays at revision 1, the rejection is recorded, and no task is raised', async () => {
+    const { workspace, run, orderItemId, decide } = await pendingRevision2();
+    planned.add(orderItemId);
+    expect(await run((tx) => rejectRevision(tx, { ...decide, note: 'sent in error' }))).toEqual({ status: 'rejected' });
+    const [order] = await run((tx) => listOrders(tx));
+    expect(order).toMatchObject({ sourceRevision: '1', items: [{ revision: 1, quantity: 8 }] });
+    expect(order!.pendingRevision).toBeUndefined();
+    expect((await run((tx) => getInbox(tx, { role: 'planner' }))).tasks).toEqual([]);
+    expect(await query(`SELECT payload->>'note' FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'OrderRevisionRejected'`)).toBe('sent in error');
+  });
+
+  it('refuses a decision on a revision already decided, or one that does not exist', async () => {
+    const { run, decide } = await pendingRevision2();
+    await run((tx) => rejectRevision(tx, decide));
+    expect(await refusalOf(run((tx) => approveRevision(tx, decide, ports)))).toBe('revision-not-pending');
+    expect(await refusalOf(run((tx) => rejectRevision(tx, decide)))).toBe('revision-not-pending');
+    expect(await refusalOf(run((tx) => approveRevision(tx, { ...decide, revision: 3 }, ports)))).toBe('revision-not-found');
+  });
+
+  it('takes a next revision once the pending one is decided, numbered after it', async () => {
+    const { run, importFrom, decide } = await pendingRevision2();
+    await run((tx) => rejectRevision(tx, decide));
+    const third = await importFrom([{ ...revision2, sourceRevision: '3', items: [{ ...o101.items[0]!, quantity: 7 }] }]);
+    expect(third.records[0]).toMatchObject({ outcome: 'imported', revision: 3 });
+    expect((await run((tx) => listOrders(tx)))[0]!.pendingRevision).toMatchObject({ revision: 3, items: [{ quantity: 7, previousQuantity: 8 }] });
   });
 });

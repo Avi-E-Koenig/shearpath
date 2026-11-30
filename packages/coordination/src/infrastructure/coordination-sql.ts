@@ -56,3 +56,95 @@ export async function selectAlerts(tx: WorkspaceTx, filter: { role: Role; statio
   `);
   return z.array(AlertRow).parse(rows);
 }
+
+export type TaskKind = 'order-revision-exception';
+export type TaskState = 'open' | 'claimed' | 'resolved';
+
+export interface NewTask {
+  readonly role: Role;
+  readonly stationId?: string;
+  readonly kind: TaskKind;
+  readonly subject: { readonly type: 'order'; readonly id: string };
+  readonly title: string;
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+/** A new open task; undefined if one of its kind is already unresolved for the subject. */
+export async function insertTask(tx: WorkspaceTx, task: NewTask): Promise<string | undefined> {
+  const rows = await tx.query(sql`
+    insert into coordination.task (role, station_id, kind, subject_type, subject_id, title, details)
+    values (${task.role}, ${task.stationId ?? null}, ${task.kind}, ${task.subject.type}, ${task.subject.id}, ${task.title},
+            ${json(task.details)}::jsonb)
+    on conflict (workspace_id, kind, subject_type, subject_id) where state <> 'resolved' do nothing
+    returning id
+  `);
+  return rows[0] && z.object({ id: z.uuid() }).parse(rows[0]).id;
+}
+
+const absent = <T extends z.ZodType>(schema: T) => schema.nullable().transform((value) => value ?? undefined);
+const Timestamp = z.coerce.date().transform((date) => date.toISOString());
+const RoleEnum = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
+
+const TaskRow = z.object({
+  id: z.uuid(),
+  role: RoleEnum,
+  stationId: absent(z.uuid()),
+  kind: z.enum(['order-revision-exception']),
+  subject: z.object({ type: z.literal('order'), id: z.uuid() }),
+  title: z.string(),
+  details: z.record(z.string(), z.unknown()),
+  state: z.enum(['open', 'claimed', 'resolved']),
+  createdAt: Timestamp,
+  claimedBy: absent(z.object({ role: RoleEnum, name: z.string() })),
+  claimedAt: absent(Timestamp),
+  resolvedAt: absent(Timestamp),
+  resolution: absent(z.string()),
+});
+export type Task = z.infer<typeof TaskRow>;
+
+/**
+ * Tasks, oldest first: one by id, or a role's unresolved ones, narrowed to a station like its alerts
+ * (those for the station and those for the role everywhere).
+ */
+export async function selectTasks(
+  tx: WorkspaceTx,
+  filter: { taskId: string } | { role: Role; stationId?: string },
+): Promise<Task[]> {
+  const taskId = 'taskId' in filter ? filter.taskId : null;
+  const role = 'role' in filter ? filter.role : null;
+  const stationId = 'role' in filter ? (filter.stationId ?? null) : null;
+  const rows = await tx.query(sql`
+    select id, role, station_id as "stationId", kind, json_build_object('type', subject_type, 'id', subject_id) as subject,
+           title, details, state, created_at as "createdAt",
+           case when claimed_by_role is not null
+                then json_build_object('role', claimed_by_role, 'name', claimed_by_name) end as "claimedBy",
+           claimed_at as "claimedAt", resolved_at as "resolvedAt", resolution
+    from coordination.task
+    where (${taskId}::uuid is null or id = ${taskId})
+      and (${role}::text is null or (role = ${role} and state <> 'resolved'
+           and (${stationId}::uuid is null or station_id is null or station_id = ${stationId})))
+    order by created_at, id
+  `);
+  return z.array(TaskRow).parse(rows);
+}
+
+/** Claims an open task for a person of its role. False if it was no longer open, so of two racing claims one wins. */
+export async function markClaimed(tx: WorkspaceTx, taskId: string, claimant: { role: Role; name: string }): Promise<boolean> {
+  const rows = await tx.query(sql`
+    update coordination.task set state = 'claimed', claimed_by_role = ${claimant.role}, claimed_by_name = ${claimant.name},
+                                 claimed_at = now()
+    where id = ${taskId} and state = 'open' and role = ${claimant.role}
+    returning id
+  `);
+  return rows.length === 1;
+}
+
+/** Resolves a task its claimant's role holds. False if it wasn't claimed by that role. */
+export async function markResolved(tx: WorkspaceTx, taskId: string, by: Role, resolution: string): Promise<boolean> {
+  const rows = await tx.query(sql`
+    update coordination.task set state = 'resolved', resolved_at = now(), resolution = ${resolution}
+    where id = ${taskId} and state = 'claimed' and claimed_by_role = ${by}
+    returning id
+  `);
+  return rows.length === 1;
+}
