@@ -29,13 +29,13 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
 
   // Step 2: the planner imports the two orders and approves them.
   const orders = planner.getByRole('region', { name: 'Orders' });
-  const pendingBefore = await orders.getByRole('button', { name: 'Approve' }).count();
+  const pendingBefore = await orders.getByRole('button', { name: 'Approve', exact: true }).count();
   await planner.getByRole('button', { name: 'Import demo orders' }).click();
-  await expect(orders.getByRole('button', { name: 'Approve' })).toHaveCount(pendingBefore + 2);
-  const imported = await orders.locator('tr', { has: planner.getByRole('button', { name: 'Approve' }) }).locator('td:first-child').allTextContents();
+  await expect(orders.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(pendingBefore + 2);
+  const imported = await orders.locator('tr', { has: planner.getByRole('button', { name: 'Approve', exact: true }) }).locator('td:first-child').allTextContents();
   const [panels, blanks] = [imported.find((id) => id.startsWith('O-101'))!, imported.find((id) => id.startsWith('O-102'))!];
   for (const order of [panels, blanks]) {
-    await orders.locator(`tr[data-order="${order}"]`).getByRole('button', { name: 'Approve' }).click();
+    await orders.locator(`tr[data-order="${order}"]`).getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(orders.locator(`tr[data-order="${order}"]`)).toContainText('accepted');
   }
 
@@ -81,7 +81,16 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   );
   await expect(orders.locator(`tr[data-order="${panels}"]`)).toContainText('revision 2 pending: 8 → 6');
   await expect(planner.getByRole('button', { name: 'Upstream system sends revision (O-101: 8 → 6)' })).toBeDisabled();
-  await planner.screenshot({ path: 'test-results/revision-alert.png', fullPage: true });
+
+  // The order approver accepts it: O-101 is in production, so the planner gets an exception task,
+  // and Dana claims it before acting.
+  await orders.locator(`tr[data-order="${panels}"]`).getByRole('button', { name: 'Approve revision' }).click();
+  await expect(orders.locator(`tr[data-order="${panels}"]`)).toContainText('500×500 × 6');
+  const exception = inbox.locator('li[data-kind="order-revision-exception"]', { hasText: panels });
+  await expect(exception).toContainText(`${panels} revision 2 is approved while in production: 8 → 6`);
+  await exception.getByRole('button', { name: 'Claim' }).click();
+  await expect(exception).toContainText('claimed by Dana (planner)');
+  await expect(planner.getByRole('button', { name: 'Upstream system sends revision (O-101: 8 → 6)' })).toBeDisabled();
   await planner.getByLabel('Role').selectOption('operator');
   await planner.getByRole('button', { name: `Job ${jobName}` }).click();
 

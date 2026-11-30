@@ -1,13 +1,21 @@
 <script setup lang="ts">
-// A role's inbox: its alerts, newest first, live on `coordination` (release B).
+// A role's inbox (release B), live on `coordination`: its tasks still open or claimed, oldest
+// first, each claimed by the role's person before anyone acts; and its alerts, newest first.
 import type { DemoRole, Inbox } from '@shearpath/contracts';
 import type { z } from 'zod';
-import { get } from '../api.ts';
+import { get, post } from '../api.ts';
+import { useAction } from '../action.ts';
 import { useLiveResource } from '../live/use-live.ts';
 
 const props = defineProps<{ role: DemoRole }>();
 
 const inbox = useLiveResource(() => get<z.infer<typeof Inbox>>(`/coordination/inbox?role=${props.role}`), () => ['coordination']);
+const action = useAction();
+
+async function claim(taskId: string) {
+  await action.run(() => post(`/coordination/tasks/${taskId}/claim`, { role: props.role }));
+  await inbox.reload();
+}
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 </script>
@@ -21,15 +29,35 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
       Inbox
     </h2>
     <p
-      v-if="inbox.error.value"
+      v-if="inbox.error.value || action.error.value"
       role="alert"
     >
-      {{ inbox.error.value }}
+      {{ inbox.error.value ?? action.error.value }}
     </p>
-    <ul v-if="inbox.data.value?.alerts.length">
+    <ul v-if="inbox.data.value?.tasks.length || inbox.data.value?.alerts.length">
       <li
-        v-for="alert in inbox.data.value.alerts"
+        v-for="task in inbox.data.value?.tasks ?? []"
+        :key="task.id"
+        class="task"
+        :data-kind="task.kind"
+        :data-state="task.state"
+      >
+        <strong>Task</strong> · {{ task.title }} <small>{{ time(task.createdAt) }}</small>
+        <template v-if="task.claimedBy">
+          · <em>claimed by {{ task.claimedBy.name }} ({{ task.claimedBy.role }})</em>
+        </template>
+        <button
+          v-else
+          :disabled="action.busy.value"
+          @click="claim(task.id)"
+        >
+          Claim
+        </button>
+      </li>
+      <li
+        v-for="alert in inbox.data.value?.alerts ?? []"
         :key="alert.id"
+        class="alert"
         :data-kind="alert.kind"
       >
         <strong>Alert</strong> · {{ alert.message }} <small>{{ time(alert.raisedAt) }}</small>
@@ -42,9 +70,17 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
 </template>
 
 <style scoped>
-.inbox li[data-kind='order-revision-pending'] {
-  border-left: 4px solid #c77700;
+.inbox li {
   padding-left: 8px;
   margin-bottom: 4px;
+}
+.inbox li.alert {
+  border-left: 4px solid #c77700;
+}
+.inbox li.task {
+  border-left: 4px solid #b3261e;
+}
+.inbox li.task[data-state='claimed'] {
+  border-left-color: #2e7d32;
 }
 </style>
