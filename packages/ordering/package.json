@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@shearpath/contracts": "workspace:*",
+    "@shearpath/coordination": "workspace:*",
     "@shearpath/platform": "workspace:*",
     "zod": "^4.6.5"
   }

@@ -2,16 +2,24 @@
   "name": "@shearpath/coordination",
   "private": true,
   "type": "module",
-  "description": "The Coordination context: tasks and notifications (minimal in release A).",
+  "description": "The Coordination context: alerts and tasks for the role that acts next.",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "devDependencies": {
+    "@shearpath/db": "workspace:*",
     "@types/node": "^24.0.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "@shearpath/contracts": "workspace:*",
+    "@shearpath/platform": "workspace:*",
+    "zod": "^4.6.5"
   }
 }

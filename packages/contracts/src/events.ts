@@ -75,6 +75,31 @@ export const OrderApprovedV1 = z.object({ orderId: Id, note: z.string().min(1).o
 /** The order approver rejected an order: none of its items will be planned (Ordering, Order Approval). */
 export const OrderRejectedV1 = z.object({ orderId: Id, note: z.string().min(1).optional() });
 
+/**
+ * A changed upstream order passed validation as a new revision of the order it maps to, and awaits
+ * the order approver; nothing it proposes is plannable yet (Ordering, Order Import).
+ */
+export const OrderRevisionImportedV1 = z.object({
+  orderId: Id,
+  importId: Id,
+  revision: z.number().int().min(2),
+  sourceSystem: z.string().min(1),
+  sourceOrderId: z.string().min(1),
+  sourceRevision: z.string().min(1),
+  items: z
+    .array(z.object({ orderItemId: Id, quantity: z.number().int().positive(), previousQuantity: z.number().int().positive() }))
+    .min(1),
+});
+
+/** An alert informed a role, at one station or all of them; nothing to claim (Coordination). */
+export const AlertRaisedV1 = z.object({
+  notificationId: Id,
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+  kind: z.enum(['order-revision-pending']),
+  subject: z.object({ type: z.literal('order'), id: Id }),
+});
+
 export const Operation = z.enum(['cut', 'fold']);
 
 /** The planner set up a cutting job: its work orders, the lot it draws on and its profile (Planning). */
@@ -142,6 +167,8 @@ export const eventSchemas = {
   OrderImported: { 1: OrderImportedV1 },
   OrderApproved: { 1: OrderApprovedV1 },
   OrderRejected: { 1: OrderRejectedV1 },
+  OrderRevisionImported: { 1: OrderRevisionImportedV1 },
+  AlertRaised: { 1: AlertRaisedV1 },
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
