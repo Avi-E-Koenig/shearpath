@@ -1,0 +1,71 @@
+import { DEMO_PEOPLE, event } from '@shearpath/contracts';
+import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
+import { insertTask, markClaimed, markResolved, type NewTask, type Role, selectTasks, type Task } from '../infrastructure/coordination-sql.ts';
+
+/**
+ * Raises a task (Task): an action a role must take. Called by the command that causes it, in its
+ * unit of work. An unresolved task of the same kind for the same subject is kept instead of a
+ * second one, and its id returned.
+ */
+export async function createTask(tx: WorkspaceTx, task: NewTask): Promise<string> {
+  const taskId = await insertTask(tx, task);
+  if (!taskId) {
+    const [existing] = (await selectTasks(tx, { role: task.role })).filter(
+      (found) => found.kind === task.kind && found.subject.id === task.subject.id,
+    );
+    if (!existing) throw new Error(`an unresolved ${task.kind} task for ${task.subject.id} exists for another role`);
+    return existing.id;
+  }
+  await recordEvent(
+    tx,
+    event('TaskCreated', 1, { taskId, role: task.role, ...(task.stationId && { stationId: task.stationId }), kind: task.kind, subject: task.subject }),
+  );
+  return taskId;
+}
+
+async function taskOrRefuse(tx: WorkspaceTx, taskId: string): Promise<Task> {
+  const [task] = await selectTasks(tx, { taskId });
+  if (!task) throw new DomainRefusal({ status: 404, code: 'task-not-found', detail: 'no such task' });
+  return task;
+}
+
+/**
+ * Claim (Task Claims and Handoff): the role's person takes the task before acting, so two people
+ * can't act on it twice. Without accounts, that person is the demo role's fictional one (ADR 0007).
+ */
+export async function claimTask(tx: WorkspaceTx, command: { taskId: string; role: Role }): Promise<Task> {
+  const claimant = { role: command.role, name: DEMO_PEOPLE[command.role] };
+  if (!(await markClaimed(tx, command.taskId, claimant))) {
+    const task = await taskOrRefuse(tx, command.taskId);
+    if (task.role !== command.role) {
+      throw new DomainRefusal({ status: 409, code: 'task-not-for-role', detail: `the task is for the ${task.role}` });
+    }
+    const by = task.claimedBy ? `${task.claimedBy.name} (${task.claimedBy.role})` : 'someone';
+    throw new DomainRefusal({ status: 409, code: 'task-already-claimed', detail: `the task was already ${task.state === 'resolved' ? 'resolved' : `claimed by ${by}`}` });
+  }
+  const task = await taskOrRefuse(tx, command.taskId);
+  await recordEvent(tx, event('TaskClaimed', 1, { taskId: task.id, kind: task.kind, claimedBy: claimant }));
+  return task;
+}
+
+/**
+ * Resolves a claimed task by doing it: called by the command that does it, in its unit of work.
+ * Refused unless the task is claimed by the acting role's person.
+ */
+export async function resolveTask(tx: WorkspaceTx, command: { taskId: string; by: Role; resolution: string }): Promise<void> {
+  if (!(await markResolved(tx, command.taskId, command.by, command.resolution))) {
+    const task = await taskOrRefuse(tx, command.taskId);
+    if (task.state === 'open') throw new DomainRefusal({ status: 409, code: 'task-not-claimed', detail: 'claim the task before acting on it' });
+    if (task.state === 'resolved') throw new DomainRefusal({ status: 409, code: 'task-resolved', detail: 'the task was already resolved' });
+    throw new DomainRefusal({
+      status: 409,
+      code: 'task-claimed-by-another',
+      detail: `the task is claimed by ${task.claimedBy!.name} (${task.claimedBy!.role})`,
+    });
+  }
+  const [task] = await selectTasks(tx, { taskId: command.taskId });
+  await recordEvent(tx, event('TaskResolved', 1, { taskId: command.taskId, kind: task!.kind, resolution: command.resolution }));
+}
+
+/** One task, for its detail view. */
+export const getTask = (tx: WorkspaceTx, taskId: string): Promise<Task> => taskOrRefuse(tx, taskId);

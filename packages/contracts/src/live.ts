@@ -19,8 +19,9 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
  * The topics of release A:
  *   `stock`              every change to lots, reservations, transfers, issues and production
  *                        reports (a cut or fold consumes and makes stock): balances move
- *   `orders`             orders imported, approved or rejected, and order revisions imported
- *   `coordination`       alerts raised: every role's inbox, each filtered to its role over REST
+ *   `orders`             orders imported, approved or rejected, and order revisions imported or decided
+ *   `coordination`       alerts raised and tasks created, claimed or resolved: every role's inbox, each
+ *                        filtered to its role over REST
  *   `job:<cuttingJobId>` one cutting job: created, solves, candidates, release, reservations made
  *                        for it and production. Cancellations and issues carry no cuttingJobId,
  *                        so they reach `stock` only.
@@ -37,8 +38,8 @@ const STOCK = new Set([
   'StockIssued',
   'ProductionReported',
 ]);
-const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected', 'OrderRevisionImported']);
-const COORDINATION = new Set(['AlertRaised']);
+const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected', 'OrderRevisionImported', 'OrderRevisionApproved', 'OrderRevisionRejected']);
+const COORDINATION = new Set(['AlertRaised', 'TaskCreated', 'TaskClaimed', 'TaskResolved']);
 const WORKSPACE = new Set(['WorkspaceRetired']);
 const JOB = new Set(['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'StockReserved', 'ProductionReported']);
 
@@ -56,6 +57,17 @@ export function liveTopics(type: string, payload: Readonly<Record<string, unknow
 /** The demo roles (ADR 0007). */
 export const DemoRole = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
 export type DemoRole = z.infer<typeof DemoRole>;
+
+/**
+ * Who acts for each demo role: one fixed fictional person, recorded as the claimant of a task.
+ * There are no accounts (ADR 0007); the names are invented and belong to no one.
+ */
+export const DEMO_PEOPLE: Record<DemoRole, string> = {
+  planner: 'Dana',
+  warehouse: 'Eli',
+  operator: 'Sam',
+  supervisor: 'Rina',
+};
 
 /** Which topics each role may subscribe to: by duty. Role switching is presentation, not security. */
 const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders: boolean; readonly jobs: boolean }> = {
