@@ -27,6 +27,9 @@ Every person acted correctly with the picture they had. The picture was the prob
 - Changes reach the right station immediately and are confirmed, not assumed.
 - History stays honest: nothing is rewritten, and the extra panels remain traceable.
 
+## As built (release B, #138)
+The revision arrives after the shared cut and before any folding: all 8 panels are at folding, the planner splits off 2 as surplus, and folding folds 6. Release A folds whole part groups only, so the "4 of 8 already folded" moment above is deferred with partial folds.
+
 ## Open questions
 - ~~How does the change enter the demo?~~ As a revised import, decided 2026-09-29 ([[First Exception Script]]).
 - ~~Should this story replace the label failure as the release B exception?~~ Yes, decided 2026-09-29 ([[First Exception Script]]).

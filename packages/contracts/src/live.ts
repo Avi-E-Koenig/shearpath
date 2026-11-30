@@ -19,13 +19,14 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
  * The topics of release A:
  *   `stock`              every change to lots, reservations, transfers, issues and production
  *                        reports (a cut or fold consumes and makes stock): balances move
- *   `orders`             orders imported, approved or rejected
+ *   `orders`             orders imported, approved or rejected, and order revisions imported
+ *   `coordination`       alerts raised: every role's inbox, each filtered to its role over REST
  *   `job:<cuttingJobId>` one cutting job: created, solves, candidates, release, reservations made
  *                        for it and production. Cancellations and issues carry no cuttingJobId,
  *                        so they reach `stock` only.
  *   `workspace`          the workspace itself: a demo reset retired it (ADR 0015). Every role.
  */
-export type LiveTopic = 'stock' | 'orders' | 'workspace' | `job:${string}`;
+export type LiveTopic = 'stock' | 'orders' | 'coordination' | 'workspace' | `job:${string}`;
 
 const STOCK = new Set([
   'IntakeRecorded',
@@ -36,7 +37,8 @@ const STOCK = new Set([
   'StockIssued',
   'ProductionReported',
 ]);
-const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected']);
+const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected', 'OrderRevisionImported']);
+const COORDINATION = new Set(['AlertRaised']);
 const WORKSPACE = new Set(['WorkspaceRetired']);
 const JOB = new Set(['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'StockReserved', 'ProductionReported']);
 
@@ -45,6 +47,7 @@ export function liveTopics(type: string, payload: Readonly<Record<string, unknow
   const topics: LiveTopic[] = [];
   if (STOCK.has(type)) topics.push('stock');
   if (ORDERS.has(type)) topics.push('orders');
+  if (COORDINATION.has(type)) topics.push('coordination');
   if (WORKSPACE.has(type)) topics.push('workspace');
   if (JOB.has(type) && typeof payload.cuttingJobId === 'string') topics.push(`job:${payload.cuttingJobId}`);
   return topics;
@@ -62,11 +65,18 @@ const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders
   supervisor: { stock: true, orders: true, jobs: true },
 };
 
-export const LiveTopicName = z.union([z.literal('stock'), z.literal('orders'), z.literal('workspace'), z.string().regex(/^job:[0-9a-f-]{36}$/)]);
+export const LiveTopicName = z.union([
+  z.literal('stock'),
+  z.literal('orders'),
+  z.literal('coordination'),
+  z.literal('workspace'),
+  z.string().regex(/^job:[0-9a-f-]{36}$/),
+]);
 
 export function maySubscribe(role: DemoRole, topic: string): boolean {
   const may = MAY_SUBSCRIBE[role];
-  if (topic === 'workspace') return true;
+  // Every role has an inbox; the REST read filters it to the role.
+  if (topic === 'workspace' || topic === 'coordination') return true;
   if (topic === 'stock') return may.stock;
   if (topic === 'orders') return may.orders;
   return topic.startsWith('job:') && may.jobs;

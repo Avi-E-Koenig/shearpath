@@ -124,6 +124,8 @@ export const ImportRecordResult = z.object({
   sourceRevision: z.string().optional(),
   outcome: ImportOutcome,
   orderId: Id.optional(),
+  /** Set when the record was imported as a new revision of an order already imported. */
+  revision: z.number().int().min(2).optional(),
   errors: z.array(FieldError),
 });
 
@@ -167,6 +169,16 @@ export const Order = z.object({
   decidedAt: z.iso.datetime({ offset: true }).optional(),
   decisionNote: z.string().optional(),
   items: z.array(OrderItem),
+  /** A revision from upstream awaiting the order approver; its items aren't plannable yet. */
+  pendingRevision: z
+    .object({
+      revision: z.number().int().min(2),
+      sourceRevision: z.string(),
+      importId: Id,
+      receivedAt: z.iso.datetime({ offset: true }),
+      items: z.array(OrderItem.omit({ revision: true }).extend({ previousQuantity: z.number().int().positive() })),
+    })
+    .optional(),
 });
 export const OrderList = z.array(Order);
 
@@ -391,3 +403,22 @@ export const OrderLineage = z.object({
     }),
   ),
 });
+
+/** GET /coordination/inbox: what a role has to know (alerts) at one station or all, newest first. */
+export const InboxQuery = z.object({
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+});
+
+export const Alert = z.object({
+  id: Id,
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+  kind: z.enum(['order-revision-pending']),
+  subject: z.object({ type: z.literal('order'), id: Id }),
+  message: z.string(),
+  details: z.record(z.string(), z.unknown()),
+  raisedAt: z.iso.datetime({ offset: true }),
+});
+
+export const Inbox = z.object({ alerts: z.array(Alert) });

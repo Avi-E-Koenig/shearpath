@@ -2,6 +2,7 @@ import { type INestApplication, Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
+import { CoordinationController } from './coordination/coordination.controller.ts';
 import { DatabaseModule } from './database.ts';
 import { HealthController } from './health.controller.ts';
 import { ProblemDetailsFilter } from './http/problem-details.filter.ts';
@@ -20,7 +21,16 @@ import { SessionController } from './session/session.controller.ts';
  */
 @Module({
   imports: [DatabaseModule, LiveModule],
-  controllers: [HealthController, SessionController, InventoryController, LedgerController, OrderingController, PlanningController, ProductionController],
+  controllers: [
+    HealthController,
+    SessionController,
+    InventoryController,
+    LedgerController,
+    OrderingController,
+    PlanningController,
+    ProductionController,
+    CoordinationController,
+  ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },

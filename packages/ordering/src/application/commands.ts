@@ -1,4 +1,5 @@
 import { event } from '@shearpath/contracts';
+import { raiseAlert } from '@shearpath/coordination';
 import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { type FieldError, type ValidOrder, validateOrderRecord } from '../domain/import-validation.ts';
 import {
@@ -9,7 +10,10 @@ import {
   insertImportRecord,
   insertMapping,
   insertOrder,
+  insertOrderRevision,
+  type ProposedItem,
   selectMappedOrder,
+  selectOrderForRevision,
   selectOrderStatus,
 } from '../infrastructure/orders-sql.ts';
 
@@ -29,7 +33,17 @@ export interface ImportRecordResult {
   readonly sourceRevision?: string;
   readonly outcome: ImportOutcome;
   readonly orderId?: string;
+  /** Set when the record became a new revision of an order already imported. */
+  readonly revision?: number;
   readonly errors: FieldError[];
+}
+
+/**
+ * What Ordering asks of the contexts downstream of it, which it can't depend on (ADR 0016): the
+ * caller passes it in. Which of these order items a work order already plans.
+ */
+export interface OrderingPorts {
+  plannedOrderItems(tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<readonly string[]>;
 }
 
 export interface ImportResult {
@@ -39,6 +53,7 @@ export interface ImportResult {
 
 type Decided =
   | { readonly outcome: 'imported'; readonly order: ValidOrder; readonly errors: FieldError[] }
+  | { readonly outcome: 'revised'; readonly order: ValidOrder; readonly revision: Revision }
   | { readonly outcome: 'duplicate'; readonly orderId: string; readonly order: ValidOrder }
   | { readonly outcome: 'rejected'; readonly errors: FieldError[]; readonly source: Partial<Pick<ValidOrder, 'sourceOrderId' | 'sourceRevision'>> };
 
@@ -55,9 +70,11 @@ const sourceIds = (record: unknown): Partial<Pick<ValidOrder, 'sourceOrderId' | 
  * Import (Order Import): one delivery of orders from upstream. Every record is validated on its
  * own; a valid one becomes an order pending approval, a reimport of a source order and revision
  * already imported is a duplicate that changes nothing, and an invalid one is rejected with field
- * errors. The import and every record's outcome are kept, failures included, for audit.
+ * errors. A changed revision of an order already imported becomes a new revision of it, pending
+ * approval, and alerts the planner at once (Mid-Production Change Story). The import and every
+ * record's outcome are kept, failures included, for audit.
  */
-export async function importOrders(tx: WorkspaceTx, command: ImportOrders): Promise<ImportResult> {
+export async function importOrders(tx: WorkspaceTx, command: ImportOrders, ports: OrderingPorts): Promise<ImportResult> {
   // Decide every record first, so the import is written once with its counts.
   const decided: Decided[] = [];
   const seen = new Set<string>();
@@ -85,22 +102,15 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders): Prom
     seen.add(order.sourceOrderId);
 
     const mapped = await selectMappedOrder(tx, { sourceSystem: command.sourceSystem, sourceOrderId: order.sourceOrderId });
-    if (mapped?.sourceRevision === order.sourceRevision) {
+    if (mapped?.sourceRevisions.includes(order.sourceRevision)) {
       decided.push({ outcome: 'duplicate', orderId: mapped.orderId, order });
     } else if (mapped) {
-      // A changed upstream order becomes a proposed revision for approval in release B
-      // (Mid-Production Change Story); until then it is refused, never applied over the original.
-      decided.push({
-        outcome: 'rejected',
-        source: { sourceOrderId: order.sourceOrderId, sourceRevision: order.sourceRevision },
-        errors: [
-          {
-            path: 'sourceRevision',
-            code: 'revision-not-supported',
-            message: `order ${JSON.stringify(order.sourceOrderId)} was imported at revision ${JSON.stringify(mapped.sourceRevision)}; a changed revision can't be imported yet`,
-          },
-        ],
-      });
+      const revised = await decideRevision(tx, mapped.orderId, order, validation.rejectedLines.flatMap((line) => line.errors));
+      decided.push(
+        'errors' in revised
+          ? { outcome: 'rejected', source: { sourceOrderId: order.sourceOrderId, sourceRevision: order.sourceRevision }, errors: revised.errors }
+          : { outcome: 'revised', order, revision: revised },
+      );
     } else {
       decided.push({
         outcome: 'imported',
@@ -114,7 +124,8 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders): Prom
   const importId = await insertImport(tx, {
     sourceSystem: command.sourceSystem,
     transport: command.transport,
-    importedCount: count('imported'),
+    // A revision is imported too: as a new revision of its order.
+    importedCount: count('imported') + decided.filter((record) => record.outcome === 'revised').length,
     duplicateCount: count('duplicate'),
     rejectedCount: count('rejected'),
   });
@@ -125,6 +136,21 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders): Prom
     if (record.outcome === 'rejected') {
       await insertImportRecord(tx, { importId, position, outcome: 'rejected', orderId: undefined, payload, errors: record.errors });
       records.push({ position, ...record.source, outcome: 'rejected', errors: record.errors });
+      continue;
+    }
+    if (record.outcome === 'revised') {
+      const { order, revision } = record;
+      await createRevision(tx, ports, command.sourceSystem, importId, order, revision);
+      await insertImportRecord(tx, { importId, position, outcome: 'imported', orderId: revision.orderId, payload, errors: [] });
+      records.push({
+        position,
+        sourceOrderId: order.sourceOrderId,
+        sourceRevision: order.sourceRevision,
+        outcome: 'imported',
+        orderId: revision.orderId,
+        revision: revision.revision,
+        errors: [],
+      });
       continue;
     }
     const { order } = record;
@@ -157,6 +183,77 @@ async function createOrder(tx: WorkspaceTx, sourceSystem: string, importId: stri
   }
   await recordEvent(tx, event('OrderImported', 1, { orderId, ...source, items }));
   return orderId;
+}
+
+interface Revision {
+  readonly orderId: string;
+  readonly revision: number;
+  readonly items: readonly ProposedItem[];
+}
+
+const revisionRefusal = (path: string, code: string, message: string) => ({ errors: [{ path, code, message }] });
+
+/**
+ * Whether a changed upstream order can be a new revision of the order it maps to: only an accepted
+ * order, with no revision already pending, and the same lines. Release B revises lines; it doesn't
+ * add or remove them.
+ */
+async function decideRevision(
+  tx: WorkspaceTx,
+  orderId: string,
+  order: ValidOrder,
+  lineErrors: readonly FieldError[],
+): Promise<Revision | { errors: FieldError[] }> {
+  const current = await selectOrderForRevision(tx, orderId);
+  const name = JSON.stringify(order.sourceOrderId);
+  if (current.status !== 'accepted') {
+    const status = current.status === 'pending_approval' ? 'still pending approval' : 'rejected';
+    return revisionRefusal('sourceRevision', 'order-not-accepted', `order ${name} is ${status}; only an accepted order takes a revision`);
+  }
+  if (current.pending) {
+    return revisionRefusal('sourceRevision', 'revision-pending', `order ${name} already has a revision awaiting approval`);
+  }
+  if (lineErrors.length > 0) return { errors: [...lineErrors] };
+  const lines = (ids: readonly string[]) => [...ids].sort().join(',');
+  if (lines(order.items.map((item) => item.sourceLineId)) !== lines(current.items.map((item) => item.sourceLineId))) {
+    return revisionRefusal('items', 'revision-lines-changed', `a revision of order ${name} must keep the same lines; adding or removing lines isn't supported yet`);
+  }
+  const items = order.items.map((item) => {
+    const now = current.items.find((found) => found.sourceLineId === item.sourceLineId)!;
+    return { ...item, orderItemId: now.orderItemId, previousQuantity: now.quantity };
+  });
+  return { orderId, revision: current.latestRevision + 1, items };
+}
+
+/** A new revision of an order, pending approval; its upstream ids; OrderRevisionImported; and the planner's alert. */
+async function createRevision(
+  tx: WorkspaceTx,
+  ports: OrderingPorts,
+  sourceSystem: string,
+  importId: string,
+  order: ValidOrder,
+  revision: Revision,
+): Promise<void> {
+  const { orderId, items } = revision;
+  const source = { sourceSystem, sourceOrderId: order.sourceOrderId, sourceRevision: order.sourceRevision, importId };
+  await insertOrderRevision(tx, { orderId, revision: revision.revision, importId, sourceRevision: order.sourceRevision, items });
+  await insertMapping(tx, { ...source, kind: 'order', internalId: orderId });
+  for (const item of items) {
+    await insertMapping(tx, { ...source, kind: 'order_item', sourceLineId: item.sourceLineId, internalId: item.orderItemId });
+  }
+  const changes = items.map((item) => ({ orderItemId: item.orderItemId, quantity: item.quantity, previousQuantity: item.previousQuantity }));
+  await recordEvent(tx, event('OrderRevisionImported', 1, { orderId, revision: revision.revision, ...source, items: changes }));
+
+  const planned = await ports.plannedOrderItems(tx, items.map((item) => item.orderItemId));
+  const inProduction = planned.length > 0;
+  const quantities = items.map((item) => `${item.previousQuantity} → ${item.quantity}`).join(', ');
+  await raiseAlert(tx, {
+    role: 'planner',
+    kind: 'order-revision-pending',
+    subject: { type: 'order', id: orderId },
+    message: `${order.sourceOrderId} revision ${revision.revision} awaits approval: ${quantities}${inProduction ? ', already in production' : ''}`,
+    details: { sourceOrderId: order.sourceOrderId, revision: revision.revision, inProduction, items: changes },
+  });
 }
 
 export interface DecideOrder {

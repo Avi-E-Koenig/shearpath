@@ -71,6 +71,20 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(machines.locator('li[data-state="cut"]')).toHaveCount(2);
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(1);
 
+  // Release B: after the cut, the upstream system sends O-101 revision 2 (8 → 6). It waits for
+  // approval beside the order, and the planner's inbox shows the alert live.
+  await planner.getByLabel('Role').selectOption('planner');
+  const inbox = planner.getByRole('region', { name: 'Inbox' });
+  await planner.getByRole('button', { name: 'Upstream system sends revision (O-101: 8 → 6)' }).click();
+  await expect(inbox.locator('li[data-kind="order-revision-pending"]', { hasText: panels })).toContainText(
+    `${panels} revision 2 awaits approval: 8 → 6, already in production`,
+  );
+  await expect(orders.locator(`tr[data-order="${panels}"]`)).toContainText('revision 2 pending: 8 → 6');
+  await expect(planner.getByRole('button', { name: 'Upstream system sends revision (O-101: 8 → 6)' })).toBeDisabled();
+  await planner.screenshot({ path: 'test-results/revision-alert.png', fullPage: true });
+  await planner.getByLabel('Role').selectOption('operator');
+  await planner.getByRole('button', { name: `Job ${jobName}` }).click();
+
 
   // Step 6: the warehouse moves the 8 panels to folding, and the operator folds them.
   const panelsItem = (await balancesAt(warehouse, guillotineOut)).find((balance) => !outBefore.has(balance.itemId) && balance.quantity === 8)!.itemId;

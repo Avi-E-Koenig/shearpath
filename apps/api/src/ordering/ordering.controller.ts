@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { approveOrder, getImport, importOrders, listOrders, rejectOrder } from '@shearpath/ordering';
+import { plannedOrderItems } from '@shearpath/planning';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
@@ -26,7 +27,9 @@ export class OrderingController {
 
   /**
    * Demo step 2: one delivery of orders from the upstream system. Each record is validated on its
-   * own: the response gives every record's outcome, with field errors for those rejected.
+   * own: the response gives every record's outcome, with field errors for those rejected. A changed
+   * revision of an order already imported becomes its new revision, pending approval, and alerts the
+   * planner (release B).
    */
   @Post('imports')
   @HttpCode(201)
@@ -39,7 +42,7 @@ export class OrderingController {
     @Body() body: ImportOrdersRequest,
   ): Promise<ImportOrdersResponse> {
     const command = { sourceSystem: body.sourceSystem, transport: 'api' as const, orders: body.orders };
-    return runCommand(this.db, workspaceId, target, command, importOrders);
+    return runCommand(this.db, workspaceId, target, command, (tx, received) => importOrders(tx, received, { plannedOrderItems }));
   }
 
   /** Demo step 2: the order approver accepts a pending order whole. */

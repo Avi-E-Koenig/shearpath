@@ -1,7 +1,7 @@
 import { psql, scratchDatabases } from '@shearpath/db';
 import { getLot, issueAgainstReservation, recordIntake } from '@shearpath/inventory';
 import { approveOrder, importOrders, listOrders } from '@shearpath/ordering';
-import { createCuttingJob, createCuttingProfile, getCuttingJob, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
+import { createCuttingJob, createCuttingProfile, getCuttingJob, plannedOrderItems, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -42,7 +42,7 @@ async function setUp({ issue = true, arrive = true } = {}) {
   const { lotId } = await run((tx) =>
     recordIntake(tx, { locationId: at['rack-a1']!, sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 }),
   );
-  const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }));
+  const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }, { plannedOrderItems }));
   for (const record of records) await run((tx) => approveOrder(tx, { orderId: record.orderId! }));
   const [panels, blanks] = (await run((tx) => listOrders(tx))).map((order) => order.items[0]!.orderItemId) as [string, string];
   const { cuttingProfileRevisionId } = await run((tx) =>
@@ -295,7 +295,7 @@ describe('demo step 7: tracing an order back to its sheets (Lineage)', () => {
     const { run } = await setUp();
     expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }))).items[0]).toMatchObject({ partGroups: [], cuts: [] });
     expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-999' })))).toBe('order-not-found');
-    await run((tx) => importOrders(tx, { sourceSystem: 'other-erp', transport: 'api', orders: [orders[0]!] }));
+    await run((tx) => importOrders(tx, { sourceSystem: 'other-erp', transport: 'api', orders: [orders[0]!] }, { plannedOrderItems }));
     expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' })))).toBe('order-ambiguous');
     expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101', sourceSystem: 'other-erp' }))).order.sourceSystem).toBe('other-erp');
   });

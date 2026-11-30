@@ -7,6 +7,7 @@ export {
   importOrders,
   type ImportRecordResult,
   type ImportResult,
+  type OrderingPorts,
   rejectOrder,
 } from './application/commands.ts';
 export { findOrders, getImport, itemsForPlanning, listOrders } from './application/queries.ts';

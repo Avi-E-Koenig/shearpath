@@ -175,6 +175,19 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     });
     const [cutA, cutB] = reported.partGroups;
 
+    // Release B, Mid-Production Change Story: the customer's system sends O-101 revision 2 (8 → 6).
+    // It waits for approval and alerts the planner at once; the ledger doesn't move, and a resend
+    // raises nothing new.
+    const revision2 = { ...orders[0]!, sourceRevision: '2', items: [{ ...orders[0]!.items[0]!, quantity: 6 }] };
+    const revised = await step<{ records: { outcome: string; revision?: number }[] }>(
+      '5. Revised O-101 imported',
+      post('/ordering/imports', 'import-revision-2', { sourceSystem: 'fictional-erp', orders: [revision2] }),
+      afterCut,
+    );
+    expect(revised.records).toEqual([expect.objectContaining({ outcome: 'imported', revision: 2 })]);
+    const inbox = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body as { alerts: { message: string }[] };
+    expect(inbox.alerts.map((alert) => alert.message)).toEqual(['O-101 revision 2 awaits approval: 8 → 6, already in production']);
+
     // 6. A to folding and folded; then A and B to finished goods.
     const toFolding = await requestTransfer(cutA!.stockItemId, 'guillotine-out', 'folding-in', 8);
     await step('6. Dispatch A to folding', post(`/ledger/transfers/${toFolding}/dispatch`, 'dispatch-folding'), { ...afterCut, guillotineOut: '6 B', inTransit: '8 A' });

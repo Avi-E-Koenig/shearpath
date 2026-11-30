@@ -7,6 +7,7 @@ import {
   selectCuttingJobs,
   type CuttingJobSummaryRow,
   selectCuttingProfiles,
+  selectPlannedOrderItems,
   selectWorkOrders,
   type WorkOrder,
 } from '../infrastructure/planning-sql.ts';
@@ -15,6 +16,10 @@ import type { ReservationState } from './commands.ts';
 
 /** Every cutting profile revision, for the planner's choice. */
 export const listCuttingProfiles = (tx: WorkspaceTx): Promise<CuttingProfile[]> => selectCuttingProfiles(tx);
+
+/** The order items among these that a work order already plans: how others learn an order is in production. */
+export const plannedOrderItems = (tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<string[]> =>
+  selectPlannedOrderItems(tx, orderItemIds);
 
 /** Every cutting job, newest first, for the planner's and operator's lists. */
 export const listCuttingJobs = (tx: WorkspaceTx): Promise<CuttingJobSummaryRow[]> => selectCuttingJobs(tx);
