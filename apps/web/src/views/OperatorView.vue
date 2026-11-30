@@ -1,11 +1,14 @@
 <script setup lang="ts">
 // The operator (demo steps 5 and 6): reports a released job's cut as its layout planned, then folds
 // the part groups whose route folds them. Live on the job's own topic only (an operator's duty).
+// Release B: their inbox, where folding acknowledges a revised work order before folding more;
+// surplus parts are held, not folded.
 import type { OrderLineage } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { ref } from 'vue';
 import { get, post } from '../api.ts';
 import { useAction } from '../action.ts';
+import InboxPanel from '../components/InboxPanel.vue';
 import { useLiveResource } from '../live/use-live.ts';
 import { loadJob, loadJobs, loadOrders, locationId, releasedSheets, shortId, type JobT } from '../plant.ts';
 
@@ -57,11 +60,16 @@ async function reportCut() {
   await detail.reload();
 }
 
-/** A cut group whose route folds it, not folded yet. */
-const toFold = (group: { partGroupId: string; workOrderId: string; state: string }) =>
+/** A cut group whose route folds it, not folded or split yet, and not surplus. */
+const toFold = (group: { partGroupId: string; workOrderId: string; state: string; surplus: boolean }) =>
   group.state === 'cut' &&
+  !group.surplus &&
   (detail.data.value?.job.workOrders.find((workOrder) => workOrder.workOrderId === group.workOrderId)?.route.includes('fold') ?? false) &&
   !detail.data.value?.groups.some((other) => other.madeFrom === group.partGroupId);
+
+/** A group a work order revision divided: its pieces belong to the groups it was split into. */
+const wasSplit = (group: { partGroupId: string }) =>
+  detail.data.value?.groups.some((other) => other.madeFrom === group.partGroupId && other.operation === 'split') ?? false;
 
 async function reportFold(partGroupId: string, quantity: number) {
   await action.run(() =>
@@ -78,6 +86,11 @@ async function reportFold(partGroupId: string, quantity: number) {
 </script>
 
 <template>
+  <InboxPanel
+    role="operator"
+    @changed="detail.reload()"
+  />
+
   <section aria-labelledby="work-heading">
     <h2 id="work-heading">
       Released jobs
@@ -135,7 +148,11 @@ async function reportFold(partGroupId: string, quantity: number) {
         :key="group.partGroupId"
         :data-state="group.state"
       >
-        {{ group.sourceLineId }}: {{ group.pieces }} parts, {{ group.state }}
+        {{ group.sourceLineId }}: {{ group.pieces }} parts, {{ group.state }}<template v-if="group.surplus">
+          · surplus, held for the planner
+        </template><template v-else-if="wasSplit(group)">
+          · split by a work order revision
+        </template>
         <button
           v-if="toFold(group)"
           :disabled="action.busy.value"

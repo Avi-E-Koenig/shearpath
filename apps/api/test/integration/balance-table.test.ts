@@ -54,8 +54,9 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const at = (code: string) => locations.find((location) => location.code === code)!.id;
     const codeOf = new Map(locations.map((location) => [location.id, location.code]));
 
-    // Piece items get their letter when the cut and the fold make them; any other piece item is a stray.
-    const letters = new Map<string, 'A' | 'B'>();
+    // Piece items get their letter when the cut, the split and the fold make them (S: surplus); any
+    // other piece item is a stray.
+    const letters = new Map<string, 'A' | 'B' | 'S'>();
     let lotId = '';
 
     const row = async (): Promise<Row> => {
@@ -210,23 +211,49 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     await step('6. Dispatch A to folding', post(`/ledger/transfers/${toFolding}/dispatch`, 'dispatch-folding'), { ...afterCut, guillotineOut: '6 B', inTransit: '8 A' });
     const atFolding = { ...afterCut, guillotineOut: '6 B', foldingIn: '8 A' };
     await step('6. Receive at folding', post(`/ledger/transfers/${toFolding}/receive`, 'receive-folding', { quantity: 8 }), atFolding);
-    const fold = post('/production/reports', 'fold', {
+
+    // The planner sees the proposed work order revision and confirms it: the 8 A at folding become 6
+    // A that continue and 2 surplus (S), where they lie. Folding must acknowledge before folding more.
+    const proposal = (await agent.get('/api/v1/planning/work-order-revisions/proposal').query({ orderItemId: panels }).expect(200))
+      .body as { quantity: number; split: { continuing: number; surplus: number; locationCode: string } };
+    expect(proposal).toMatchObject({ quantity: 6, split: { continuing: 6, surplus: 2, locationCode: 'folding-in' } });
+    type Revised = { split: { continuing: { partGroupId: string; stockItemId: string }; surplus: { stockItemId: string } }; acknowledgmentTaskId: string };
+    const atFoldingSplit = { ...atFolding, foldingIn: '6 A, 2 S' };
+    const revised2 = await step<Revised>(
+      '6. Work order revision 2 released',
+      post('/planning/work-order-revisions', 'release-revision-2', { orderItemId: panels, quantity: 6 }),
+      atFoldingSplit,
+      (body) => {
+        letters.set(body.split.continuing.stockItemId, 'A');
+        letters.set(body.split.surplus.stockItemId, 'S');
+      },
+    );
+    const foldReport = {
       operation: 'fold',
-      partGroupId: cutA!.partGroupId,
+      partGroupId: revised2.split.continuing.partGroupId,
       inputLocationId: at('folding-in'),
       outputLocationId: at('folding-out'),
-      quantity: 8,
-    });
-    const afterFold = { ...atFolding, foldingIn: '–', foldingOut: '8 A' };
+      quantity: 6,
+    };
+    expect((await post('/production/reports', 'fold-unacknowledged', foldReport)()).body).toMatchObject({ status: 409, code: 'revision-not-acknowledged' });
+    const fold = post('/production/reports', 'fold', foldReport);
+    const acknowledged = await step<{ state: string; claimedBy: { name: string } }>(
+      '6. Folding acknowledges the revision',
+      post(`/coordination/tasks/${revised2.acknowledgmentTaskId}/acknowledge`, 'acknowledge-revision-2', { role: 'operator' }),
+      atFoldingSplit,
+    );
+    expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' } });
+
+    const afterFold = { ...atFoldingSplit, foldingIn: '2 S', foldingOut: '6 A' };
     const folded = await step<{ partGroup: { stockItemId: string } }>('6. Report fold', fold, afterFold, (body) => letters.set(body.partGroup.stockItemId, 'A'));
 
-    const aOut = await requestTransfer(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 8);
-    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...afterFold, foldingOut: '–', inTransit: '8 A' });
-    const aPlaced = { ...afterFold, foldingOut: '–', finished: '8 A' };
-    await step('6. Receive A at finished goods', post(`/ledger/transfers/${aOut}/receive`, 'receive-a', { quantity: 8 }), aPlaced);
+    const aOut = await requestTransfer(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 6);
+    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...afterFold, foldingOut: '–', inTransit: '6 A' });
+    const aPlaced = { ...afterFold, foldingOut: '–', finished: '6 A' };
+    await step('6. Receive A at finished goods', post(`/ledger/transfers/${aOut}/receive`, 'receive-a', { quantity: 6 }), aPlaced);
     const bOut = await requestTransfer(cutB!.stockItemId, 'guillotine-out', 'finished-goods', 6);
     await step('6. Dispatch B to finished goods', post(`/ledger/transfers/${bOut}/dispatch`, 'dispatch-b'), { ...aPlaced, guillotineOut: '–', inTransit: '6 B' });
-    const bPlaced = { ...aPlaced, guillotineOut: '–', finished: '8 A, 6 B' };
+    const bPlaced = { ...aPlaced, guillotineOut: '–', finished: '6 A, 6 B' };
     await step('6. Receive B at finished goods', post(`/ledger/transfers/${bOut}/receive`, 'receive-b', { quantity: 6 }), bPlaced);
   });
 });

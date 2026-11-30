@@ -5,6 +5,8 @@ import { DomainRefusal, type Refusal, recordEvent, type WorkspaceTx } from '@she
 import { type LayoutInstance, precomputedLayout, validateLayout } from '@shearpath/solver-adapter';
 import { materialMismatch, ROUTES, type RouteName } from '../domain/routes.ts';
 import {
+  insertWorkOrderRevision,
+  type ItemWorkOrder,
   type CuttingProfile,
   insertCandidate,
   insertCuttingJob,
@@ -176,3 +178,11 @@ export async function reserveForCuttingJob(
     return { status: 'awaiting', refusal: error.refusal };
   }
 }
+
+/**
+ * Writes a work order's next revision (Work Order Revision): the same job, position and route, the
+ * new quantity for the order item's new revision. Earlier revisions stay, and the work already done
+ * keeps pointing at them. The caller records why, with the work in progress it changes.
+ */
+export const reviseWorkOrder = (tx: WorkspaceTx, current: ItemWorkOrder, next: { quantity: number; orderItemRevision: number }): Promise<number> =>
+  insertWorkOrderRevision(tx, current, next);

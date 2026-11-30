@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { claimTask, getInbox } from '@shearpath/coordination';
+import { acknowledgeTask, claimTask, getInbox } from '@shearpath/coordination';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
@@ -45,5 +45,24 @@ export class CoordinationController {
     @Body() body: ClaimTaskRequest,
   ): Promise<Task> {
     return runCommand(this.db, workspaceId, target, { taskId, role: body.role }, claimTask);
+  }
+
+  /**
+   * The station's person acknowledges changed instructions in one action, which claims and resolves
+   * the acknowledgment task; until then the revised work can't be reported. Again changes nothing.
+   */
+  @Post('tasks/:id/acknowledge')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: Task })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(Task)
+  acknowledge(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) taskId: string,
+    @Body() body: ClaimTaskRequest,
+  ): Promise<Task> {
+    return runCommand(this.db, workspaceId, target, { taskId, role: body.role }, acknowledgeTask);
   }
 }

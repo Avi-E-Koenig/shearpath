@@ -1,21 +1,30 @@
 <script setup lang="ts">
 // A role's inbox (release B), live on `coordination`: its tasks still open or claimed, oldest
-// first, each claimed by the role's person before anyone acts; and its alerts, newest first.
+// first, each claimed by the role's person before anyone acts (changed instructions are
+// acknowledged in one action instead); and its alerts, newest first. A claimed revision exception
+// shows the work order revision it proposes.
 import type { DemoRole, Inbox } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { get, post } from '../api.ts';
 import { useAction } from '../action.ts';
 import { useLiveResource } from '../live/use-live.ts';
+import WorkOrderRevisionPanel from './WorkOrderRevisionPanel.vue';
 
 const props = defineProps<{ role: DemoRole }>();
+const emit = defineEmits<{ changed: [] }>();
 
 const inbox = useLiveResource(() => get<z.infer<typeof Inbox>>(`/coordination/inbox?role=${props.role}`), () => ['coordination']);
 const action = useAction();
 
-async function claim(taskId: string) {
-  await action.run(() => post(`/coordination/tasks/${taskId}/claim`, { role: props.role }));
+async function act(taskId: string, verb: 'claim' | 'acknowledge') {
+  await action.run(() => post(`/coordination/tasks/${taskId}/${verb}`, { role: props.role }));
   await inbox.reload();
+  emit('changed');
 }
+
+/** The order items a revision exception changed (its details, as Ordering recorded them). */
+const changedItems = (details: unknown) =>
+  ((details as { items?: { orderItemId: string }[] }).items ?? []).map((item) => item.orderItemId);
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 </script>
@@ -47,12 +56,24 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
           · <em>claimed by {{ task.claimedBy.name }} ({{ task.claimedBy.role }})</em>
         </template>
         <button
+          v-else-if="task.kind === 'revision-acknowledgment'"
+          :disabled="action.busy.value"
+          @click="act(task.id, 'acknowledge')"
+        >
+          Acknowledge
+        </button>
+        <button
           v-else
           :disabled="action.busy.value"
-          @click="claim(task.id)"
+          @click="act(task.id, 'claim')"
         >
           Claim
         </button>
+        <WorkOrderRevisionPanel
+          v-if="task.kind === 'order-revision-exception' && task.state === 'claimed'"
+          :order-item-ids="changedItems(task.details)"
+          @released="inbox.reload(); emit('changed')"
+        />
       </li>
       <li
         v-for="alert in inbox.data.value?.alerts ?? []"
@@ -82,5 +103,11 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
 }
 .inbox li.task[data-state='claimed'] {
   border-left-color: #2e7d32;
+}
+.inbox li.task[data-kind='revision-acknowledgment'] {
+  border-left-width: 8px;
+  padding: 6px 8px;
+  background: #fff4e5;
+  font-weight: 600;
 }
 </style>

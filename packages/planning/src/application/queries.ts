@@ -8,6 +8,8 @@ import {
   type CuttingJobSummaryRow,
   selectCuttingProfiles,
   selectPlannedOrderItems,
+  selectItemWorkOrders,
+  type ItemWorkOrder,
   selectWorkOrders,
   type WorkOrder,
 } from '../infrastructure/planning-sql.ts';
@@ -57,3 +59,12 @@ export async function getCuttingJob(tx: WorkspaceTx, cuttingJobId: string): Prom
     solves: await selectSolveJobs(tx, job.id),
   };
 }
+
+/** The work order planning an order item, at its latest revision (release A plans each item once, whole). */
+export async function workOrderOfItem(tx: WorkspaceTx, orderItemId: string): Promise<ItemWorkOrder> {
+  const [workOrder, ...more] = await selectItemWorkOrders(tx, orderItemId);
+  if (!workOrder) throw new DomainRefusal({ status: 404, code: 'work-order-not-found', detail: 'no work order plans this order item' });
+  if (more.length > 0) throw new Error(`order item ${orderItemId} has ${more.length + 1} work orders; release A plans each item once`);
+  return workOrder;
+}
+

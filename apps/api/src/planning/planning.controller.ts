@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Logger, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Logger, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiAcceptedResponse, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
   createCuttingJob,
@@ -10,6 +10,7 @@ import {
   reserveForCuttingJob,
 } from '@shearpath/planning';
 import { type CommandTarget, type Database, DomainRefusal, inUnitOfWork, type WorkspaceId } from '@shearpath/platform';
+import { proposeWorkOrderRevision, releaseWorkOrderRevision } from '@shearpath/production';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
@@ -22,6 +23,10 @@ import {
   CuttingProfileList,
   ReleaseCuttingJobRequest,
   ReleaseCuttingJobResponse,
+  ReleaseWorkOrderRevisionRequest,
+  ReleaseWorkOrderRevisionResponse,
+  WorkOrderRevisionProposal,
+  WorkOrderRevisionProposalQuery,
   RequestSolveRequest,
   RequestSolveResponse,
   ReserveCuttingJobResponse,
@@ -149,5 +154,37 @@ export class PlanningController {
   ): Promise<ReserveCuttingJobResponse> {
     const reservation = await inUnitOfWork(this.db, workspaceId, (tx) => reserveForCuttingJob(tx, { cuttingJobId }));
     return { cuttingJobId, reservation };
+  }
+
+  /**
+   * What releasing a work order revision for an order item's approved revision would do: the new
+   * quantity, and the unfolded cut group split where it lies into what continues and what is held
+   * as surplus. For the planner to confirm (Work Order Revision).
+   */
+  @Get('work-order-revisions/proposal')
+  @ApiOkResponse({ type: WorkOrderRevisionProposal })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(WorkOrderRevisionProposal)
+  proposal(@Workspace() workspaceId: WorkspaceId, @Query() query: WorkOrderRevisionProposalQuery): Promise<WorkOrderRevisionProposal> {
+    return runQuery(this.db, workspaceId, (tx) => proposeWorkOrderRevision(tx, query.orderItemId));
+  }
+
+  /**
+   * The planner releases the proposed work order revision, resolving the revision exception they
+   * claimed: the split is posted, the station holding the parts must acknowledge before folding
+   * more, and the surplus waits for the planner's decision.
+   */
+  @Post('work-order-revisions')
+  @HttpCode(201)
+  @IdempotentCommand()
+  @ApiCreatedResponse({ type: ReleaseWorkOrderRevisionResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(ReleaseWorkOrderRevisionResponse)
+  releaseRevision(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Body() body: ReleaseWorkOrderRevisionRequest,
+  ): Promise<ReleaseWorkOrderRevisionResponse> {
+    return runCommand(this.db, workspaceId, target, body, releaseWorkOrderRevision);
   }
 }

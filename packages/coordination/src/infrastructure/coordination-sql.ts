@@ -57,14 +57,18 @@ export async function selectAlerts(tx: WorkspaceTx, filter: { role: Role; statio
   return z.array(AlertRow).parse(rows);
 }
 
-export type TaskKind = 'order-revision-exception';
+export type TaskKind = 'order-revision-exception' | 'revision-acknowledgment' | 'surplus-decision';
+export interface Subject {
+  readonly type: 'order' | 'work_order' | 'part_group';
+  readonly id: string;
+}
 export type TaskState = 'open' | 'claimed' | 'resolved';
 
 export interface NewTask {
   readonly role: Role;
   readonly stationId?: string;
   readonly kind: TaskKind;
-  readonly subject: { readonly type: 'order'; readonly id: string };
+  readonly subject: Subject;
   readonly title: string;
   readonly details: Readonly<Record<string, unknown>>;
 }
@@ -89,8 +93,8 @@ const TaskRow = z.object({
   id: z.uuid(),
   role: RoleEnum,
   stationId: absent(z.uuid()),
-  kind: z.enum(['order-revision-exception']),
-  subject: z.object({ type: z.literal('order'), id: z.uuid() }),
+  kind: z.enum(['order-revision-exception', 'revision-acknowledgment', 'surplus-decision']),
+  subject: z.object({ type: z.enum(['order', 'work_order', 'part_group']), id: z.uuid() }),
   title: z.string(),
   details: z.record(z.string(), z.unknown()),
   state: z.enum(['open', 'claimed', 'resolved']),
@@ -103,16 +107,18 @@ const TaskRow = z.object({
 export type Task = z.infer<typeof TaskRow>;
 
 /**
- * Tasks, oldest first: one by id, or a role's unresolved ones, narrowed to a station like its alerts
- * (those for the station and those for the role everywhere).
+ * Tasks, oldest first: one by id; a role's unresolved ones, narrowed to a station like its alerts
+ * (those for the station and those for the role everywhere); or a subject's unresolved ones.
  */
 export async function selectTasks(
   tx: WorkspaceTx,
-  filter: { taskId: string } | { role: Role; stationId?: string },
+  filter: { taskId: string } | { role: Role; stationId?: string } | { subject: Subject },
 ): Promise<Task[]> {
   const taskId = 'taskId' in filter ? filter.taskId : null;
   const role = 'role' in filter ? filter.role : null;
   const stationId = 'role' in filter ? (filter.stationId ?? null) : null;
+  const subjectType = 'subject' in filter ? filter.subject.type : null;
+  const subjectId = 'subject' in filter ? filter.subject.id : null;
   const rows = await tx.query(sql`
     select id, role, station_id as "stationId", kind, json_build_object('type', subject_type, 'id', subject_id) as subject,
            title, details, state, created_at as "createdAt",
@@ -123,6 +129,7 @@ export async function selectTasks(
     where (${taskId}::uuid is null or id = ${taskId})
       and (${role}::text is null or (role = ${role} and state <> 'resolved'
            and (${stationId}::uuid is null or station_id is null or station_id = ${stationId})))
+      and (${subjectType}::text is null or (subject_type = ${subjectType} and subject_id = ${subjectId} and state <> 'resolved'))
     order by created_at, id
   `);
   return z.array(TaskRow).parse(rows);

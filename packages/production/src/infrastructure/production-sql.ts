@@ -19,7 +19,7 @@ export async function selectFoldRun(tx: WorkspaceTx, partGroupId: string): Promi
 
 export async function insertRun(
   tx: WorkspaceTx,
-  run: { operation: z.infer<typeof Operation>; cuttingJobId: string; inputLocationId: string; outputLocationId: string; sourcePartGroupId?: string },
+  run: { operation: z.infer<typeof Operation> | 'split'; cuttingJobId: string; inputLocationId: string; outputLocationId: string; sourcePartGroupId?: string },
 ): Promise<string> {
   const rows = await tx.query(sql`
     insert into production.run (operation, cutting_job_id, input_location_id, output_location_id, source_part_group_id)
@@ -49,11 +49,12 @@ export async function insertReport(
 
 export async function insertPartGroup(
   tx: WorkspaceTx,
-  group: { runId: string; workOrderId: string; orderItemId: string; state: PartGroupState; stockItemId: string; pieces: number },
+  group: { runId: string; workOrderId: string; orderItemId: string; state: PartGroupState; stockItemId: string; pieces: number; surplus?: boolean },
 ): Promise<string> {
   const rows = await tx.query(sql`
-    insert into production.part_group (run_id, work_order_id, order_item_id, state, stock_item_id, pieces)
-    values (${group.runId}, ${group.workOrderId}, ${group.orderItemId}, ${group.state}, ${group.stockItemId}, ${group.pieces})
+    insert into production.part_group (run_id, work_order_id, order_item_id, state, stock_item_id, pieces, surplus)
+    values (${group.runId}, ${group.workOrderId}, ${group.orderItemId}, ${group.state}, ${group.stockItemId}, ${group.pieces},
+            ${group.surplus ?? false})
     returning id
   `);
   return IdRow.parse(rows[0]).id;
@@ -71,7 +72,7 @@ export async function insertScrap(
   return IdRow.parse(rows[0]).id;
 }
 
-/** Links a part group to what it was made from: the lot a cut consumed, or the part group a fold took. */
+/** Links a part group to what it was made from: the lot a cut consumed, or the part group a fold took or a split divided. */
 export async function insertLineage(
   tx: WorkspaceTx,
   link: { partGroupId: string; source: { kind: 'lot' | 'part_group'; id: string }; cuttingJobId: string; layoutCandidateId: string },
@@ -90,6 +91,9 @@ const PartGroupRow = z.object({
   state: z.enum(['cut', 'folded']),
   stockItemId: z.uuid(),
   pieces: z.number().int().positive(),
+  surplus: z.boolean(),
+  /** Divided by a split into new groups; its pieces are theirs now. */
+  split: z.boolean(),
   cuttingJobId: z.uuid(),
   layoutCandidateId: z.uuid(),
 });
@@ -103,7 +107,10 @@ export type PartGroupState = PartGroup['state'];
 export async function selectPartGroup(tx: WorkspaceTx, id: string): Promise<PartGroup | undefined> {
   const rows = await tx.query(sql`
     select g.id, g.run_id as "runId", g.work_order_id as "workOrderId", g.order_item_id as "orderItemId", g.state,
-           g.stock_item_id as "stockItemId", g.pieces, r.cutting_job_id as "cuttingJobId",
+           g.stock_item_id as "stockItemId", g.pieces, g.surplus,
+           exists (select 1 from production.run s
+                   where s.workspace_id = g.workspace_id and s.operation = 'split' and s.source_part_group_id = g.id) as split,
+           r.cutting_job_id as "cuttingJobId",
            (select min(l.layout_candidate_id::text) from production.lineage_link l
             where l.workspace_id = g.workspace_id and l.part_group_id = g.id) as "layoutCandidateId"
     from production.part_group g
@@ -121,24 +128,25 @@ const TracedGroupRow = z.object({
   workOrderId: z.uuid(),
   state: z.enum(['cut', 'folded']),
   pieces: z.number().int().positive(),
+  surplus: z.boolean(),
   stockItemId: z.uuid(),
   runId: z.uuid(),
-  operation: z.enum(['cut', 'fold']),
+  operation: z.enum(['cut', 'fold', 'split']),
   reportedAt: Timestamp,
   madeFrom: z.uuid().nullable().transform((value) => value ?? undefined),
 });
 export type TracedGroup = z.infer<typeof TracedGroupRow>;
 
-/** Every part group of these order items, oldest run first, with the run that made it and its source group. */
+/** Every part group of these order items, oldest run first (within a split, the surplus last), with the run that made it and its source group. */
 export async function selectGroupsOfItems(tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<TracedGroup[]> {
   const rows = await tx.query(sql`
     select g.id as "partGroupId", g.order_item_id as "orderItemId", g.work_order_id as "workOrderId", g.state, g.pieces,
-           g.stock_item_id as "stockItemId", r.id as "runId", r.operation, r.created_at as "reportedAt",
+           g.surplus, g.stock_item_id as "stockItemId", r.id as "runId", r.operation, r.created_at as "reportedAt",
            r.source_part_group_id as "madeFrom"
     from production.part_group g
     join production.run r on r.workspace_id = g.workspace_id and r.id = g.run_id
     where g.order_item_id = any(${orderItemIds}::uuid[])
-    order by r.created_at, g.created_at, g.id
+    order by r.created_at, g.surplus, g.created_at, g.id
   `);
   return z.array(TracedGroupRow).parse(rows);
 }
@@ -165,4 +173,20 @@ export async function selectCutSources(tx: WorkspaceTx, partGroupIds: readonly s
     order by g.created_at, g.run_id, l.source_id
   `);
   return z.array(CutSourceRow).parse(rows);
+}
+
+/**
+ * A work order's cut part groups that are still work in progress: not folded, not divided by a split,
+ * and not surplus. Oldest first.
+ */
+export async function selectUnfoldedGroups(tx: WorkspaceTx, workOrderId: string): Promise<string[]> {
+  const rows = await tx.query(sql`
+    select g.id
+    from production.part_group g
+    where g.work_order_id = ${workOrderId} and g.state = 'cut' and not g.surplus
+      and not exists (select 1 from production.run r
+                      where r.workspace_id = g.workspace_id and r.operation in ('fold', 'split') and r.source_part_group_id = g.id)
+    order by g.created_at, g.id
+  `);
+  return z.array(IdRow).parse(rows).map((row) => row.id);
 }

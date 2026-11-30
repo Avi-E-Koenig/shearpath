@@ -384,8 +384,10 @@ export const OrderLineage = z.object({
           workOrderId: Id,
           state: z.enum(['cut', 'folded']),
           pieces: z.number().int().positive(),
+          /** Held for the planner's decision: beyond what its work order now needs (Output Variance). */
+          surplus: z.boolean(),
           runId: Id,
-          operation: z.enum(['cut', 'fold']),
+          operation: z.enum(['cut', 'fold', 'split']),
           reportedAt: z.iso.datetime({ offset: true }),
           madeFrom: Id.optional(),
           locations: z.array(z.object({ locationId: Id, code: z.string(), quantity: z.number().int().positive() })),
@@ -425,8 +427,8 @@ export const Task = z.object({
   id: Id,
   role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
   stationId: Id.optional(),
-  kind: z.enum(['order-revision-exception']),
-  subject: z.object({ type: z.literal('order'), id: Id }),
+  kind: z.enum(['order-revision-exception', 'revision-acknowledgment', 'surplus-decision']),
+  subject: z.object({ type: z.enum(['order', 'work_order', 'part_group']), id: Id }),
   title: z.string(),
   details: z.record(z.string(), z.unknown()),
   state: z.enum(['open', 'claimed', 'resolved']),
@@ -450,4 +452,44 @@ export const DecideRevisionResponse = z.object({
   status: z.enum(['accepted', 'rejected']),
   /** The planner's exception task, when the order was already in production. */
   taskId: Id.optional(),
+});
+
+/**
+ * GET /planning/work-order-revisions/proposal?orderItemId=…: what releasing a work order revision
+ * for an order item's approved revision would do, for the planner to confirm (Work Order Revision).
+ */
+export const WorkOrderRevisionProposalQuery = z.object({ orderItemId: Id });
+
+export const WorkOrderRevisionProposal = z.object({
+  workOrderId: Id,
+  cuttingJobId: Id,
+  orderItemId: Id,
+  orderItemRevision: z.number().int().positive(),
+  /** The revision it would release. */
+  revision: z.number().int().min(2),
+  quantity: z.number().int().positive(),
+  previousQuantity: z.number().int().positive(),
+  /** The unfolded cut group divided where it lies: pieces that continue (none if 0) and surplus held. */
+  split: z.object({
+    sourcePartGroupId: Id,
+    locationId: Id,
+    locationCode: z.string(),
+    pieces: z.number().int().positive(),
+    continuing: z.number().int().nonnegative(),
+    surplus: z.number().int().positive(),
+  }),
+});
+
+/** POST /planning/work-order-revisions: the planner confirms the proposal for this quantity. */
+export const ReleaseWorkOrderRevisionRequest = z.object({ orderItemId: Id, quantity: z.number().int().positive() });
+
+export const ReleaseWorkOrderRevisionResponse = WorkOrderRevisionProposal.omit({ split: true }).extend({
+  split: z.object({
+    sourcePartGroupId: Id,
+    locationId: Id,
+    continuing: z.object({ partGroupId: Id, pieces: z.number().int().positive(), stockItemId: Id }).optional(),
+    surplus: z.object({ partGroupId: Id, pieces: z.number().int().positive(), stockItemId: Id }),
+  }),
+  acknowledgmentTaskId: Id,
+  surplusTaskId: Id,
 });

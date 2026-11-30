@@ -2,7 +2,7 @@ import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DomainRefusal } from '@shearpath/platform';
-import { claimTask, createTask, getInbox, type NewAlert, type NewTask, raiseAlert, resolveTask } from '../../src/index.ts';
+import { acknowledgeTask, claimTask, createTask, getInbox, type NewAlert, type NewTask, raiseAlert, resolveTask, unresolvedTasksFor } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -125,6 +125,26 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
     expect((await run((tx) => getInbox(tx, { role: 'planner' }))).tasks).toEqual([]);
     // Resolved, the subject can have a new task of the kind.
     expect(await run((tx) => createTask(tx, raised))).not.toBe(taskId);
+  });
+
+  it('acknowledges changed instructions in one action, claiming and resolving as the station’s person', async () => {
+    const { workspace, run } = await setUp();
+    const stationId = crypto.randomUUID();
+    const subject = { type: 'work_order' as const, id: crypto.randomUUID() };
+    const raised = task({ role: 'operator', stationId, kind: 'revision-acknowledgment', subject, title: 'O-101: work order revision 2, 8 → 6.' });
+    const taskId = await run((tx) => createTask(tx, raised));
+    expect((await run((tx) => getInbox(tx, { role: 'operator', stationId }))).tasks).toEqual([expect.objectContaining({ id: taskId })]);
+    expect((await run((tx) => unresolvedTasksFor(tx, subject))).map((found) => found.id)).toEqual([taskId]);
+    expect(await refusalOf(run((tx) => acknowledgeTask(tx, { taskId, role: 'planner' })))).toBe('task-not-for-role');
+
+    const acknowledged = await run((tx) => acknowledgeTask(tx, { taskId, role: 'operator' }));
+    expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' }, resolution: 'acknowledged' });
+    expect(await run((tx) => acknowledgeTask(tx, { taskId, role: 'operator' }))).toEqual(acknowledged);
+    expect(await run((tx) => unresolvedTasksFor(tx, subject))).toEqual([]);
+    expect(await psql(db, `SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskResolved'`)).toBe('1\n');
+
+    const other = await run((tx) => createTask(tx, task()));
+    expect(await refusalOf(run((tx) => acknowledgeTask(tx, { taskId: other, role: 'planner' })))).toBe('task-not-acknowledgment');
   });
 
   it('keeps tasks per workspace: row-level security hides another workspace’s', async () => {
