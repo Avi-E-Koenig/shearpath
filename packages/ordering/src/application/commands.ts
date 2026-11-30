@@ -1,10 +1,12 @@
 import { event } from '@shearpath/contracts';
-import { raiseAlert } from '@shearpath/coordination';
+import { createTask, raiseAlert } from '@shearpath/coordination';
 import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { type FieldError, type ValidOrder, validateOrderRecord } from '../domain/import-validation.ts';
 import {
   decideOrder,
+  decideRevision as recordRevisionDecision,
   type ImportOutcome,
+  insertItemRevision,
   insertFirstItemRevision,
   insertImport,
   insertImportRecord,
@@ -15,6 +17,7 @@ import {
   selectMappedOrder,
   selectOrderForRevision,
   selectOrderStatus,
+  selectRevision,
 } from '../infrastructure/orders-sql.ts';
 
 // Ordering's commands. Each runs inside the caller's unit of work (ADR 0011), so an import and its
@@ -284,4 +287,66 @@ async function decide(tx: WorkspaceTx, command: DecideOrder, status: 'accepted' 
     code: 'order-not-pending',
     detail: `the order was already ${current === 'accepted' ? 'accepted' : 'rejected'}`,
   });
+}
+
+export interface DecideRevision {
+  readonly orderId: string;
+  readonly revision: number;
+  readonly note?: string;
+}
+
+async function pendingRevision(tx: WorkspaceTx, command: DecideRevision) {
+  const found = await selectRevision(tx, command.orderId, command.revision);
+  if (!found) throw new DomainRefusal({ status: 404, code: 'revision-not-found', detail: 'no such order revision' });
+  if (found.status !== 'pending_approval') {
+    throw new DomainRefusal({ status: 409, code: 'revision-not-pending', detail: `the revision was already ${found.status}` });
+  }
+  return found;
+}
+
+async function recordDecision(tx: WorkspaceTx, command: DecideRevision, status: 'accepted' | 'rejected'): Promise<void> {
+  if (!(await recordRevisionDecision(tx, command, { status, note: command.note }))) {
+    throw new DomainRefusal({ status: 409, code: 'revision-not-pending', detail: 'the revision was decided meanwhile' });
+  }
+}
+
+/**
+ * Order Approval of a revision: the order approver accepts it, and its items become new revisions
+ * of the order's items, the order's demand from now on; earlier revisions stay. An order already in
+ * production isn't rewritten: the planner gets an exception task to reconcile it (Mid-Production
+ * Change Story). Otherwise the new revision simply is the demand.
+ */
+export async function approveRevision(
+  tx: WorkspaceTx,
+  command: DecideRevision,
+  ports: OrderingPorts,
+): Promise<{ status: 'accepted'; taskId?: string }> {
+  const revision = await pendingRevision(tx, command);
+  await recordDecision(tx, command, 'accepted');
+  for (const item of revision.items) await insertItemRevision(tx, command.orderId, command.revision, item);
+  const changes = revision.items.map((item) => ({ orderItemId: item.orderItemId, quantity: item.quantity, previousQuantity: item.previousQuantity }));
+  const inProduction = (await ports.plannedOrderItems(tx, changes.map((item) => item.orderItemId))).length > 0;
+  await recordEvent(
+    tx,
+    event('OrderRevisionApproved', 1, { orderId: command.orderId, revision: command.revision, inProduction, items: changes, note: command.note }),
+  );
+  if (!inProduction) return { status: 'accepted' };
+
+  const quantities = changes.map((item) => `${item.previousQuantity} → ${item.quantity}`).join(', ');
+  const taskId = await createTask(tx, {
+    role: 'planner',
+    kind: 'order-revision-exception',
+    subject: { type: 'order', id: command.orderId },
+    title: `${revision.sourceOrderId} revision ${command.revision} is approved while in production: ${quantities}. Reconcile its work orders.`,
+    details: { sourceOrderId: revision.sourceOrderId, revision: command.revision, items: changes },
+  });
+  return { status: 'accepted', taskId };
+}
+
+/** Order Approval of a revision: the order approver rejects it; the order stays at its current revision. */
+export async function rejectRevision(tx: WorkspaceTx, command: DecideRevision): Promise<{ status: 'rejected' }> {
+  await pendingRevision(tx, command);
+  await recordDecision(tx, command, 'rejected');
+  await recordEvent(tx, event('OrderRevisionRejected', 1, { orderId: command.orderId, revision: command.revision, note: command.note }));
+  return { status: 'rejected' };
 }

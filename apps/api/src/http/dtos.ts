@@ -32,6 +32,9 @@ export class OrderList extends createZodDto(contracts.OrderList) {}
 export class InboxQuery extends createZodDto(contracts.InboxQuery) {}
 export class Alert extends createZodDto(contracts.Alert) {}
 export class Inbox extends createZodDto(contracts.Inbox) {}
+export class Task extends createZodDto(contracts.Task) {}
+export class ClaimTaskRequest extends createZodDto(contracts.ClaimTaskRequest) {}
+export class DecideRevisionResponse extends createZodDto(contracts.DecideRevisionResponse) {}
 export class DecideOrderRequest extends createZodDto(contracts.DecideOrderRequest) {}
 export class DecideOrderResponse extends createZodDto(contracts.DecideOrderResponse) {}
 export class CuttingProfile extends createZodDto(contracts.CuttingProfile) {}

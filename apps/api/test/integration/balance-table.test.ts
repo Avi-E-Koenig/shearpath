@@ -188,6 +188,23 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const inbox = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body as { alerts: { message: string }[] };
     expect(inbox.alerts.map((alert) => alert.message)).toEqual(['O-101 revision 2 awaits approval: 8 → 6, already in production']);
 
+    // The order approver accepts it. O-101 is in production, so nothing is rewritten: the planner
+    // gets an exception task, and Dana (the planner) claims it. The ledger doesn't move.
+    const approvedRevision = await step<{ status: string; taskId: string }>(
+      '5. Revision 2 approved',
+      post(`/ordering/orders/${orderIds[0]}/revisions/2/approve`, 'approve-revision-2'),
+      afterCut,
+    );
+    expect(approvedRevision).toMatchObject({ status: 'accepted', taskId: expect.any(String) });
+    const claimed = await step<{ state: string; claimedBy: { name: string } }>(
+      '5. Exception claimed',
+      post(`/coordination/tasks/${approvedRevision.taskId}/claim`, 'claim-exception', { role: 'planner' }),
+      afterCut,
+    );
+    expect(claimed).toMatchObject({ state: 'claimed', claimedBy: { role: 'planner', name: 'Dana' } });
+    const tasks = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body.tasks as { id: string; state: string }[];
+    expect(tasks).toEqual([expect.objectContaining({ id: approvedRevision.taskId, state: 'claimed' })]);
+
     // 6. A to folding and folded; then A and B to finished goods.
     const toFolding = await requestTransfer(cutA!.stockItemId, 'guillotine-out', 'folding-in', 8);
     await step('6. Dispatch A to folding', post(`/ledger/transfers/${toFolding}/dispatch`, 'dispatch-folding'), { ...afterCut, guillotineOut: '6 B', inTransit: '8 A' });
