@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.8](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.7...v0.1.8) (2026-11-30)
+
+
+### Features
+
+* add order import and approval over REST (demo step 2) ([#108](https://github.com/Avi-E-Koenig/shearpath/issues/108)) ([80766e4](https://github.com/Avi-E-Koenig/shearpath/commit/80766e46e2ef10535f29152264ddcbba87986470)), closes [#34](https://github.com/Avi-E-Koenig/shearpath/issues/34)
+* demo reset that replaces the workspace and fences the old one ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34) PR 5d) ([#134](https://github.com/Avi-E-Koenig/shearpath/issues/134)) ([f136e0a](https://github.com/Avi-E-Koenig/shearpath/commit/f136e0a38a8f7a1b441eb32c6ed16063dd96fb82))
+* plan cutting jobs with the precomputed layout, release and reserve (demo step 3) ([#111](https://github.com/Avi-E-Koenig/shearpath/issues/111)) ([10ed9fe](https://github.com/Avi-E-Koenig/shearpath/commit/10ed9fe931b8ee8f712c5c68c833fff9ff84eddd))
+* queue live solves in PostgreSQL with attempt-token ownership ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34) PR 4a) ([#119](https://github.com/Avi-E-Koenig/shearpath/issues/119)) ([1ad8556](https://github.com/Avi-E-Koenig/shearpath/commit/1ad855656326a489aa20d76119c466752c924a38))
+* report folding over REST and place parts in finished goods (demo step 6) ([#115](https://github.com/Avi-E-Koenig/shearpath/issues/115)) ([2b8cb95](https://github.com/Avi-E-Koenig/shearpath/commit/2b8cb950858b7ccbc63a48a8ca9e0032884a29f5))
+* report the cut over REST, consuming sheets and producing part groups and scrap (demo step 5) ([#113](https://github.com/Avi-E-Koenig/shearpath/issues/113)) ([d7f1da9](https://github.com/Avi-E-Koenig/shearpath/commit/d7f1da9e77647faa03df84600d87745c2785886a))
+* role views that drive the demo, with a live client in the browser ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34) PR 5c) ([#131](https://github.com/Avi-E-Koenig/shearpath/issues/131)) ([f46ad9b](https://github.com/Avi-E-Koenig/shearpath/commit/f46ad9bc468c4f3cd49e4a5fc76ac5414970702d))
+* run live solves in solver-worker with the pinned PackingSolver ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34) PR 4b-2) ([#122](https://github.com/Avi-E-Koenig/shearpath/issues/122)) ([d5c1316](https://github.com/Avi-E-Koenig/shearpath/commit/d5c1316d75d2b3f0c22210899ca3de4191576952))
+* send numbered outbox events live through the Socket.IO postgres adapter ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34) PR 5a) ([#126](https://github.com/Avi-E-Koenig/shearpath/issues/126)) ([e66ba37](https://github.com/Avi-E-Koenig/shearpath/commit/e66ba37e2fbff92aa4dca0075474eb46bc4d8c96))
+* serve live updates from a Socket.IO gateway in the api ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34) PR 5b) ([#128](https://github.com/Avi-E-Koenig/shearpath/issues/128)) ([8fe24e9](https://github.com/Avi-E-Koenig/shearpath/commit/8fe24e997e060cf9dba5ccaad4d92fc1fb254d28))
+* trace an order back to its sheets over REST (demo step 7) ([#117](https://github.com/Avi-E-Koenig/shearpath/issues/117)) ([375d786](https://github.com/Avi-E-Koenig/shearpath/commit/375d786c4beaab6fc69b87d65fa1abc74fa5cad5))
+* validate solver layouts independently in solver-adapter ([#109](https://github.com/Avi-E-Koenig/shearpath/issues/109)) ([1169bbc](https://github.com/Avi-E-Koenig/shearpath/commit/1169bbc579366ee4a0b17589e7d6f7cb96ea921a))
+
 ## [0.1.7](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.6...v0.1.7) (2026-11-17)
 
 
