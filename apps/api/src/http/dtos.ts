@@ -13,6 +13,7 @@ export class Balance extends createZodDto(contracts.Balance) {}
 export class BalanceList extends createZodDto(contracts.BalanceList) {}
 export class Lot extends createZodDto(contracts.Lot) {}
 export class LotList extends createZodDto(contracts.LotList) {}
+export class Reservation extends createZodDto(contracts.Reservation) {}
 export class RecordIntakeRequest extends createZodDto(contracts.RecordIntakeRequest) {}
 export class RecordIntakeResponse extends createZodDto(contracts.RecordIntakeResponse) {}
 export class RequestTransferRequest extends createZodDto(contracts.RequestTransferRequest) {}
@@ -23,6 +24,35 @@ export class ReceiveTransferRequest extends createZodDto(contracts.ReceiveTransf
 export class ReceiveTransferResponse extends createZodDto(contracts.ReceiveTransferResponse) {}
 export class IssueReservationRequest extends createZodDto(contracts.IssueReservationRequest) {}
 export class IssueReservationResponse extends createZodDto(contracts.IssueReservationResponse) {}
+export class ImportOrdersRequest extends createZodDto(contracts.ImportOrdersRequest) {}
+export class ImportOrdersResponse extends createZodDto(contracts.ImportOrdersResponse) {}
+export class OrderImport extends createZodDto(contracts.OrderImport) {}
+export class Order extends createZodDto(contracts.Order) {}
+export class OrderList extends createZodDto(contracts.OrderList) {}
+export class DecideOrderRequest extends createZodDto(contracts.DecideOrderRequest) {}
+export class DecideOrderResponse extends createZodDto(contracts.DecideOrderResponse) {}
+export class CuttingProfile extends createZodDto(contracts.CuttingProfile) {}
+export class CuttingProfileList extends createZodDto(contracts.CuttingProfileList) {}
+export class CreateCuttingJobRequest extends createZodDto(contracts.CreateCuttingJobRequest) {}
+export class CreateCuttingJobResponse extends createZodDto(contracts.CreateCuttingJobResponse) {}
+export class CuttingJob extends createZodDto(contracts.CuttingJob) {}
+export class CuttingJobList extends createZodDto(contracts.CuttingJobList) {}
+export class ReleaseCuttingJobRequest extends createZodDto(contracts.ReleaseCuttingJobRequest) {}
+export class ReleaseCuttingJobResponse extends createZodDto(contracts.ReleaseCuttingJobResponse) {}
+export class ReserveCuttingJobResponse extends createZodDto(contracts.ReserveCuttingJobResponse) {}
+export class RequestSolveRequest extends createZodDto(contracts.RequestSolveRequest) {}
+export class RequestSolveResponse extends createZodDto(contracts.RequestSolveResponse) {}
+export class LineageQuery extends createZodDto(contracts.LineageQuery) {}
+export class OrderLineage extends createZodDto(contracts.OrderLineage) {}
+
+/** Names a DTO made from a union: OpenAPI takes the class name, and every unnamed one shares a default. */
+const named = <T extends object>(name: string, dto: T): T => Object.defineProperty(dto, 'name', { value: name });
+
+// A cut or a fold: a union can't be a class, so these DTOs are values, and their types come apart.
+export const ReportRequest = named('ReportRequest', createZodDto(contracts.ReportRequest));
+export type ReportRequest = z.infer<typeof contracts.ReportRequest>;
+export const ReportResponse = named('ReportResponse', createZodDto(contracts.ReportResponse));
+export type ReportResponse = z.infer<typeof contracts.ReportResponse>;
 export class Problem extends createZodDto(contracts.Problem) {}
 
 /** A header's OpenAPI schema from the zod schema that parses it. */

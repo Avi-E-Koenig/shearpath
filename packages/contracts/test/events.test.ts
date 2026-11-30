@@ -6,7 +6,7 @@ describe('event contracts (D8)', () => {
   it('builds an event with its type, version and parsed payload, dropping unknown fields', () => {
     const lotId = randomUUID();
     const built = event('ReservationCancelled', 1, { reservationId: lotId, lotId, sheets: 2, extra: 'x' } as never);
-    expect(built).toEqual({ type: 'ReservationCancelled', schemaVersion: 1, payload: { reservationId: lotId, lotId, sheets: 2 } });
+    expect(built).toEqual({ type: 'ReservationCancelled', schemaVersion: 1, payload: { reservationId: lotId, lotId, sheets: 2 }, topics: ['stock'] });
   });
 
   it('refuses a malformed payload, so no command records one', () => {

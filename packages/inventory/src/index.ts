@@ -9,6 +9,6 @@ export {
   reserve,
   type Reserve,
 } from './application/commands.ts';
-export { listLots } from './application/queries.ts';
+export { getLot, getReservation, listLots } from './application/queries.ts';
 export { freeSheets, type LotStock, reservationRefusal } from './domain/free-quantity.ts';
 export { type Lot, type Reservation } from './infrastructure/lots-sql.ts';

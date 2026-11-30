@@ -25,6 +25,8 @@ export const ReservationRow = z.object({
   cuttingJobId: z.uuid(),
   quantity: z.number().int().positive(),
   state: z.enum(['active', 'issued', 'cancelled']),
+  /** The transfer that took the sheets, once issued. */
+  transferId: z.uuid().nullable().transform((value) => value ?? undefined),
 });
 export type Reservation = z.infer<typeof ReservationRow>;
 
@@ -77,7 +79,7 @@ export async function insertReservation(
 
 export async function selectReservation(tx: WorkspaceTx, id: string): Promise<Reservation | undefined> {
   const rows = await tx.query(sql`
-    select id, lot_id as "lotId", cutting_job_id as "cuttingJobId", quantity, state
+    select id, lot_id as "lotId", cutting_job_id as "cuttingJobId", quantity, state, transfer_id as "transferId"
     from inventory.reservation where id = ${id}
   `);
   return rows[0] && ReservationRow.parse(rows[0]);

@@ -1,4 +1,4 @@
-// The api command: REST commands and queries (and, later, the Socket.IO gateway).
+// The api command: REST commands and queries, and the Socket.IO gateway for live updates.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, configureApp } from './app.module.ts';

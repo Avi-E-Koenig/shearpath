@@ -53,11 +53,11 @@ A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events
 
 ## Run it
 
-Needs Node 24, Corepack (for the pinned pnpm) and Docker.
+Needs Node 24, Corepack (for the pinned pnpm) and Docker. `solver-worker` copies PackingSolver from a private GHCR image, so log in once: `gh auth refresh -s read:packages`, then `gh auth token | docker login ghcr.io -u <your GitHub login> --password-stdin`.
 
 ```shell
 pnpm check             # install, then typecheck, lint, test and build every package (Turborepo, capped concurrency)
-pnpm test:integration  # the database tests against PostgreSQL in Docker: migrations, snapshot, deploy gate, row-level security
+pnpm test:integration  # the database tests against PostgreSQL in Docker: migrations, snapshot, deploy gate, row-level security, a live solve
 pnpm db:setup dev      # a fresh machine's one migration command: local passwords, roles, then every migration
 SEED_ALLOWED=true pnpm db:seed dev   # the demo workspace and its plant, after the stack is built (dev and staging only)
 docker compose up      # the whole stack; `pnpm stack:smoke` does the last two steps and checks every service is healthy
@@ -73,4 +73,5 @@ Migrations are applied by a person, one environment at a time ([runbook](docs/ru
 - Branches: work happens on short-lived branches merged into `staging`; `main` holds released versions and only changes through pull requests.
 - Versions follow [SemVer](https://semver.org) and are cut by [release-please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org). See the [changelog](CHANGELOG.md).
 - Secrets: no credential is committed, not even a local default ([ADR 0021](docs/adr/0021-secrets-from-the-environment.md)). After cloning, install GitGuardian's [ggshield](https://github.com/GitGuardian/ggshield) as this repository's pre-commit hook, so a secret is caught before it enters history: `pipx install ggshield`, `ggshield auth login`, then `ggshield install --mode local` in the clone. Install it per repository, not globally (`--mode global` would send every repository's commits on the machine to GitGuardian). `pnpm check` also fails on secret-shaped text that scanners misread.
+- Worktrees: every checkout shares one Compose project, so one PostgreSQL volume and its passwords. In a git worktree without a `.env`, `pnpm env:init` (and every command that runs it) links `.env` to the main checkout's, so all of them use the same passwords.
 - The knowledge vault opens in [Obsidian](https://obsidian.md): choose **Open folder as vault** and pick `vault/`. The original design documents are kept unchanged in [`vault/sources/`](<vault/Sources Index.md>).

@@ -2,7 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { reserve } from '@shearpath/inventory';
-import { type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
+import { listCuttingProfiles } from '@shearpath/planning';
+import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -186,6 +187,8 @@ describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §
       .send({ transferId })
       .expect(200);
     expect(issued.body).toEqual({ reservationId, transferId });
+    expect((await agent.get(`/api/v1/inventory/reservations/${reservationId}`).expect(200)).body).toMatchObject({ state: 'issued', transferId, quantity: 2 });
+    await agent.get(`/api/v1/inventory/reservations/${randomUUID()}`).expect(404);
     expect(await held()).toEqual({ [at('rack-a1')]: 8, [at('in-transit')]: 2 });
     expect((await agent.get('/api/v1/inventory/lots').expect(200)).body[0]).toMatchObject({ onHand: 8, reserved: 0, free: 8 });
 
@@ -209,5 +212,307 @@ describe('demo step 4 over REST: issue and receipt (ADR 0003, architecture.md §
     const { agent } = await visitor();
     const response = await agent.post('/api/v1/ledger/transfers/not-a-uuid/dispatch').set('Idempotency-Key', 'bad-id').expect(400);
     expect(response.body.code).toBe('bad-request');
+  });
+});
+
+describe('demo step 2 over REST: import and approve (Order Import, Order Approval)', () => {
+  // The shared demo workspace outlives each test, so each test imports its own source orders.
+  const orderRecord = (sourceOrderId: string) => ({
+    sourceOrderId,
+    sourceRevision: '1',
+    customer: 'Fictional Fabrication Ltd',
+    items: [{ sourceLineId: `${sourceOrderId}-1`, material: 'aluminium', thickness: 2, width: 500, length: 500, unit: 'mm', quantity: 8, rotationAllowed: true }],
+  });
+
+  it('imports orders once per Idempotency-Key, with each record outcome, and lists them pending approval', async () => {
+    const { agent } = await visitor();
+    const id = `O-${randomUUID()}`;
+    const body = { sourceSystem: 'fictional-erp', orders: [orderRecord(id), { ...orderRecord(`${id}-bad`), items: [] }] };
+    const first = await agent.post('/api/v1/ordering/imports').set('Idempotency-Key', `import-${id}`).send(body).expect(201);
+    expect(first.body).toEqual({
+      importId: expect.any(String),
+      records: [
+        { position: 0, sourceOrderId: id, sourceRevision: '1', outcome: 'imported', orderId: expect.any(String), errors: [] },
+        {
+          position: 1,
+          sourceOrderId: `${id}-bad`,
+          sourceRevision: '1',
+          outcome: 'rejected',
+          errors: [{ path: 'items', code: 'no-valid-lines', message: 'the order has no valid lines' }],
+        },
+      ],
+    });
+    const again = await agent.post('/api/v1/ordering/imports').set('Idempotency-Key', `import-${id}`).send(body).expect(201);
+    expect(again.body).toEqual(first.body);
+
+    const status = await agent.get(`/api/v1/ordering/imports/${first.body.importId}`).expect(200);
+    expect(status.body).toMatchObject({ importedCount: 1, duplicateCount: 0, rejectedCount: 1, transport: 'api' });
+    expect(status.body.records[1]).toMatchObject({ outcome: 'rejected', payload: body.orders[1] });
+
+    const orders = await agent.get('/api/v1/ordering/orders').expect(200);
+    expect((orders.body as { sourceOrderId: string }[]).find((order) => order.sourceOrderId === id)).toMatchObject({
+      status: 'pending_approval',
+      items: [{ sourceLineId: `${id}-1`, widthMm: 500, quantity: 8 }],
+    });
+  });
+
+  it('refuses a malformed import envelope as validation-failed, before any record is looked at', async () => {
+    const { agent } = await visitor();
+    const response = await agent.post('/api/v1/ordering/imports').set('Idempotency-Key', 'import-empty').send({ sourceSystem: 'fictional-erp', orders: [] }).expect(400);
+    expect(response.body).toMatchObject({ code: 'validation-failed' });
+  });
+
+  it('approves a pending order, and refuses a second decision with order-not-pending', async () => {
+    const { agent } = await visitor();
+    const id = `O-${randomUUID()}`;
+    const imported = await agent
+      .post('/api/v1/ordering/imports')
+      .set('Idempotency-Key', `import-${id}`)
+      .send({ sourceSystem: 'fictional-erp', orders: [orderRecord(id)] })
+      .expect(201);
+    const orderId = imported.body.records[0].orderId as string;
+
+    const approved = await agent
+      .post(`/api/v1/ordering/orders/${orderId}/approve`)
+      .set('Idempotency-Key', `approve-${id}`)
+      .send({ note: 'confirmed by phone' })
+      .expect(200);
+    expect(approved.body).toEqual({ orderId, status: 'accepted' });
+
+    const rejected = await agent.post(`/api/v1/ordering/orders/${orderId}/reject`).set('Idempotency-Key', `reject-${id}`).send({}).expect(409);
+    expect(rejected.body).toMatchObject({ status: 409, code: 'order-not-pending' });
+    await agent.post(`/api/v1/ordering/orders/${randomUUID()}/approve`).set('Idempotency-Key', `approve-missing-${id}`).send({}).expect(404);
+  });
+});
+
+describe('demo step 3 over REST: cutting job, release and reservation (architecture.md §4)', () => {
+  it('creates the job with the precomputed layout, releases it and reserves 2 of the lot sheets', async () => {
+    const { agent, at } = await visitor();
+    const id = randomUUID();
+    const lot = await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', `step3-intake-${id}`).send(intake(at('rack-a1'))).expect(201);
+    const lotId = lot.body.lotId as string;
+    const item = (sourceOrderId: string, width: number, quantity: number) => ({
+      sourceOrderId,
+      sourceRevision: '1',
+      customer: 'Fictional Fabrication Ltd',
+      items: [{ sourceLineId: `${sourceOrderId}-1`, material: 'aluminium', thickness: 2, width, length: 500, unit: 'mm', quantity, rotationAllowed: true }],
+    });
+    const imported = await agent
+      .post('/api/v1/ordering/imports')
+      .set('Idempotency-Key', `step3-import-${id}`)
+      .send({ sourceSystem: 'fictional-erp', orders: [item(`O-101-${id}`, 500, 8), item(`O-102-${id}`, 300, 6)] })
+      .expect(201);
+    const orderIds = (imported.body.records as { orderId: string }[]).map((record) => record.orderId);
+    const orders = (await agent.get('/api/v1/ordering/orders').expect(200)).body as { id: string; items: { orderItemId: string }[] }[];
+    const [panels, blanks] = orderIds.map((orderId) => orders.find((order) => order.id === orderId)!.items[0]!.orderItemId);
+    const [profile] = (await agent.get('/api/v1/planning/cutting-profiles').expect(200)).body as { id: string; stages: number }[];
+    expect(profile).toMatchObject({ stages: 3, kerfMm: 0, edgeTrimMm: 0 });
+
+    const job = { cuttingProfileRevisionId: profile!.id, lotId, items: [{ orderItemId: panels, route: 'cut-fold' }, { orderItemId: blanks, route: 'cut' }] };
+    const pending = await agent.post('/api/v1/planning/cutting-jobs').set('Idempotency-Key', `step3-early-${id}`).send(job).expect(409);
+    expect(pending.body).toMatchObject({ code: 'order-not-accepted' });
+    for (const orderId of orderIds) {
+      await agent.post(`/api/v1/ordering/orders/${orderId}/approve`).set('Idempotency-Key', `step3-approve-${orderId}`).send({}).expect(200);
+    }
+
+    const created = await agent.post('/api/v1/planning/cutting-jobs').set('Idempotency-Key', `step3-job-${id}`).send(job).expect(201);
+    expect(created.body).toMatchObject({ candidates: [{ source: 'precomputed', sheets: 2 }], workOrders: [{ orderItemId: panels }, { orderItemId: blanks }] });
+    const { cuttingJobId } = created.body as { cuttingJobId: string };
+    const candidateId = created.body.candidates[0].candidateId as string;
+    const listed = (await agent.get('/api/v1/planning/cutting-jobs').expect(200)).body as { id: string; status: string; lotId: string }[];
+    expect(listed).toContainEqual(expect.objectContaining({ id: cuttingJobId, status: 'draft', lotId: job.lotId }));
+
+    // A live re-solve is queued for a solver worker, never run here: 202, once per key.
+    const solve = () => agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-${id}`).send({ mode: 'background' });
+    const queued = await solve().expect(202);
+    expect(queued.body).toEqual({
+      cuttingJobId,
+      solveJobId: expect.any(String),
+      state: 'queued',
+      settings: { mode: 'background', stopMethod: 'auto' },
+    });
+    expect((await solve().expect(202)).body).toEqual(queued.body);
+    const twice = await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-again-${id}`).send({}).expect(409);
+    expect(twice.body.code).toBe('solve-in-progress');
+    await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-bad-${id}`).send({ timeLimitSeconds: 0 }).expect(400);
+
+    const released = await agent
+      .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)
+      .set('Idempotency-Key', `step3-release-${id}`)
+      .send({ candidateId })
+      .expect(200);
+    expect(released.body).toEqual({ cuttingJobId, status: 'released', sheets: 2, reservation: { status: 'reserved', reservationId: expect.any(String) } });
+    const again = await agent
+      .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)
+      .set('Idempotency-Key', `step3-release-${id}`)
+      .send({ candidateId })
+      .expect(200);
+    expect(again.body).toEqual(released.body);
+
+    // The retry endpoint needs no key: the job's own state makes a repeat harmless.
+    const retried = await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/reserve`).expect(200);
+    expect(retried.body).toEqual({ cuttingJobId, reservation: released.body.reservation });
+
+    const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number; reserved: number }[];
+    expect(lots.find((found) => found.id === lotId)).toMatchObject({ free: 8, reserved: 2 });
+    const detail = await agent.get(`/api/v1/planning/cutting-jobs/${cuttingJobId}`).expect(200);
+    expect(detail.body).toMatchObject({
+      status: 'released',
+      releasedCandidateId: candidateId,
+      reservation: released.body.reservation,
+      workOrders: [{ orderItemId: panels, route: ['cut', 'fold'] }, { orderItemId: blanks, route: ['cut'] }],
+      candidates: [{ id: candidateId, source: 'precomputed', sheets: 2, layout: { sheets: [{ waste: [] }, { waste: [{ xMm: 0, yMm: 1400, widthMm: 1000, lengthMm: 100 }] }] } }],
+      solves: [{ id: queued.body.solveJobId, state: 'queued', attempts: 0, settings: queued.body.settings }],
+    });
+  });
+});
+
+describe('the demo seed', () => {
+  it('gives a demo workspace seeded before Planning its cutting profile, once', async () => {
+    const older = await scratch.migrated();
+    const olderPool = await scratch.pool(older, 'shearpath_app');
+    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true });
+    for (let run = 0; run < 2; run++) expect(await seedDemoPlant(olderPool)).toEqual({ workspaceId, created: false });
+    const profiles = await inUnitOfWork(olderPool, workspaceId, (tx) => listCuttingProfiles(tx));
+    expect(profiles).toEqual([expect.objectContaining({ name: 'Demo: zero trim, zero kerf', stages: 3 })]);
+  });
+});
+
+describe('demo steps 5 to 7 over REST: the cut, the fold, placing the parts and tracing them (architecture.md §4)', () => {
+  it('cuts 2 sheets into 8 panels, 6 blanks and 1 strip once, folds the panels, places both orders and traces O-101 to its lot', async () => {
+    const { agent, at } = await visitor();
+    const id = randomUUID();
+    const key = (step: string) => `step5-${step}-${id}`;
+    const lot = (await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', key('intake')).send(intake(at('rack-a1'))).expect(201)).body as {
+      lotId: string;
+    };
+    const order = (sourceOrderId: string, width: number, quantity: number) => ({
+      sourceOrderId,
+      sourceRevision: '1',
+      customer: 'Fictional Fabrication Ltd',
+      items: [{ sourceLineId: `${sourceOrderId}-1`, material: 'aluminium', thickness: 2, width, length: 500, unit: 'mm', quantity, rotationAllowed: true }],
+    });
+    const imported = await agent
+      .post('/api/v1/ordering/imports')
+      .set('Idempotency-Key', key('import'))
+      .send({ sourceSystem: 'fictional-erp', orders: [order(`O-101-${id}`, 500, 8), order(`O-102-${id}`, 300, 6)] })
+      .expect(201);
+    const orderIds = (imported.body.records as { orderId: string }[]).map((record) => record.orderId);
+    for (const orderId of orderIds) {
+      await agent.post(`/api/v1/ordering/orders/${orderId}/approve`).set('Idempotency-Key', key(`approve-${orderId}`)).send({}).expect(200);
+    }
+    const orders = (await agent.get('/api/v1/ordering/orders').expect(200)).body as { id: string; items: { orderItemId: string }[] }[];
+    const [panels, blanks] = orderIds.map((orderId) => orders.find((found) => found.id === orderId)!.items[0]!.orderItemId);
+    const [profile] = (await agent.get('/api/v1/planning/cutting-profiles').expect(200)).body as { id: string }[];
+    const job = await agent
+      .post('/api/v1/planning/cutting-jobs')
+      .set('Idempotency-Key', key('job'))
+      .send({ cuttingProfileRevisionId: profile!.id, lotId: lot.lotId, items: [{ orderItemId: panels, route: 'cut-fold' }, { orderItemId: blanks, route: 'cut' }] })
+      .expect(201);
+    const { cuttingJobId } = job.body as { cuttingJobId: string };
+    const released = await agent
+      .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)
+      .set('Idempotency-Key', key('release'))
+      .send({ candidateId: job.body.candidates[0].candidateId })
+      .expect(200);
+    const { stockItemId } = ((await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; stockItemId: string }[]).find(
+      (found) => found.id === lot.lotId,
+    )!;
+    const { transferId } = (
+      await agent
+        .post('/api/v1/ledger/transfers')
+        .set('Idempotency-Key', key('transfer'))
+        .send({ itemId: stockItemId, fromLocationId: at('rack-a1'), toLocationId: at('guillotine-in'), quantity: 2 })
+        .expect(201)
+    ).body as { transferId: string };
+    await agent
+      .post(`/api/v1/inventory/reservations/${released.body.reservation.reservationId}/issue`)
+      .set('Idempotency-Key', key('issue'))
+      .send({ transferId })
+      .expect(200);
+    await agent.post(`/api/v1/ledger/transfers/${transferId}/receive`).set('Idempotency-Key', key('receive')).send({ quantity: 2 }).expect(200);
+    const workOrders = ((await agent.get(`/api/v1/planning/cutting-jobs/${cuttingJobId}`).expect(200)).body as { workOrders: { workOrderId: string }[] })
+      .workOrders;
+
+    const report = {
+      operation: 'cut',
+      cuttingJobId,
+      inputLocationId: at('guillotine-in'),
+      outputLocationId: at('guillotine-out'),
+      scrapLocationId: at('scrap'),
+      sheetsConsumed: 2,
+      parts: [
+        { workOrderId: workOrders[0]!.workOrderId, quantity: 8 },
+        { workOrderId: workOrders[1]!.workOrderId, quantity: 6 },
+      ],
+      scrapStrips: 1,
+    };
+    const short = { ...report, parts: [{ ...report.parts[0]!, quantity: 7 }, report.parts[1]!] };
+    const refused = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('short')).send(short).expect(422);
+    expect(refused.body).toMatchObject({ code: 'report-does-not-match-plan', detail: expect.stringContaining('7 parts reported, 8 planned') });
+
+    const send = () => agent.post('/api/v1/production/reports').set('Idempotency-Key', key('report')).send(report);
+    const reported = await send().expect(201);
+    expect(reported.body).toMatchObject({
+      partGroups: [
+        { orderItemId: panels, pieces: 8 },
+        { orderItemId: blanks, pieces: 6 },
+      ],
+      scrapStrips: 1,
+    });
+    expect((await send().expect(201)).body).toEqual(reported.body); // a resend changes nothing
+    const again = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('again')).send(report).expect(409);
+    expect(again.body.code).toBe('cutting-job-already-cut');
+
+    const stock = (await agent.get('/api/v1/ledger/balances').expect(200)).body as { itemId: string; locationId: string; quantity: number }[];
+    const of = (itemId: string) => stock.filter((balance) => balance.itemId === itemId).map((b) => [b.locationId, b.quantity]);
+    const [panelGroup, blankGroup] = reported.body.partGroups as { stockItemId: string }[];
+    expect(of(stockItemId)).toEqual([[at('rack-a1'), 8]]);
+    expect(of(panelGroup!.stockItemId)).toEqual([[at('guillotine-out'), 8]]);
+    expect(of(blankGroup!.stockItemId)).toEqual([[at('guillotine-out'), 6]]);
+    const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number }[];
+    expect(lots.find((found) => found.id === lot.lotId)).toMatchObject({ free: 8 });
+
+    // Demo step 6: panels to folding, folded, then both orders to finished goods.
+    const move = async (itemId: string, from: string, to: string, quantity: number, name: string) => {
+      const { transferId } = (
+        await agent
+          .post('/api/v1/ledger/transfers')
+          .set('Idempotency-Key', key(`${name}-request`))
+          .send({ itemId, fromLocationId: at(from), toLocationId: at(to), quantity })
+          .expect(201)
+      ).body as { transferId: string };
+      await agent.post(`/api/v1/ledger/transfers/${transferId}/dispatch`).set('Idempotency-Key', key(`${name}-dispatch`)).expect(200);
+      await agent.post(`/api/v1/ledger/transfers/${transferId}/receive`).set('Idempotency-Key', key(`${name}-receive`)).send({ quantity }).expect(200);
+    };
+    await move(panelGroup!.stockItemId, 'guillotine-out', 'folding-in', 8, 'to-folding');
+    const fold = { operation: 'fold', partGroupId: reported.body.partGroups[0].partGroupId, inputLocationId: at('folding-in'), outputLocationId: at('folding-out'), quantity: 8 };
+    const malformed = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold-bad')).send({ ...fold, quantity: 0 }).expect(400);
+    expect(malformed.body.status).toBe(400);
+    const notInRoute = { ...fold, partGroupId: reported.body.partGroups[1].partGroupId, quantity: 6 };
+    expect((await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold-blanks')).send(notInRoute).expect(409)).body.code).toBe(
+      'fold-not-in-route',
+    );
+    const folded = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold')).send(fold).expect(201);
+    expect(folded.body).toMatchObject({ partGroup: { orderItemId: panels, pieces: 8 } });
+    await move(folded.body.partGroup.stockItemId, 'folding-out', 'finished-goods', 8, 'panels-out');
+    await move(blankGroup!.stockItemId, 'guillotine-out', 'finished-goods', 6, 'blanks-out');
+
+    const done = (await agent.get('/api/v1/ledger/balances').expect(200)).body as { itemId: string; locationId: string; quantity: number }[];
+    const placed = (itemId: string) => done.filter((balance) => balance.itemId === itemId).map((b) => [b.locationId, b.quantity]);
+    expect(placed(folded.body.partGroup.stockItemId)).toEqual([[at('finished-goods'), 8]]);
+    expect(placed(blankGroup!.stockItemId)).toEqual([[at('finished-goods'), 6]]);
+    expect(placed(panelGroup!.stockItemId)).toEqual([]);
+
+    // Demo step 7: the manager traces O-101 back to the lot.
+    await agent.get('/api/v1/production/lineage').expect(400);
+    expect((await agent.get('/api/v1/production/lineage').query({ order: `O-999-${id}` }).expect(404)).body.code).toBe('order-not-found');
+    const lineage = await agent.get('/api/v1/production/lineage').query({ order: `O-101-${id}` }).expect(200);
+    expect(lineage.body.order).toMatchObject({ sourceOrderId: `O-101-${id}`, status: 'accepted' });
+    expect(lineage.body.items[0].partGroups).toMatchObject([
+      { state: 'cut', pieces: 8, locations: [] },
+      { state: 'folded', pieces: 8, madeFrom: reported.body.partGroups[0].partGroupId, locations: [{ code: 'finished-goods', quantity: 8 }] },
+    ]);
+    expect(lineage.body.items[0].cuts).toMatchObject([{ cuttingJobId, sheetsConsumed: 2, lot: { lotId: lot.lotId, widthMm: 1000, lengthMm: 1500 } }]);
   });
 });

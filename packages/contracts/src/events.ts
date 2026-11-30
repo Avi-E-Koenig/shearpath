@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { liveTopics, type LiveTopic } from './live.ts';
 
 // Event payloads, each with its own versioned schema, separate from the REST shapes (D8). A
 // payload's version changes only when its shape does, and old versions keep parsing, so stored
@@ -58,6 +59,78 @@ export const StockIssuedV1 = z.object({
   sheets: Sheets,
 });
 
+/** An order from upstream passed validation and awaits the order approver (Ordering, Order Import). */
+export const OrderImportedV1 = z.object({
+  orderId: Id,
+  importId: Id,
+  sourceSystem: z.string().min(1),
+  sourceOrderId: z.string().min(1),
+  sourceRevision: z.string().min(1),
+  items: z.array(z.object({ orderItemId: Id, revision: z.number().int().positive(), quantity: z.number().int().positive() })).min(1),
+});
+
+/** The order approver accepted an order: its items are now plannable demand (Ordering, Order Approval). */
+export const OrderApprovedV1 = z.object({ orderId: Id, note: z.string().min(1).optional() });
+
+/** The order approver rejected an order: none of its items will be planned (Ordering, Order Approval). */
+export const OrderRejectedV1 = z.object({ orderId: Id, note: z.string().min(1).optional() });
+
+export const Operation = z.enum(['cut', 'fold']);
+
+/** The planner set up a cutting job: its work orders, the lot it draws on and its profile (Planning). */
+export const CuttingJobCreatedV1 = z.object({
+  cuttingJobId: Id,
+  cuttingProfileRevisionId: Id,
+  lotId: Id,
+  workOrders: z
+    .array(z.object({ workOrderId: Id, orderItemId: Id, quantity: z.number().int().positive(), route: z.array(Operation).min(1) }))
+    .min(1),
+});
+
+/** A validated layout became a candidate for a cutting job (Planning, ADR 0005, ADR 0009). */
+export const LayoutCandidateReadyV1 = z.object({
+  cuttingJobId: Id,
+  candidateId: Id,
+  source: z.enum(['precomputed', 'solver']),
+  sheets: Sheets,
+});
+
+/** The planner asked for a live solve of a cutting job; a solver worker will claim it (Planning, ADR 0010). */
+export const SolveRequestedV1 = z.object({ cuttingJobId: Id, solveJobId: Id });
+
+/** A live solve ended with no valid layout, or kept failing until its attempts ran out (Planning, ADR 0010). */
+export const SolveFailedV1 = z.object({ cuttingJobId: Id, solveJobId: Id, failure: z.string().min(1) });
+
+/** The planner released a layout for a cutting job; its sheets are to be reserved next (Planning). */
+export const LayoutReleasedV1 = z.object({ cuttingJobId: Id, candidateId: Id, sheets: Sheets });
+
+/** An operator reported a run: what it consumed and the part groups and scrap it made (Production). */
+const ReportedPartGroups = z
+  .array(z.object({ partGroupId: Id, workOrderId: Id, orderItemId: Id, pieces: z.number().int().positive() }))
+  .min(1);
+const CutReported = z.object({
+  runId: Id,
+  operation: z.literal('cut'),
+  cuttingJobId: Id,
+  lotId: Id,
+  sheetsConsumed: Sheets,
+  partGroups: ReportedPartGroups,
+  scrapStrips: z.number().int().nonnegative(),
+});
+export const ProductionReportedV1 = CutReported;
+
+/** V2 adds the fold: it takes one cut part group and makes a folded one from it. A cut is as in V1. */
+export const ProductionReportedV2 = z.discriminatedUnion('operation', [
+  CutReported,
+  z.object({ runId: Id, operation: z.literal('fold'), cuttingJobId: Id, sourcePartGroupId: Id, partGroups: ReportedPartGroups }),
+]);
+
+/**
+ * A demo reset replaced this workspace with `replacedBy` and retired it (ADR 0015). Recorded in the
+ * retired workspace, so its connected browsers learn it there and rejoin the new one.
+ */
+export const WorkspaceRetiredV1 = z.object({ replacedBy: Id });
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -66,6 +139,16 @@ export const eventSchemas = {
   TransferDispatched: { 1: TransferDispatchedV1 },
   TransferReceived: { 1: TransferReceivedV1 },
   StockIssued: { 1: StockIssuedV1 },
+  OrderImported: { 1: OrderImportedV1 },
+  OrderApproved: { 1: OrderApprovedV1 },
+  OrderRejected: { 1: OrderRejectedV1 },
+  CuttingJobCreated: { 1: CuttingJobCreatedV1 },
+  LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
+  LayoutReleased: { 1: LayoutReleasedV1 },
+  SolveRequested: { 1: SolveRequestedV1 },
+  SolveFailed: { 1: SolveFailedV1 },
+  ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },
+  WorkspaceRetired: { 1: WorkspaceRetiredV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;
@@ -75,6 +158,8 @@ export interface EventOf<T extends EventType, V extends keyof (typeof eventSchem
   readonly type: T;
   readonly schemaVersion: V;
   readonly payload: z.infer<(typeof eventSchemas)[T][V] & z.ZodType>;
+  /** The live topics it goes to (ADR 0013). */
+  readonly topics: readonly LiveTopic[];
 }
 
 /** Builds an event, parsing its payload against its schema, so no command records a malformed one. */
@@ -84,5 +169,6 @@ export function event<T extends EventType, V extends keyof (typeof eventSchemas)
   payload: z.input<(typeof eventSchemas)[T][V] & z.ZodType>,
 ): EventOf<T, V> {
   const schema = eventSchemas[type][schemaVersion] as z.ZodType;
-  return { type, schemaVersion, payload: schema.parse(payload) as EventOf<T, V>['payload'] };
+  const parsed = schema.parse(payload) as EventOf<T, V>['payload'];
+  return { type, schemaVersion, payload: parsed, topics: liveTopics(type, parsed as Record<string, unknown>) };
 }

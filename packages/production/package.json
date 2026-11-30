@@ -8,10 +8,23 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "devDependencies": {
+    "@shearpath/db": "workspace:*",
     "@types/node": "^24.0.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "@shearpath/contracts": "workspace:*",
+    "@shearpath/inventory": "workspace:*",
+    "@shearpath/ordering": "workspace:*",
+    "@shearpath/planning": "workspace:*",
+    "@shearpath/platform": "workspace:*",
+    "@shearpath/stock-ledger": "workspace:*",
+    "zod": "^4.6.5"
   }
 }

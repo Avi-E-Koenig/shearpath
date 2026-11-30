@@ -7,6 +7,10 @@ import { HealthController } from './health.controller.ts';
 import { ProblemDetailsFilter } from './http/problem-details.filter.ts';
 import { InventoryController } from './inventory/inventory.controller.ts';
 import { LedgerController } from './ledger/ledger.controller.ts';
+import { LiveModule, useLiveAdapter } from './live/live.module.ts';
+import { OrderingController } from './ordering/ordering.controller.ts';
+import { PlanningController } from './planning/planning.controller.ts';
+import { ProductionController } from './production/production.controller.ts';
 import { SessionController } from './session/session.controller.ts';
 
 /**
@@ -15,8 +19,8 @@ import { SessionController } from './session/session.controller.ts';
  * problem details.
  */
 @Module({
-  imports: [DatabaseModule],
-  controllers: [HealthController, SessionController, InventoryController, LedgerController],
+  imports: [DatabaseModule, LiveModule],
+  controllers: [HealthController, SessionController, InventoryController, LedgerController, OrderingController, PlanningController, ProductionController],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
@@ -29,5 +33,6 @@ export class AppModule {}
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix('api/v1');
   app.use(cookieParser());
+  useLiveAdapter(app);
   app.enableShutdownHooks();
 }

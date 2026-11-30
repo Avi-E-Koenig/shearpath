@@ -6,9 +6,21 @@ CREATE SCHEMA ledger;
 
 ALTER SCHEMA ledger OWNER TO shearpath_migrator;
 
+CREATE SCHEMA ordering;
+
+ALTER SCHEMA ordering OWNER TO shearpath_migrator;
+
+CREATE SCHEMA planning;
+
+ALTER SCHEMA planning OWNER TO shearpath_migrator;
+
 CREATE SCHEMA platform;
 
 ALTER SCHEMA platform OWNER TO shearpath_migrator;
+
+CREATE SCHEMA production;
+
+ALTER SCHEMA production OWNER TO shearpath_migrator;
 
 CREATE FUNCTION platform.current_workspace_id() RETURNS uuid
     LANGUAGE sql STABLE
@@ -161,6 +173,257 @@ ALTER TABLE ONLY ledger.transfer FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE ledger.transfer OWNER TO shearpath_migrator;
 
+CREATE TABLE ordering.external_id_map (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    source_system text NOT NULL,
+    kind text NOT NULL,
+    source_order_id text NOT NULL,
+    source_line_id text,
+    source_revision text NOT NULL,
+    internal_id uuid NOT NULL,
+    import_id uuid NOT NULL,
+    CONSTRAINT external_id_map_check CHECK (((kind = 'order'::text) = (source_line_id IS NULL))),
+    CONSTRAINT external_id_map_kind_check CHECK ((kind = ANY (ARRAY['order'::text, 'order_item'::text]))),
+    CONSTRAINT external_id_map_source_line_id_check CHECK (((length(source_line_id) >= 1) AND (length(source_line_id) <= 64))),
+    CONSTRAINT external_id_map_source_order_id_check CHECK (((length(source_order_id) >= 1) AND (length(source_order_id) <= 64))),
+    CONSTRAINT external_id_map_source_revision_check CHECK (((length(source_revision) >= 1) AND (length(source_revision) <= 64)))
+);
+
+ALTER TABLE ONLY ordering.external_id_map FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.external_id_map OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering.import_batch (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    source_system text NOT NULL,
+    transport text NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    imported_count integer NOT NULL,
+    duplicate_count integer NOT NULL,
+    rejected_count integer NOT NULL,
+    CONSTRAINT import_batch_duplicate_count_check CHECK ((duplicate_count >= 0)),
+    CONSTRAINT import_batch_imported_count_check CHECK ((imported_count >= 0)),
+    CONSTRAINT import_batch_rejected_count_check CHECK ((rejected_count >= 0)),
+    CONSTRAINT import_batch_source_system_check CHECK (((length(source_system) >= 1) AND (length(source_system) <= 64))),
+    CONSTRAINT import_batch_transport_check CHECK ((transport = 'api'::text))
+);
+
+ALTER TABLE ONLY ordering.import_batch FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_batch OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering.import_record (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    import_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    outcome text NOT NULL,
+    order_id uuid,
+    payload jsonb NOT NULL,
+    errors jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT import_record_check CHECK (((outcome = 'rejected'::text) = (order_id IS NULL))),
+    CONSTRAINT import_record_check1 CHECK (((outcome <> 'rejected'::text) OR (errors <> '[]'::jsonb))),
+    CONSTRAINT import_record_errors_check CHECK ((jsonb_typeof(errors) = 'array'::text)),
+    CONSTRAINT import_record_outcome_check CHECK ((outcome = ANY (ARRAY['imported'::text, 'duplicate'::text, 'rejected'::text]))),
+    CONSTRAINT import_record_position_check CHECK (("position" >= 0))
+);
+
+ALTER TABLE ONLY ordering.import_record FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_record OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering."order" (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    import_id uuid NOT NULL,
+    customer text NOT NULL,
+    status text DEFAULT 'pending_approval'::text NOT NULL,
+    decided_at timestamp with time zone,
+    decision_note text,
+    CONSTRAINT order_check CHECK (((status = 'pending_approval'::text) = (decided_at IS NULL))),
+    CONSTRAINT order_check1 CHECK (((decision_note IS NULL) OR (decided_at IS NOT NULL))),
+    CONSTRAINT order_customer_check CHECK (((length(customer) >= 1) AND (length(customer) <= 200))),
+    CONSTRAINT order_decision_note_check CHECK (((length(decision_note) >= 1) AND (length(decision_note) <= 500))),
+    CONSTRAINT order_status_check CHECK ((status = ANY (ARRAY['pending_approval'::text, 'accepted'::text, 'rejected'::text])))
+);
+
+ALTER TABLE ONLY ordering."order" FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering."order" OWNER TO shearpath_migrator;
+
+CREATE TABLE ordering.order_item_revision (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    order_item_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    revision integer NOT NULL,
+    order_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    material text NOT NULL,
+    thickness_mm numeric(6,2) NOT NULL,
+    width_mm numeric(7,1) NOT NULL,
+    length_mm numeric(7,1) NOT NULL,
+    quantity integer NOT NULL,
+    rotation_allowed boolean NOT NULL,
+    CONSTRAINT order_item_revision_length_mm_check CHECK ((length_mm > (0)::numeric)),
+    CONSTRAINT order_item_revision_material_check CHECK (((length(material) >= 1) AND (length(material) <= 100))),
+    CONSTRAINT order_item_revision_position_check CHECK (("position" >= 0)),
+    CONSTRAINT order_item_revision_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT order_item_revision_revision_check CHECK ((revision > 0)),
+    CONSTRAINT order_item_revision_thickness_mm_check CHECK ((thickness_mm > (0)::numeric)),
+    CONSTRAINT order_item_revision_width_mm_check CHECK ((width_mm > (0)::numeric))
+);
+
+ALTER TABLE ONLY ordering.order_item_revision FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.order_item_revision OWNER TO shearpath_migrator;
+
+CREATE TABLE planning.cutting_job (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cutting_profile_revision_id uuid NOT NULL,
+    lot_id uuid NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    released_candidate_id uuid,
+    released_at timestamp with time zone,
+    reservation_id uuid,
+    reservation_refusal jsonb,
+    CONSTRAINT cutting_job_check CHECK (((status = 'released'::text) = (released_at IS NOT NULL))),
+    CONSTRAINT cutting_job_check1 CHECK (((status = 'released'::text) = (released_candidate_id IS NOT NULL))),
+    CONSTRAINT cutting_job_check2 CHECK (((reservation_id IS NULL) OR (status = 'released'::text))),
+    CONSTRAINT cutting_job_check3 CHECK (((reservation_id IS NULL) OR (reservation_refusal IS NULL))),
+    CONSTRAINT cutting_job_reservation_refusal_check CHECK ((jsonb_typeof(reservation_refusal) = 'object'::text)),
+    CONSTRAINT cutting_job_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'released'::text])))
+);
+
+ALTER TABLE ONLY planning.cutting_job FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.cutting_job OWNER TO shearpath_migrator;
+
+CREATE TABLE planning.cutting_profile_revision (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cutting_profile_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    revision integer NOT NULL,
+    name text NOT NULL,
+    kerf_mm numeric(5,2) NOT NULL,
+    edge_trim_mm numeric(6,2) NOT NULL,
+    stages integer NOT NULL,
+    first_cut text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT cutting_profile_revision_edge_trim_mm_check CHECK ((edge_trim_mm >= (0)::numeric)),
+    CONSTRAINT cutting_profile_revision_first_cut_check CHECK ((first_cut = ANY (ARRAY['any'::text, 'vertical'::text, 'horizontal'::text]))),
+    CONSTRAINT cutting_profile_revision_kerf_mm_check CHECK ((kerf_mm >= (0)::numeric)),
+    CONSTRAINT cutting_profile_revision_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100))),
+    CONSTRAINT cutting_profile_revision_revision_check CHECK ((revision > 0)),
+    CONSTRAINT cutting_profile_revision_stages_check CHECK (((stages >= 1) AND (stages <= 10)))
+);
+
+ALTER TABLE ONLY planning.cutting_profile_revision FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.cutting_profile_revision OWNER TO shearpath_migrator;
+
+CREATE TABLE planning.layout_candidate (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    source text NOT NULL,
+    solver_commit text NOT NULL,
+    certificate jsonb NOT NULL,
+    layout jsonb NOT NULL,
+    sheets integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT layout_candidate_sheets_check CHECK ((sheets > 0)),
+    CONSTRAINT layout_candidate_solver_commit_check CHECK ((solver_commit ~ '^[0-9a-f]{40}$'::text)),
+    CONSTRAINT layout_candidate_source_check CHECK ((source = ANY (ARRAY['precomputed'::text, 'solver'::text])))
+);
+
+ALTER TABLE ONLY planning.layout_candidate FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.layout_candidate OWNER TO shearpath_migrator;
+
+CREATE TABLE planning.route_step (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    work_order_revision_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    operation text NOT NULL,
+    CONSTRAINT route_step_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text]))),
+    CONSTRAINT route_step_position_check CHECK (("position" >= 0))
+);
+
+ALTER TABLE ONLY planning.route_step FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.route_step OWNER TO shearpath_migrator;
+
+CREATE TABLE planning.solve_job (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    instance jsonb NOT NULL,
+    settings jsonb NOT NULL,
+    state text DEFAULT 'queued'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    max_attempts integer NOT NULL,
+    attempt_token uuid,
+    lease_expires_at timestamp with time zone,
+    candidate_id uuid,
+    stop_reason text,
+    solver_commit text,
+    failure text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT solve_job_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT solve_job_check CHECK ((attempts <= max_attempts)),
+    CONSTRAINT solve_job_check1 CHECK (((state = 'running'::text) = (lease_expires_at IS NOT NULL))),
+    CONSTRAINT solve_job_check2 CHECK (((state <> 'running'::text) OR (attempt_token IS NOT NULL))),
+    CONSTRAINT solve_job_check3 CHECK (((state = 'done'::text) = ((candidate_id IS NOT NULL) AND (stop_reason IS NOT NULL) AND (solver_commit IS NOT NULL)))),
+    CONSTRAINT solve_job_check4 CHECK (((state = 'failed'::text) = (failure IS NOT NULL))),
+    CONSTRAINT solve_job_check5 CHECK (((state = ANY (ARRAY['done'::text, 'failed'::text])) = (finished_at IS NOT NULL))),
+    CONSTRAINT solve_job_failure_check CHECK (((length(failure) >= 1) AND (length(failure) <= 2000))),
+    CONSTRAINT solve_job_instance_check CHECK ((jsonb_typeof(instance) = 'object'::text)),
+    CONSTRAINT solve_job_max_attempts_check CHECK ((max_attempts > 0)),
+    CONSTRAINT solve_job_settings_check CHECK ((jsonb_typeof(settings) = 'object'::text)),
+    CONSTRAINT solve_job_solver_commit_check CHECK ((solver_commit ~ '^[0-9a-f]{40}$'::text)),
+    CONSTRAINT solve_job_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text]))),
+    CONSTRAINT solve_job_stop_reason_check CHECK ((stop_reason = ANY (ARRAY['finished'::text, 'quiet-period'::text, 'time-limit'::text, 'memory-limit'::text, 'crashed'::text])))
+);
+
+ALTER TABLE ONLY planning.solve_job FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.solve_job OWNER TO shearpath_migrator;
+
+CREATE TABLE planning.work_order_revision (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    work_order_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    revision integer NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    order_item_id uuid NOT NULL,
+    order_item_revision integer NOT NULL,
+    quantity integer NOT NULL,
+    status text DEFAULT 'released'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT work_order_revision_order_item_revision_check CHECK ((order_item_revision > 0)),
+    CONSTRAINT work_order_revision_position_check CHECK (("position" >= 0)),
+    CONSTRAINT work_order_revision_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT work_order_revision_revision_check CHECK ((revision > 0)),
+    CONSTRAINT work_order_revision_status_check CHECK ((status = 'released'::text))
+);
+
+ALTER TABLE ONLY planning.work_order_revision FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.work_order_revision OWNER TO shearpath_migrator;
+
+CREATE TABLE platform.consumer_checkpoint (
+    consumer text NOT NULL,
+    publication_seq bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT consumer_checkpoint_consumer_check CHECK ((consumer ~ '^[a-z][a-z-]*$'::text)),
+    CONSTRAINT consumer_checkpoint_publication_seq_check CHECK ((publication_seq >= 0))
+);
+
+ALTER TABLE platform.consumer_checkpoint OWNER TO shearpath_migrator;
+
 CREATE TABLE platform.idempotency_key (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
     key text NOT NULL,
@@ -184,6 +447,7 @@ CREATE TABLE platform.outbox_event (
     payload jsonb NOT NULL,
     occurred_at timestamp with time zone DEFAULT now() NOT NULL,
     publication_seq bigint,
+    topics text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT outbox_event_schema_version_check CHECK ((schema_version > 0)),
     CONSTRAINT outbox_event_type_check CHECK ((type ~ '^[A-Z][A-Za-z]+$'::text))
 );
@@ -201,6 +465,25 @@ ALTER TABLE platform.outbox_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
     CACHE 1
 );
 
+CREATE TABLE platform.socket_io_attachments (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    payload bytea
+);
+
+ALTER TABLE platform.socket_io_attachments OWNER TO shearpath_migrator;
+
+CREATE SEQUENCE platform.socket_io_attachments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE platform.socket_io_attachments_id_seq OWNER TO shearpath_migrator;
+
+ALTER SEQUENCE platform.socket_io_attachments_id_seq OWNED BY platform.socket_io_attachments.id;
+
 CREATE TABLE platform.workspace (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
@@ -214,11 +497,96 @@ ALTER TABLE ONLY platform.workspace FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE platform.workspace OWNER TO shearpath_migrator;
 
+CREATE TABLE production.lineage_link (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    part_group_id uuid NOT NULL,
+    source_kind text NOT NULL,
+    source_id uuid NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    layout_candidate_id uuid NOT NULL,
+    CONSTRAINT lineage_link_source_kind_check CHECK ((source_kind = ANY (ARRAY['lot'::text, 'part_group'::text])))
+);
+
+ALTER TABLE ONLY production.lineage_link FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.lineage_link OWNER TO shearpath_migrator;
+
+CREATE TABLE production.part_group (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    run_id uuid NOT NULL,
+    work_order_id uuid NOT NULL,
+    order_item_id uuid NOT NULL,
+    state text NOT NULL,
+    stock_item_id uuid NOT NULL,
+    pieces integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT part_group_pieces_check CHECK ((pieces > 0)),
+    CONSTRAINT part_group_state_check CHECK ((state = ANY (ARRAY['cut'::text, 'folded'::text])))
+);
+
+ALTER TABLE ONLY production.part_group FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.part_group OWNER TO shearpath_migrator;
+
+CREATE TABLE production.production_report (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    run_id uuid NOT NULL,
+    lot_id uuid,
+    sheets_consumed integer,
+    consume_txn_id uuid NOT NULL,
+    produce_txn_id uuid NOT NULL,
+    scrap_txn_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT production_report_cut_check CHECK (((lot_id IS NULL) = (sheets_consumed IS NULL))),
+    CONSTRAINT production_report_sheets_consumed_check CHECK ((sheets_consumed > 0))
+);
+
+ALTER TABLE ONLY production.production_report FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.production_report OWNER TO shearpath_migrator;
+
+CREATE TABLE production.run (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    operation text NOT NULL,
+    cutting_job_id uuid NOT NULL,
+    input_location_id uuid NOT NULL,
+    output_location_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source_part_group_id uuid,
+    CONSTRAINT run_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text]))),
+    CONSTRAINT run_source_part_group_check CHECK (((operation = 'fold'::text) = (source_part_group_id IS NOT NULL)))
+);
+
+ALTER TABLE ONLY production.run FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.run OWNER TO shearpath_migrator;
+
+CREATE TABLE production.scrap (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    run_id uuid NOT NULL,
+    stock_item_id uuid NOT NULL,
+    strips integer NOT NULL,
+    geometry jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT scrap_check CHECK (((jsonb_typeof(geometry) = 'array'::text) AND (jsonb_array_length(geometry) = strips))),
+    CONSTRAINT scrap_strips_check CHECK ((strips > 0))
+);
+
+ALTER TABLE ONLY production.scrap FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.scrap OWNER TO shearpath_migrator;
+
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
 );
 
 ALTER TABLE public.schema_migrations OWNER TO shearpath_migrator;
+
+ALTER TABLE ONLY platform.socket_io_attachments ALTER COLUMN id SET DEFAULT nextval('platform.socket_io_attachments_id_seq'::regclass);
 
 ALTER TABLE ONLY inventory.lot
     ADD CONSTRAINT lot_pkey PRIMARY KEY (workspace_id, id);
@@ -250,6 +618,60 @@ ALTER TABLE ONLY ledger.stock_txn
 ALTER TABLE ONLY ledger.transfer
     ADD CONSTRAINT transfer_pkey PRIMARY KEY (workspace_id, id);
 
+ALTER TABLE ONLY ordering.external_id_map
+    ADD CONSTRAINT external_id_map_workspace_id_source_system_kind_source_orde_key UNIQUE NULLS NOT DISTINCT (workspace_id, source_system, kind, source_order_id, source_line_id, source_revision);
+
+ALTER TABLE ONLY ordering.import_batch
+    ADD CONSTRAINT import_batch_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ordering.import_record
+    ADD CONSTRAINT import_record_pkey PRIMARY KEY (workspace_id, import_id, "position");
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_workspace_id_order_id_position_revision_key UNIQUE (workspace_id, order_id, "position", revision);
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_workspace_id_order_item_id_revision_key UNIQUE (workspace_id, order_item_id, revision);
+
+ALTER TABLE ONLY ordering."order"
+    ADD CONSTRAINT order_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY planning.cutting_job
+    ADD CONSTRAINT cutting_job_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY planning.cutting_profile_revision
+    ADD CONSTRAINT cutting_profile_revision_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY planning.cutting_profile_revision
+    ADD CONSTRAINT cutting_profile_revision_workspace_id_cutting_profile_id_re_key UNIQUE (workspace_id, cutting_profile_id, revision);
+
+ALTER TABLE ONLY planning.layout_candidate
+    ADD CONSTRAINT layout_candidate_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY planning.layout_candidate
+    ADD CONSTRAINT layout_candidate_workspace_id_cutting_job_id_id_key UNIQUE (workspace_id, cutting_job_id, id);
+
+ALTER TABLE ONLY planning.route_step
+    ADD CONSTRAINT route_step_pkey PRIMARY KEY (workspace_id, work_order_revision_id, "position");
+
+ALTER TABLE ONLY planning.solve_job
+    ADD CONSTRAINT solve_job_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY planning.work_order_revision
+    ADD CONSTRAINT work_order_revision_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY planning.work_order_revision
+    ADD CONSTRAINT work_order_revision_workspace_id_cutting_job_id_position_re_key UNIQUE (workspace_id, cutting_job_id, "position", revision);
+
+ALTER TABLE ONLY planning.work_order_revision
+    ADD CONSTRAINT work_order_revision_workspace_id_work_order_id_revision_key UNIQUE (workspace_id, work_order_id, revision);
+
+ALTER TABLE ONLY platform.consumer_checkpoint
+    ADD CONSTRAINT consumer_checkpoint_pkey PRIMARY KEY (consumer);
+
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (workspace_id, key);
 
@@ -259,8 +681,41 @@ ALTER TABLE ONLY platform.outbox_event
 ALTER TABLE ONLY platform.outbox_event
     ADD CONSTRAINT outbox_event_publication_seq_key UNIQUE (publication_seq);
 
+ALTER TABLE ONLY platform.socket_io_attachments
+    ADD CONSTRAINT socket_io_attachments_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY platform.workspace
     ADD CONSTRAINT workspace_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY production.lineage_link
+    ADD CONSTRAINT lineage_link_pkey PRIMARY KEY (workspace_id, part_group_id, source_kind, source_id);
+
+ALTER TABLE ONLY production.part_group
+    ADD CONSTRAINT part_group_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY production.part_group
+    ADD CONSTRAINT part_group_workspace_id_run_id_work_order_id_key UNIQUE (workspace_id, run_id, work_order_id);
+
+ALTER TABLE ONLY production.part_group
+    ADD CONSTRAINT part_group_workspace_id_stock_item_id_key UNIQUE (workspace_id, stock_item_id);
+
+ALTER TABLE ONLY production.production_report
+    ADD CONSTRAINT production_report_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY production.production_report
+    ADD CONSTRAINT production_report_workspace_id_run_id_key UNIQUE (workspace_id, run_id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY production.scrap
+    ADD CONSTRAINT scrap_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY production.scrap
+    ADD CONSTRAINT scrap_workspace_id_run_id_key UNIQUE (workspace_id, run_id);
+
+ALTER TABLE ONLY production.scrap
+    ADD CONSTRAINT scrap_workspace_id_stock_item_id_key UNIQUE (workspace_id, stock_item_id);
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
@@ -269,9 +724,23 @@ CREATE INDEX reservation_lot ON inventory.reservation USING btree (workspace_id,
 
 CREATE INDEX stock_line_txn ON ledger.stock_line USING btree (workspace_id, txn_id);
 
+CREATE INDEX external_id_map_internal ON ordering.external_id_map USING btree (workspace_id, internal_id);
+
+CREATE UNIQUE INDEX solve_job_one_open ON planning.solve_job USING btree (workspace_id, cutting_job_id) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
+
+CREATE INDEX solve_job_open ON planning.solve_job USING btree (created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
+
+CREATE INDEX work_order_revision_order_item ON planning.work_order_revision USING btree (workspace_id, order_item_id);
+
+CREATE INDEX outbox_event_topics ON platform.outbox_event USING gin (topics);
+
 CREATE INDEX outbox_event_unnumbered ON platform.outbox_event USING btree (id) WHERE (publication_seq IS NULL);
 
 CREATE INDEX outbox_event_workspace_seq ON platform.outbox_event USING btree (workspace_id, publication_seq);
+
+CREATE UNIQUE INDEX run_one_cut_per_cutting_job ON production.run USING btree (workspace_id, cutting_job_id) WHERE (operation = 'cut'::text);
+
+CREATE UNIQUE INDEX run_one_fold_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'fold'::text);
 
 ALTER TABLE ONLY inventory.lot
     ADD CONSTRAINT lot_workspace_id_location_id_fkey FOREIGN KEY (workspace_id, location_id) REFERENCES ledger.location(workspace_id, id);
@@ -324,11 +793,92 @@ ALTER TABLE ONLY ledger.transfer
 ALTER TABLE ONLY ledger.transfer
     ADD CONSTRAINT transfer_workspace_id_transit_location_id_fkey FOREIGN KEY (workspace_id, transit_location_id) REFERENCES ledger.location(workspace_id, id);
 
+ALTER TABLE ONLY ordering.external_id_map
+    ADD CONSTRAINT external_id_map_workspace_id_import_id_fkey FOREIGN KEY (workspace_id, import_id) REFERENCES ordering.import_batch(workspace_id, id);
+
+ALTER TABLE ONLY ordering.import_batch
+    ADD CONSTRAINT import_batch_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY ordering.import_record
+    ADD CONSTRAINT import_record_workspace_id_import_id_fkey FOREIGN KEY (workspace_id, import_id) REFERENCES ordering.import_batch(workspace_id, id);
+
+ALTER TABLE ONLY ordering.import_record
+    ADD CONSTRAINT import_record_workspace_id_order_id_fkey FOREIGN KEY (workspace_id, order_id) REFERENCES ordering."order"(workspace_id, id);
+
+ALTER TABLE ONLY ordering.order_item_revision
+    ADD CONSTRAINT order_item_revision_workspace_id_order_id_fkey FOREIGN KEY (workspace_id, order_id) REFERENCES ordering."order"(workspace_id, id);
+
+ALTER TABLE ONLY ordering."order"
+    ADD CONSTRAINT order_workspace_id_import_id_fkey FOREIGN KEY (workspace_id, import_id) REFERENCES ordering.import_batch(workspace_id, id);
+
+ALTER TABLE ONLY planning.cutting_job
+    ADD CONSTRAINT cutting_job_workspace_id_cutting_profile_revision_id_fkey FOREIGN KEY (workspace_id, cutting_profile_revision_id) REFERENCES planning.cutting_profile_revision(workspace_id, id);
+
+ALTER TABLE ONLY planning.cutting_job
+    ADD CONSTRAINT cutting_job_workspace_id_id_released_candidate_id_fkey FOREIGN KEY (workspace_id, id, released_candidate_id) REFERENCES planning.layout_candidate(workspace_id, cutting_job_id, id);
+
+ALTER TABLE ONLY planning.cutting_profile_revision
+    ADD CONSTRAINT cutting_profile_revision_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY planning.layout_candidate
+    ADD CONSTRAINT layout_candidate_workspace_id_cutting_job_id_fkey FOREIGN KEY (workspace_id, cutting_job_id) REFERENCES planning.cutting_job(workspace_id, id);
+
+ALTER TABLE ONLY planning.route_step
+    ADD CONSTRAINT route_step_workspace_id_work_order_revision_id_fkey FOREIGN KEY (workspace_id, work_order_revision_id) REFERENCES planning.work_order_revision(workspace_id, id);
+
+ALTER TABLE ONLY planning.solve_job
+    ADD CONSTRAINT solve_job_workspace_id_cutting_job_id_candidate_id_fkey FOREIGN KEY (workspace_id, cutting_job_id, candidate_id) REFERENCES planning.layout_candidate(workspace_id, cutting_job_id, id);
+
+ALTER TABLE ONLY planning.solve_job
+    ADD CONSTRAINT solve_job_workspace_id_cutting_job_id_fkey FOREIGN KEY (workspace_id, cutting_job_id) REFERENCES planning.cutting_job(workspace_id, id);
+
+ALTER TABLE ONLY planning.work_order_revision
+    ADD CONSTRAINT work_order_revision_workspace_id_cutting_job_id_fkey FOREIGN KEY (workspace_id, cutting_job_id) REFERENCES planning.cutting_job(workspace_id, id);
+
 ALTER TABLE ONLY platform.idempotency_key
     ADD CONSTRAINT idempotency_key_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
 
 ALTER TABLE ONLY platform.outbox_event
     ADD CONSTRAINT outbox_event_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY production.lineage_link
+    ADD CONSTRAINT lineage_link_workspace_id_part_group_id_fkey FOREIGN KEY (workspace_id, part_group_id) REFERENCES production.part_group(workspace_id, id);
+
+ALTER TABLE ONLY production.part_group
+    ADD CONSTRAINT part_group_workspace_id_run_id_fkey FOREIGN KEY (workspace_id, run_id) REFERENCES production.run(workspace_id, id);
+
+ALTER TABLE ONLY production.part_group
+    ADD CONSTRAINT part_group_workspace_id_stock_item_id_fkey FOREIGN KEY (workspace_id, stock_item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY production.production_report
+    ADD CONSTRAINT production_report_workspace_id_consume_txn_id_fkey FOREIGN KEY (workspace_id, consume_txn_id) REFERENCES ledger.stock_txn(workspace_id, id);
+
+ALTER TABLE ONLY production.production_report
+    ADD CONSTRAINT production_report_workspace_id_produce_txn_id_fkey FOREIGN KEY (workspace_id, produce_txn_id) REFERENCES ledger.stock_txn(workspace_id, id);
+
+ALTER TABLE ONLY production.production_report
+    ADD CONSTRAINT production_report_workspace_id_run_id_fkey FOREIGN KEY (workspace_id, run_id) REFERENCES production.run(workspace_id, id);
+
+ALTER TABLE ONLY production.production_report
+    ADD CONSTRAINT production_report_workspace_id_scrap_txn_id_fkey FOREIGN KEY (workspace_id, scrap_txn_id) REFERENCES ledger.stock_txn(workspace_id, id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_input_location_id_fkey FOREIGN KEY (workspace_id, input_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_output_location_id_fkey FOREIGN KEY (workspace_id, output_location_id) REFERENCES ledger.location(workspace_id, id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_source_part_group_id_fkey FOREIGN KEY (workspace_id, source_part_group_id) REFERENCES production.part_group(workspace_id, id);
+
+ALTER TABLE ONLY production.scrap
+    ADD CONSTRAINT scrap_workspace_id_run_id_fkey FOREIGN KEY (workspace_id, run_id) REFERENCES production.run(workspace_id, id);
+
+ALTER TABLE ONLY production.scrap
+    ADD CONSTRAINT scrap_workspace_id_stock_item_id_fkey FOREIGN KEY (workspace_id, stock_item_id) REFERENCES ledger.stock_item(workspace_id, id);
 
 ALTER TABLE inventory.lot ENABLE ROW LEVEL SECURITY;
 
@@ -362,6 +912,52 @@ CREATE POLICY workspace_isolation ON ledger.stock_txn USING ((workspace_id = pla
 
 CREATE POLICY workspace_isolation ON ledger.transfer USING ((workspace_id = platform.current_workspace_id()));
 
+ALTER TABLE ordering.external_id_map ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_batch ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.import_record ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering."order" ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ordering.order_item_revision ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON ordering.external_id_map USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering.import_batch USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering.import_record USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering."order" USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON ordering.order_item_revision USING ((workspace_id = platform.current_workspace_id()));
+
+ALTER TABLE planning.cutting_job ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.cutting_profile_revision ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.layout_candidate ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.route_step ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE planning.solve_job ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY solver_queue ON planning.solve_job TO shearpath_solver USING (true);
+
+ALTER TABLE planning.work_order_revision ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON planning.cutting_job USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON planning.cutting_profile_revision USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON planning.layout_candidate USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON planning.route_step USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON planning.solve_job USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON planning.work_order_revision USING ((workspace_id = platform.current_workspace_id()));
+
 CREATE POLICY demo_visible ON platform.workspace FOR SELECT TO shearpath_app USING ((fictional AND (retired_at IS NULL)));
 
 ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
@@ -369,6 +965,8 @@ ALTER TABLE platform.idempotency_key ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.outbox_event ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY outbox_publisher ON platform.outbox_event TO shearpath_events USING (true);
+
+CREATE POLICY solver_retired ON platform.workspace FOR SELECT TO shearpath_solver USING (true);
 
 ALTER TABLE platform.workspace ENABLE ROW LEVEL SECURITY;
 
@@ -378,15 +976,46 @@ CREATE POLICY workspace_isolation ON platform.outbox_event USING ((workspace_id 
 
 CREATE POLICY workspace_isolation ON platform.workspace USING ((id = platform.current_workspace_id()));
 
+ALTER TABLE production.lineage_link ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE production.part_group ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE production.production_report ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE production.run ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE production.scrap ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY workspace_isolation ON production.lineage_link USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON production.part_group USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON production.production_report USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON production.run USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON production.scrap USING ((workspace_id = platform.current_workspace_id()));
+
 GRANT USAGE ON SCHEMA inventory TO shearpath_app;
 GRANT USAGE ON SCHEMA inventory TO shearpath_readonly;
 
 GRANT USAGE ON SCHEMA ledger TO shearpath_app;
 GRANT USAGE ON SCHEMA ledger TO shearpath_readonly;
 
+GRANT USAGE ON SCHEMA ordering TO shearpath_app;
+GRANT USAGE ON SCHEMA ordering TO shearpath_readonly;
+
+GRANT USAGE ON SCHEMA planning TO shearpath_app;
+GRANT USAGE ON SCHEMA planning TO shearpath_readonly;
+GRANT USAGE ON SCHEMA planning TO shearpath_solver;
+
 GRANT USAGE ON SCHEMA platform TO shearpath_app;
 GRANT USAGE ON SCHEMA platform TO shearpath_events;
 GRANT USAGE ON SCHEMA platform TO shearpath_readonly;
+GRANT USAGE ON SCHEMA platform TO shearpath_solver;
+
+GRANT USAGE ON SCHEMA production TO shearpath_app;
+GRANT USAGE ON SCHEMA production TO shearpath_readonly;
 
 GRANT CREATE ON SCHEMA public TO shearpath_migrator;
 
@@ -432,18 +1061,124 @@ GRANT UPDATE(received_quantity) ON TABLE ledger.transfer TO shearpath_app;
 
 GRANT UPDATE(dispatched_at) ON TABLE ledger.transfer TO shearpath_app;
 
+GRANT SELECT ON TABLE ordering.external_id_map TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.external_id_map TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.import_batch TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.import_batch TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.import_record TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.import_record TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering."order" TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering."order" TO shearpath_app;
+
+GRANT UPDATE(status) ON TABLE ordering."order" TO shearpath_app;
+
+GRANT UPDATE(decided_at) ON TABLE ordering."order" TO shearpath_app;
+
+GRANT UPDATE(decision_note) ON TABLE ordering."order" TO shearpath_app;
+
+GRANT SELECT ON TABLE ordering.order_item_revision TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE ordering.order_item_revision TO shearpath_app;
+
+GRANT SELECT ON TABLE planning.cutting_job TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.cutting_job TO shearpath_app;
+
+GRANT SELECT(workspace_id) ON TABLE planning.cutting_job TO shearpath_solver;
+
+GRANT SELECT(id) ON TABLE planning.cutting_job TO shearpath_solver;
+
+GRANT UPDATE(status) ON TABLE planning.cutting_job TO shearpath_app;
+GRANT SELECT(status) ON TABLE planning.cutting_job TO shearpath_solver;
+
+GRANT UPDATE(released_candidate_id) ON TABLE planning.cutting_job TO shearpath_app;
+
+GRANT UPDATE(released_at) ON TABLE planning.cutting_job TO shearpath_app;
+
+GRANT UPDATE(reservation_id) ON TABLE planning.cutting_job TO shearpath_app;
+
+GRANT UPDATE(reservation_refusal) ON TABLE planning.cutting_job TO shearpath_app;
+
+GRANT SELECT ON TABLE planning.cutting_profile_revision TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.cutting_profile_revision TO shearpath_app;
+
+GRANT SELECT ON TABLE planning.layout_candidate TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.layout_candidate TO shearpath_app;
+GRANT SELECT,INSERT ON TABLE planning.layout_candidate TO shearpath_solver;
+
+GRANT SELECT ON TABLE planning.route_step TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.route_step TO shearpath_app;
+
+GRANT SELECT ON TABLE planning.solve_job TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.solve_job TO shearpath_app;
+GRANT SELECT ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(state) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(attempts) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(attempt_token) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(lease_expires_at) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(candidate_id) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(stop_reason) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(solver_commit) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(failure) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(finished_at) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT SELECT ON TABLE planning.work_order_revision TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE planning.work_order_revision TO shearpath_app;
+
+GRANT SELECT ON TABLE platform.consumer_checkpoint TO shearpath_events;
+GRANT SELECT ON TABLE platform.consumer_checkpoint TO shearpath_readonly;
+
+GRANT UPDATE(publication_seq) ON TABLE platform.consumer_checkpoint TO shearpath_events;
+
 GRANT SELECT,INSERT ON TABLE platform.idempotency_key TO shearpath_app;
 GRANT SELECT ON TABLE platform.idempotency_key TO shearpath_readonly;
 
-GRANT INSERT ON TABLE platform.outbox_event TO shearpath_app;
+GRANT SELECT,INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
+GRANT INSERT ON TABLE platform.outbox_event TO shearpath_solver;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
+
+GRANT SELECT,INSERT,DELETE ON TABLE platform.socket_io_attachments TO shearpath_app;
+GRANT SELECT ON TABLE platform.socket_io_attachments TO shearpath_readonly;
+
+GRANT USAGE ON SEQUENCE platform.socket_io_attachments_id_seq TO shearpath_app;
 
 GRANT SELECT,INSERT ON TABLE platform.workspace TO shearpath_app;
 GRANT SELECT ON TABLE platform.workspace TO shearpath_readonly;
 
+GRANT SELECT(id) ON TABLE platform.workspace TO shearpath_solver;
+
+GRANT UPDATE(retired_at) ON TABLE platform.workspace TO shearpath_app;
+GRANT SELECT(retired_at) ON TABLE platform.workspace TO shearpath_solver;
+
+GRANT SELECT ON TABLE production.lineage_link TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.lineage_link TO shearpath_app;
+
+GRANT SELECT ON TABLE production.part_group TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.part_group TO shearpath_app;
+
+GRANT SELECT ON TABLE production.production_report TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.production_report TO shearpath_app;
+
+GRANT SELECT ON TABLE production.run TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.run TO shearpath_app;
+
+GRANT SELECT ON TABLE production.scrap TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.scrap TO shearpath_app;
+
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_events;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_readonly;
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_solver;

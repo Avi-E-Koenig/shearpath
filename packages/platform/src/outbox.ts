@@ -7,6 +7,8 @@ export interface NewEvent {
   readonly type: string;
   readonly schemaVersion: number;
   readonly payload: Readonly<Record<string, unknown>>;
+  /** The live topics it goes to (ADR 0013), stored with it for live delivery and replay. */
+  readonly topics: readonly string[];
 }
 
 /**
@@ -16,8 +18,8 @@ export interface NewEvent {
  */
 export async function recordEvent(tx: WorkspaceTx, event: NewEvent): Promise<void> {
   await tx.query(sql`
-    insert into platform.outbox_event (type, schema_version, payload)
-    values (${event.type}, ${event.schemaVersion}, ${json(event.payload)}::jsonb)
+    insert into platform.outbox_event (type, schema_version, payload, topics)
+    values (${event.type}, ${event.schemaVersion}, ${json(event.payload)}::jsonb, ${[...event.topics]}::text[])
   `);
 }
 

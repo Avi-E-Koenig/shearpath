@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: read
+  # The private PackingSolver image (solver-image workflow), for solver-worker's build and tests.
+  packages: read
 
 # A newer push to the same branch cancels the run it makes obsolete.
 concurrency:
@@ -31,6 +33,12 @@ jobs:
 
       - name: Enable the pinned pnpm (packageManager in package.json)
         run: corepack enable
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # Install, then typecheck, lint, test and build every workspace package with Turborepo's
       # capped concurrency (ADR 0016).
@@ -67,6 +75,45 @@ jobs:
             e2e/test-results/
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Show the stack's logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+  # #34: "a separate smoke test runs one live solve". The pinned PackingSolver, through the worker
+  # against scratch databases and through the whole stack. Not in the required rulesets, so a
+  # solver or GHCR problem reports here without blocking merges.
+  live-solve:
+    name: Live solve
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable the pinned pnpm (packageManager in package.json)
+        run: corepack enable
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Start the stack
+        run: pnpm stack:smoke
+
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
+
+      - name: Live solve tests
+        run: pnpm test:live
 
       - name: Show the stack's logs on failure
         if: failure()
