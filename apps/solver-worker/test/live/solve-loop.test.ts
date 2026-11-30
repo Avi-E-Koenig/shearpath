@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { scratchDatabases } from '@shearpath/db';
 import { recordIntake } from '@shearpath/inventory';
 import { approveOrder, importOrders, listOrders } from '@shearpath/ordering';
-import { createCuttingJob, createCuttingProfile, getCuttingJob, requestSolve } from '@shearpath/planning';
+import { createCuttingJob, createCuttingProfile, getCuttingJob, plannedOrderItems, requestSolve } from '@shearpath/planning';
 import { inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { createLocation } from '@shearpath/stock-ledger';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -49,7 +49,7 @@ describe('the solve loop with the pinned solver', () => {
     const { lotId } = await run((tx) =>
       recordIntake(tx, { locationId: rack, sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 }),
     );
-    const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }));
+    const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }, { plannedOrderItems }));
     for (const record of records) await run((tx) => approveOrder(tx, { orderId: record.orderId! }));
     const [panels, blanks] = (await run((tx) => listOrders(tx))).map((order) => order.items[0]!.orderItemId) as [string, string];
     const { cuttingProfileRevisionId } = await run((tx) =>
