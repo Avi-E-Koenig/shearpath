@@ -78,11 +78,11 @@ CREATE TABLE coordination.task (
     CONSTRAINT task_claimed_by_name_check CHECK (((length(claimed_by_name) >= 1) AND (length(claimed_by_name) <= 100))),
     CONSTRAINT task_claimed_by_role_check CHECK ((claimed_by_role = ANY (ARRAY['planner'::text, 'warehouse'::text, 'operator'::text, 'supervisor'::text]))),
     CONSTRAINT task_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
-    CONSTRAINT task_kind_check CHECK ((kind = 'order-revision-exception'::text)),
+    CONSTRAINT task_kind_check CHECK ((kind = ANY (ARRAY['order-revision-exception'::text, 'revision-acknowledgment'::text, 'surplus-decision'::text]))),
     CONSTRAINT task_resolution_check CHECK (((length(resolution) >= 1) AND (length(resolution) <= 500))),
     CONSTRAINT task_role_check CHECK ((role = ANY (ARRAY['planner'::text, 'warehouse'::text, 'operator'::text, 'supervisor'::text]))),
     CONSTRAINT task_state_check CHECK ((state = ANY (ARRAY['open'::text, 'claimed'::text, 'resolved'::text]))),
-    CONSTRAINT task_subject_type_check CHECK ((subject_type = 'order'::text)),
+    CONSTRAINT task_subject_type_check CHECK ((subject_type = ANY (ARRAY['order'::text, 'work_order'::text, 'part_group'::text]))),
     CONSTRAINT task_title_check CHECK (((length(title) >= 1) AND (length(title) <= 500)))
 );
 
@@ -204,7 +204,7 @@ CREATE TABLE ledger.stock_txn (
     kind text NOT NULL,
     posted_at timestamp with time zone DEFAULT now() NOT NULL,
     transfer_id uuid,
-    CONSTRAINT stock_txn_kind_check CHECK ((kind = ANY (ARRAY['opening'::text, 'transfer'::text, 'consume'::text, 'produce'::text, 'scrap'::text, 'correction'::text])))
+    CONSTRAINT stock_txn_kind_check CHECK ((kind = ANY (ARRAY['opening'::text, 'transfer'::text, 'consume'::text, 'produce'::text, 'scrap'::text, 'correction'::text, 'split'::text])))
 );
 
 ALTER TABLE ONLY ledger.stock_txn FORCE ROW LEVEL SECURITY;
@@ -607,6 +607,7 @@ CREATE TABLE production.part_group (
     stock_item_id uuid NOT NULL,
     pieces integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    surplus boolean DEFAULT false NOT NULL,
     CONSTRAINT part_group_pieces_check CHECK ((pieces > 0)),
     CONSTRAINT part_group_state_check CHECK ((state = ANY (ARRAY['cut'::text, 'folded'::text])))
 );
@@ -642,8 +643,8 @@ CREATE TABLE production.run (
     output_location_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     source_part_group_id uuid,
-    CONSTRAINT run_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text]))),
-    CONSTRAINT run_source_part_group_check CHECK (((operation = 'fold'::text) = (source_part_group_id IS NOT NULL)))
+    CONSTRAINT run_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text, 'split'::text]))),
+    CONSTRAINT run_source_part_group_check CHECK (((operation = ANY (ARRAY['fold'::text, 'split'::text])) = (source_part_group_id IS NOT NULL)))
 );
 
 ALTER TABLE ONLY production.run FORCE ROW LEVEL SECURITY;
@@ -786,10 +787,10 @@ ALTER TABLE ONLY production.lineage_link
     ADD CONSTRAINT lineage_link_pkey PRIMARY KEY (workspace_id, part_group_id, source_kind, source_id);
 
 ALTER TABLE ONLY production.part_group
-    ADD CONSTRAINT part_group_pkey PRIMARY KEY (workspace_id, id);
+    ADD CONSTRAINT part_group_one_per_run_work_order_and_surplus UNIQUE (workspace_id, run_id, work_order_id, surplus);
 
 ALTER TABLE ONLY production.part_group
-    ADD CONSTRAINT part_group_workspace_id_run_id_work_order_id_key UNIQUE (workspace_id, run_id, work_order_id);
+    ADD CONSTRAINT part_group_pkey PRIMARY KEY (workspace_id, id);
 
 ALTER TABLE ONLY production.part_group
     ADD CONSTRAINT part_group_workspace_id_stock_item_id_key UNIQUE (workspace_id, stock_item_id);
@@ -844,6 +845,8 @@ CREATE INDEX outbox_event_workspace_seq ON platform.outbox_event USING btree (wo
 CREATE UNIQUE INDEX run_one_cut_per_cutting_job ON production.run USING btree (workspace_id, cutting_job_id) WHERE (operation = 'cut'::text);
 
 CREATE UNIQUE INDEX run_one_fold_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'fold'::text);
+
+CREATE UNIQUE INDEX run_one_split_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'split'::text);
 
 ALTER TABLE ONLY coordination.notification
     ADD CONSTRAINT notification_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);

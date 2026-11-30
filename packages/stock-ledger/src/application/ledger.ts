@@ -1,5 +1,5 @@
 import type { WorkspaceTx } from '@shearpath/platform';
-import { checkLines, type LineInput, type LocationType, type Owner, type TxnKind, type Unit } from '../domain/posting.ts';
+import { checkLines, checkSplit, type LineInput, type LocationType, type Owner, type TxnKind, type Unit } from '../domain/posting.ts';
 import {
   appendLine,
   type Balance,
@@ -45,6 +45,7 @@ export async function post(
   { transferId }: { transferId?: string } = {},
 ): Promise<string> {
   checkLines(lines);
+  if (kind === 'split') checkSplit(lines);
   const txnId = await insertTxn(tx, kind, transferId ?? null);
   for (const line of lines) {
     try {

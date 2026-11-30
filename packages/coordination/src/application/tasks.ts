@@ -1,6 +1,6 @@
 import { DEMO_PEOPLE, event } from '@shearpath/contracts';
 import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
-import { insertTask, markClaimed, markResolved, type NewTask, type Role, selectTasks, type Task } from '../infrastructure/coordination-sql.ts';
+import { insertTask, markClaimed, markResolved, type NewTask, type Role, selectTasks, type Subject, type Task } from '../infrastructure/coordination-sql.ts';
 
 /**
  * Raises a task (Task): an action a role must take. Called by the command that causes it, in its
@@ -10,10 +10,8 @@ import { insertTask, markClaimed, markResolved, type NewTask, type Role, selectT
 export async function createTask(tx: WorkspaceTx, task: NewTask): Promise<string> {
   const taskId = await insertTask(tx, task);
   if (!taskId) {
-    const [existing] = (await selectTasks(tx, { role: task.role })).filter(
-      (found) => found.kind === task.kind && found.subject.id === task.subject.id,
-    );
-    if (!existing) throw new Error(`an unresolved ${task.kind} task for ${task.subject.id} exists for another role`);
+    const existing = (await selectTasks(tx, { subject: task.subject })).find((found) => found.kind === task.kind);
+    if (!existing) throw new Error(`an unresolved ${task.kind} task for ${task.subject.id} vanished`);
     return existing.id;
   }
   await recordEvent(
@@ -69,3 +67,22 @@ export async function resolveTask(tx: WorkspaceTx, command: { taskId: string; by
 
 /** One task, for its detail view. */
 export const getTask = (tx: WorkspaceTx, taskId: string): Promise<Task> => taskOrRefuse(tx, taskId);
+
+/** A subject's tasks still open or claimed: how a command learns what must happen first. */
+export const unresolvedTasksFor = (tx: WorkspaceTx, subject: Subject): Promise<Task[]> => selectTasks(tx, { subject });
+
+/**
+ * Acknowledgment (Revision Floor Notification): the station's person confirms they have seen the
+ * changed instructions, in one action that claims and resolves the acknowledgment task, recording
+ * who and when. Acknowledging again changes nothing.
+ */
+export async function acknowledgeTask(tx: WorkspaceTx, command: { taskId: string; role: Role }): Promise<Task> {
+  const task = await taskOrRefuse(tx, command.taskId);
+  if (task.kind !== 'revision-acknowledgment') {
+    throw new DomainRefusal({ status: 409, code: 'task-not-acknowledgment', detail: 'only changed instructions are acknowledged; claim this task instead' });
+  }
+  if (task.state === 'resolved') return task;
+  if (task.state === 'open') await claimTask(tx, command);
+  await resolveTask(tx, { taskId: command.taskId, by: command.role, resolution: 'acknowledged' });
+  return taskOrRefuse(tx, command.taskId);
+}

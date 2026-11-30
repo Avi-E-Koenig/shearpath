@@ -30,6 +30,8 @@ Every person acted correctly with the picture they had. The picture was the prob
 ## As built (release B, #138)
 The revision arrives after the shared cut and before any folding: all 8 panels are at folding, the planner splits off 2 as surplus, and folding folds 6. Release A folds whole part groups only, so the "4 of 8 already folded" moment above is deferred with partial folds.
 
+The steps as built: the revised import alerts the planner; approving it opens an exception task that Dana claims; the claimed exception proposes work order revision 2 (8 → 6) and, on release, splits the 8 panels where they lie into two new part groups, 6 that continue and 2 held as surplus, with one balanced ledger transaction (nothing moves). Folding gets a notice in its inbox and must acknowledge it (one click claims and resolves it, as Sam) before any fold of the revised work order; then it folds the 6. The planner gets a surplus decision task for the 2. A revision is refused if the parts are in transit or already folded.
+
 ## Open questions
 - ~~How does the change enter the demo?~~ As a revised import, decided 2026-09-29 ([[First Exception Script]]).
 - ~~Should this story replace the label failure as the release B exception?~~ Yes, decided 2026-09-29 ([[First Exception Script]]).

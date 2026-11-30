@@ -91,9 +91,6 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await exception.getByRole('button', { name: 'Claim' }).click();
   await expect(exception).toContainText('claimed by Dana (planner)');
   await expect(planner.getByRole('button', { name: 'Upstream system sends revision (O-101: 8 → 6)' })).toBeDisabled();
-  await planner.getByLabel('Role').selectOption('operator');
-  await planner.getByRole('button', { name: `Job ${jobName}` }).click();
-
 
   // Step 6: the warehouse moves the 8 panels to folding, and the operator folds them.
   const panelsItem = (await balancesAt(warehouse, guillotineOut)).find((balance) => !outBefore.has(balance.itemId) && balance.quantity === 8)!.itemId;
@@ -110,13 +107,35 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(
     warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="folding-in"]', { hasText: `parts ${panelsItem.slice(0, 8)}` }),
   ).toContainText('8 pieces');
+
+  // Release B: the planner's claimed exception proposes work order revision 2. Releasing it splits
+  // the 8 at folding into 6 that continue and 2 held as surplus, and resolves the exception.
+  const proposal = exception.getByTestId('work-order-revision-proposal');
+  await expect(proposal).toContainText('Proposed work order revision 2: 8 → 6. At folding-in, split 8: 6 continue, 2 held as surplus.');
+  await proposal.getByRole('button', { name: 'Release revision 2' }).click();
+  await expect(exception).toHaveCount(0);
+  await expect(inbox.locator('li[data-kind="surplus-decision"]', { hasText: panels })).toContainText('2 surplus parts held at folding-in');
+
+  // Folding sees the changed instructions, and Sam acknowledges them before folding the 6.
+  await planner.getByLabel('Role').selectOption('operator');
+  const notice = planner.getByRole('region', { name: 'Inbox' }).locator('li[data-kind="revision-acknowledgment"]', { hasText: panels });
+  await expect(notice).toContainText(`${panels}: work order revision 2, 8 → 6. At folding-in, continue with 6; hold 2 as surplus.`);
+  await planner.getByRole('button', { name: `Job ${jobName}` }).click();
+  await expect(machines).toContainText('2 parts, cut · surplus, held for the planner');
+  await expect(machines).toContainText('8 parts, cut · split by a work order revision');
+  await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(1);
+  await machines.getByRole('button', { name: 'Report fold' }).click();
+  await expect(machines.getByRole('alert')).toContainText('acknowledges the changed instructions');
+  await notice.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(notice).toHaveCount(0);
   await machines.getByRole('button', { name: 'Report fold' }).click();
   await expect(machines.locator('li[data-state="folded"]')).toHaveCount(1);
+  await expect(machines).toContainText('6 parts, folded');
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(0);
 
   // Step 7: the supervisor traces an order back to its lot.
   await planner.getByLabel('Role').selectOption('supervisor');
   await planner.locator(`tr[data-order="${panels}"]`).getByRole('button', { name: 'Trace' }).click();
-  await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('8 parts folded, at folding-out (8)');
+  await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('6 parts folded, at folding-out (6)');
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('cut from 2 sheets of lot');
 });

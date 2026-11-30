@@ -106,7 +106,8 @@ export const OrderRevisionApprovedV1 = z.object({
 export const OrderRevisionRejectedV1 = z.object({ orderId: Id, revision: z.number().int().min(2), note: z.string().min(1).optional() });
 
 const Role = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
-const TaskKind = z.enum(['order-revision-exception']);
+const TaskKind = z.enum(['order-revision-exception', 'revision-acknowledgment', 'surplus-decision']);
+const TaskSubject = z.object({ type: z.enum(['order', 'work_order', 'part_group']), id: Id });
 
 /** A task now waits for a role, at one station or all of them (Coordination, Task). */
 export const TaskCreatedV1 = z.object({
@@ -114,7 +115,7 @@ export const TaskCreatedV1 = z.object({
   role: Role,
   stationId: Id.optional(),
   kind: TaskKind,
-  subject: z.object({ type: z.literal('order'), id: Id }),
+  subject: TaskSubject,
 });
 
 /** One person of the role claimed the task before acting (Coordination, Task Claims and Handoff). */
@@ -142,6 +143,27 @@ export const CuttingJobCreatedV1 = z.object({
   workOrders: z
     .array(z.object({ workOrderId: Id, orderItemId: Id, quantity: z.number().int().positive(), route: z.array(Operation).min(1) }))
     .min(1),
+});
+
+/**
+ * The planner released a new revision of a work order, to the quantity its order item now asks for
+ * (Work Order Revision). Work in progress beyond it was split off as surplus where it lay: one
+ * group divided into one that continues (if any) and one held for the planner's decision.
+ */
+export const WorkOrderRevisionReleasedV1 = z.object({
+  workOrderId: Id,
+  revision: z.number().int().min(2),
+  cuttingJobId: Id,
+  orderItemId: Id,
+  orderItemRevision: z.number().int().positive(),
+  quantity: z.number().int().positive(),
+  previousQuantity: z.number().int().positive(),
+  split: z.object({
+    sourcePartGroupId: Id,
+    locationId: Id,
+    continuing: z.object({ partGroupId: Id, pieces: z.number().int().positive() }).optional(),
+    surplus: z.object({ partGroupId: Id, pieces: z.number().int().positive() }),
+  }),
 });
 
 /** A validated layout became a candidate for a cutting job (Planning, ADR 0005, ADR 0009). */
@@ -209,6 +231,7 @@ export const eventSchemas = {
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
+  WorkOrderRevisionReleased: { 1: WorkOrderRevisionReleasedV1 },
   SolveRequested: { 1: SolveRequestedV1 },
   SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },

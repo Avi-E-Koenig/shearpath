@@ -596,6 +596,9 @@ importers:
       '@shearpath/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@shearpath/coordination':
+        specifier: workspace:*
+        version: link:../coordination
       '@shearpath/inventory':
         specifier: workspace:*
         version: link:../inventory

@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@shearpath/contracts": "workspace:*",
+    "@shearpath/coordination": "workspace:*",
     "@shearpath/inventory": "workspace:*",
     "@shearpath/ordering": "workspace:*",
     "@shearpath/planning": "workspace:*",
