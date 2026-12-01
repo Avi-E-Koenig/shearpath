@@ -2,7 +2,7 @@
 // A role's inbox (release B), live on `coordination`: its tasks still open or claimed, oldest
 // first, each claimed by the role's person before anyone acts (changed instructions are
 // acknowledged in one action instead); and its alerts, newest first. A claimed revision exception
-// shows the work order revision it proposes.
+// shows the work order revision it proposes; a claimed surplus task, the planner's decision.
 import type { DemoRole, Inbox } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { get, post } from '../api.ts';
@@ -18,6 +18,13 @@ const action = useAction();
 
 async function act(taskId: string, verb: 'claim' | 'acknowledge') {
   await action.run(() => post(`/coordination/tasks/${taskId}/${verb}`, { role: props.role }));
+  await inbox.reload();
+  emit('changed');
+}
+
+/** The planner keeps a surplus group as general stock (release B's one disposition). */
+async function keepAsGeneralStock(partGroupId: string) {
+  await action.run(() => post(`/production/surplus-groups/${partGroupId}/decision`, { disposition: 'general_stock' }));
   await inbox.reload();
   emit('changed');
 }
@@ -68,6 +75,13 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
           @click="act(task.id, 'claim')"
         >
           Claim
+        </button>
+        <button
+          v-if="task.kind === 'surplus-decision' && task.state === 'claimed'"
+          :disabled="action.busy.value"
+          @click="keepAsGeneralStock(task.subject.id)"
+        >
+          Keep as general stock
         </button>
         <WorkOrderRevisionPanel
           v-if="task.kind === 'order-revision-exception' && task.state === 'claimed'"

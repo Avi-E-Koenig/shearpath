@@ -1,11 +1,20 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { type CommandTarget, type Database, type WorkspaceId } from '@shearpath/platform';
-import { orderLineage, reportCut, reportFold } from '@shearpath/production';
+import { decideSurplus, listSurplusGroups, orderLineage, reportCut, reportFold } from '@shearpath/production';
 import { ZodSerializerDto, ZodValidationPipe } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
-import { ApiProblems, LineageQuery, OrderLineage, ReportRequest, ReportResponse } from '../http/dtos.ts';
+import {
+  ApiProblems,
+  DecideSurplusRequest,
+  LineageQuery,
+  OrderLineage,
+  ReportRequest,
+  ReportResponse,
+  SurplusDecision,
+  SurplusGroupList,
+} from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
 
@@ -50,5 +59,32 @@ export class ProductionController {
   @ZodSerializerDto(OrderLineage)
   lineage(@Workspace() workspaceId: WorkspaceId, @Query() query: LineageQuery): Promise<OrderLineage> {
     return runQuery(this.db, workspaceId, (tx) => orderLineage(tx, { sourceOrderId: query.order, sourceSystem: query.sourceSystem }));
+  }
+
+  /** Every surplus part group, oldest first: where its parts are, and the planner's disposition once decided. */
+  @Get('surplus-groups')
+  @ApiOkResponse({ type: SurplusGroupList })
+  @ZodSerializerDto(SurplusGroupList)
+  surplusGroups(@Workspace() workspaceId: WorkspaceId): Promise<SurplusGroupList> {
+    return runQuery(this.db, workspaceId, (tx) => listSurplusGroups(tx));
+  }
+
+  /**
+   * The planner, holding the group's surplus task, decides: keep as general stock. The parts leave
+   * their order's demand where they lie, with their lineage; deciding again changes nothing.
+   */
+  @Post('surplus-groups/:id/decision')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: SurplusDecision })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(SurplusDecision)
+  decideSurplus(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) partGroupId: string,
+    @Body() body: DecideSurplusRequest,
+  ): Promise<SurplusDecision> {
+    return runCommand(this.db, workspaceId, target, { partGroupId, disposition: body.disposition }, decideSurplus);
   }
 }

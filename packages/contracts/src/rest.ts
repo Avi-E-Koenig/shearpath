@@ -386,6 +386,8 @@ export const OrderLineage = z.object({
           pieces: z.number().int().positive(),
           /** Held for the planner's decision: beyond what its work order now needs (Output Variance). */
           surplus: z.boolean(),
+          /** The planner's decision on surplus, once made: kept as general stock, out of the order's demand. */
+          disposition: z.enum(['general_stock']).optional(),
           runId: Id,
           operation: z.enum(['cut', 'fold', 'split']),
           reportedAt: z.iso.datetime({ offset: true }),
@@ -492,4 +494,30 @@ export const ReleaseWorkOrderRevisionResponse = WorkOrderRevisionProposal.omit({
   }),
   acknowledgmentTaskId: Id,
   surplusTaskId: Id,
+});
+
+/** A surplus part group (Output Variance): parts beyond what their work order needs, with the planner's disposition once decided. */
+export const SurplusGroup = z.object({
+  partGroupId: Id,
+  workOrderId: Id,
+  orderItemId: Id,
+  stockItemId: Id,
+  pieces: z.number().int().positive(),
+  /** The group it was split from. */
+  madeFrom: Id,
+  disposition: z.enum(['general_stock']).optional(),
+  decidedAt: z.iso.datetime({ offset: true }).optional(),
+  locations: z.array(z.object({ locationId: Id, code: z.string(), quantity: z.number().int() })),
+});
+
+/** GET /production/surplus-groups: every surplus group, oldest first. */
+export const SurplusGroupList = z.array(SurplusGroup);
+
+/** POST /production/surplus-groups/{id}/decision: the planner, holding the surplus task, decides. */
+export const DecideSurplusRequest = z.object({ disposition: z.enum(['general_stock']) });
+
+export const SurplusDecision = z.object({
+  partGroupId: Id,
+  disposition: z.enum(['general_stock']),
+  decidedAt: z.iso.datetime({ offset: true }),
 });

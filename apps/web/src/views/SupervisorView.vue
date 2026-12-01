@@ -21,6 +21,10 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
     get<LineageT>(`/production/lineage?order=${encodeURIComponent(sourceOrderId)}&sourceSystem=${encodeURIComponent(sourceSystem)}`),
   );
 }
+
+/** Surplus parts (Output Variance): awaiting the planner, or kept as general stock, out of the order's demand. */
+const surplusNote = (group: { surplus: boolean; disposition?: string }) =>
+  group.disposition === 'general_stock' ? ', surplus kept as general stock' : group.surplus ? ', surplus awaiting the planner' : '';
 </script>
 
 <template>
@@ -71,7 +75,7 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
           v-for="group in item.partGroups"
           :key="group.partGroupId"
         >
-          {{ group.pieces }} parts {{ group.state }},
+          {{ group.pieces }} parts {{ group.state }}{{ surplusNote(group) }},
           {{ group.locations.length ? `at ${group.locations.map((l) => `${l.code} (${l.quantity})`).join(', ')}` : 'used up by the next operation' }}
         </li>
         <li

@@ -39,6 +39,9 @@ export class WorkOrderRevisionProposalQuery extends createZodDto(contracts.WorkO
 export class WorkOrderRevisionProposal extends createZodDto(contracts.WorkOrderRevisionProposal) {}
 export class ReleaseWorkOrderRevisionRequest extends createZodDto(contracts.ReleaseWorkOrderRevisionRequest) {}
 export class ReleaseWorkOrderRevisionResponse extends createZodDto(contracts.ReleaseWorkOrderRevisionResponse) {}
+export class SurplusGroupList extends createZodDto(contracts.SurplusGroupList) {}
+export class DecideSurplusRequest extends createZodDto(contracts.DecideSurplusRequest) {}
+export class SurplusDecision extends createZodDto(contracts.SurplusDecision) {}
 export class DecideOrderRequest extends createZodDto(contracts.DecideOrderRequest) {}
 export class DecideOrderResponse extends createZodDto(contracts.DecideOrderResponse) {}
 export class CuttingProfile extends createZodDto(contracts.CuttingProfile) {}
