@@ -667,6 +667,20 @@ ALTER TABLE ONLY production.scrap FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE production.scrap OWNER TO shearpath_migrator;
 
+CREATE TABLE production.surplus_disposition (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    part_group_id uuid NOT NULL,
+    disposition text NOT NULL,
+    decided_by_role text NOT NULL,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT surplus_disposition_decided_by_role_check CHECK ((decided_by_role = 'planner'::text)),
+    CONSTRAINT surplus_disposition_disposition_check CHECK ((disposition = 'general_stock'::text))
+);
+
+ALTER TABLE ONLY production.surplus_disposition FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.surplus_disposition OWNER TO shearpath_migrator;
+
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
 );
@@ -812,6 +826,9 @@ ALTER TABLE ONLY production.scrap
 
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_stock_item_id_key UNIQUE (workspace_id, stock_item_id);
+
+ALTER TABLE ONLY production.surplus_disposition
+    ADD CONSTRAINT surplus_disposition_pkey PRIMARY KEY (workspace_id, part_group_id);
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
@@ -998,6 +1015,9 @@ ALTER TABLE ONLY production.scrap
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_stock_item_id_fkey FOREIGN KEY (workspace_id, stock_item_id) REFERENCES ledger.stock_item(workspace_id, id);
 
+ALTER TABLE ONLY production.surplus_disposition
+    ADD CONSTRAINT surplus_disposition_workspace_id_part_group_id_fkey FOREIGN KEY (workspace_id, part_group_id) REFERENCES production.part_group(workspace_id, id);
+
 ALTER TABLE coordination.notification ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE coordination.task ENABLE ROW LEVEL SECURITY;
@@ -1116,6 +1136,8 @@ ALTER TABLE production.run ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE production.scrap ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE production.surplus_disposition ENABLE ROW LEVEL SECURITY;
+
 CREATE POLICY workspace_isolation ON production.lineage_link USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON production.part_group USING ((workspace_id = platform.current_workspace_id()));
@@ -1125,6 +1147,8 @@ CREATE POLICY workspace_isolation ON production.production_report USING ((worksp
 CREATE POLICY workspace_isolation ON production.run USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON production.scrap USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON production.surplus_disposition USING ((workspace_id = platform.current_workspace_id()));
 
 GRANT USAGE ON SCHEMA coordination TO shearpath_app;
 GRANT USAGE ON SCHEMA coordination TO shearpath_readonly;
@@ -1337,6 +1361,9 @@ GRANT SELECT,INSERT ON TABLE production.run TO shearpath_app;
 
 GRANT SELECT ON TABLE production.scrap TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE production.scrap TO shearpath_app;
+
+GRANT SELECT ON TABLE production.surplus_disposition TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.surplus_disposition TO shearpath_app;
 
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_events;

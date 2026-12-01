@@ -18,8 +18,8 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
 /**
  * The topics of release A:
  *   `stock`              every change to lots, reservations, transfers, issues and production
- *                        reports (a cut or fold consumes and makes stock), and work order revisions
- *                        (their split divides part groups): balances move
+ *                        reports (a cut or fold consumes and makes stock), work order revisions
+ *                        (their split divides part groups) and surplus decisions: balances move
  *   `orders`             orders imported, approved or rejected, and order revisions imported or decided
  *   `coordination`       alerts raised and tasks created, claimed or resolved: every role's inbox, each
  *                        filtered to its role over REST
@@ -39,6 +39,7 @@ const STOCK = new Set([
   'StockIssued',
   'ProductionReported',
   'WorkOrderRevisionReleased',
+  'SurplusDecided',
 ]);
 const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected', 'OrderRevisionImported', 'OrderRevisionApproved', 'OrderRevisionRejected']);
 const COORDINATION = new Set(['AlertRaised', 'TaskCreated', 'TaskClaimed', 'TaskResolved']);

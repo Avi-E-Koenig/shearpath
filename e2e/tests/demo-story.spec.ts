@@ -133,9 +133,19 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(machines).toContainText('6 parts, folded');
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(0);
 
+  // Dana claims the surplus task and keeps the 2 panels as general stock: out of O-101's demand,
+  // still at folding, still traced to their sheets.
+  await planner.getByLabel('Role').selectOption('planner');
+  const surplusTask = inbox.locator('li[data-kind="surplus-decision"]', { hasText: panels });
+  await surplusTask.getByRole('button', { name: 'Claim' }).click();
+  await expect(surplusTask).toContainText('claimed by Dana (planner)');
+  await surplusTask.getByRole('button', { name: 'Keep as general stock' }).click();
+  await expect(surplusTask).toHaveCount(0);
+
   // Step 7: the supervisor traces an order back to its lot.
   await planner.getByLabel('Role').selectOption('supervisor');
   await planner.locator(`tr[data-order="${panels}"]`).getByRole('button', { name: 'Trace' }).click();
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('6 parts folded, at folding-out (6)');
+  await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('2 parts cut, surplus kept as general stock, at folding-in (2)');
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('cut from 2 sheets of lot');
 });

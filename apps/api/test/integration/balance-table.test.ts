@@ -31,7 +31,11 @@ afterAll(async () => {
   await scratch.cleanUp();
 });
 
-/** One row of the table: sheet and strip columns are counts; the others read like "8 A, 6 B", or '–' when empty. */
+/**
+ * One row of the table: sheet and strip columns are counts; the others read like "8 A, 6 B", or '–'
+ * when empty. Release B adds two piece counts across locations: surplus panels awaiting the
+ * planner's decision, and panels kept as general stock (Output Variance).
+ */
 type Row = {
   warehouse: number;
   inTransit: string;
@@ -42,6 +46,8 @@ type Row = {
   finished: string;
   scrap: number;
   free: number;
+  surplusPanels: number;
+  generalStock: number;
 };
 
 type Balance = { itemId: string; locationId: string; unit: 'sheets' | 'pieces' | 'strips'; quantity: number };
@@ -82,6 +88,8 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
           .join(', ');
       };
       const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number }[];
+      const surplus = (await agent.get('/api/v1/production/surplus-groups').expect(200)).body as { pieces: number; disposition?: string }[];
+      const pieces = (groups: typeof surplus) => groups.reduce((sum, group) => sum + group.pieces, 0);
       return {
         warehouse: count('rack-a1', 'sheets'),
         inTransit: listed('in-transit'),
@@ -92,6 +100,8 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
         finished: listed('finished-goods'),
         scrap: count('scrap', 'strips'),
         free: lots.find((lot) => lot.id === lotId)?.free ?? 0,
+        surplusPanels: pieces(surplus.filter((group) => !group.disposition)),
+        generalStock: pieces(surplus.filter((group) => group.disposition === 'general_stock')),
       };
     };
 
@@ -112,7 +122,17 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
         await post('/ledger/transfers', `request-${itemId}-${to}`, { itemId, fromLocationId: at(from), toLocationId: at(to), quantity })().expect(201)
       ).body.transferId as string;
 
-    const empty = { inTransit: '–', guillotineIn: 0, guillotineOut: '–', foldingIn: '–', foldingOut: '–', finished: '–', scrap: 0 };
+    const empty = {
+      inTransit: '–',
+      guillotineIn: 0,
+      guillotineOut: '–',
+      foldingIn: '–',
+      foldingOut: '–',
+      finished: '–',
+      scrap: 0,
+      surplusPanels: 0,
+      generalStock: 0,
+    };
 
     // 1. Intake.
     const intake = { locationId: at('rack-a1'), sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 };
@@ -217,8 +237,12 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const proposal = (await agent.get('/api/v1/planning/work-order-revisions/proposal').query({ orderItemId: panels }).expect(200))
       .body as { quantity: number; split: { continuing: number; surplus: number; locationCode: string } };
     expect(proposal).toMatchObject({ quantity: 6, split: { continuing: 6, surplus: 2, locationCode: 'folding-in' } });
-    type Revised = { split: { continuing: { partGroupId: string; stockItemId: string }; surplus: { stockItemId: string } }; acknowledgmentTaskId: string };
-    const atFoldingSplit = { ...atFolding, foldingIn: '6 A, 2 S' };
+    type Revised = {
+      split: { continuing: { partGroupId: string; stockItemId: string }; surplus: { partGroupId: string; stockItemId: string } };
+      acknowledgmentTaskId: string;
+      surplusTaskId: string;
+    };
+    const atFoldingSplit = { ...atFolding, foldingIn: '6 A, 2 S', surplusPanels: 2 };
     const revised2 = await step<Revised>(
       '6. Work order revision 2 released',
       post('/planning/work-order-revisions', 'release-revision-2', { orderItemId: panels, quantity: 6 }),
@@ -247,9 +271,22 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const afterFold = { ...atFoldingSplit, foldingIn: '2 S', foldingOut: '6 A' };
     const folded = await step<{ partGroup: { stockItemId: string } }>('6. Report fold', fold, afterFold, (body) => letters.set(body.partGroup.stockItemId, 'A'));
 
+    // The planner claims the surplus task and keeps the 2 panels as general stock: they leave
+    // O-101's demand where they lie (still 2 S at folding), with their lineage.
+    const keep = post(`/production/surplus-groups/${revised2.split.surplus.partGroupId}/decision`, 'keep-surplus', { disposition: 'general_stock' });
+    expect((await post(`/production/surplus-groups/${revised2.split.surplus.partGroupId}/decision`, 'keep-unclaimed', { disposition: 'general_stock' })()).body).toMatchObject({
+      status: 409,
+      code: 'task-not-claimed',
+    });
+    await step('6. Surplus task claimed', post(`/coordination/tasks/${revised2.surplusTaskId}/claim`, 'claim-surplus', { role: 'planner' }), afterFold);
+    const kept = { ...afterFold, surplusPanels: 0, generalStock: 2 };
+    expect(await step('6. Surplus kept as general stock', keep, kept)).toMatchObject({ disposition: 'general_stock' });
+    const plannerTasks = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body.tasks as unknown[];
+    expect(plannerTasks).toEqual([]);
+
     const aOut = await requestTransfer(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 6);
-    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...afterFold, foldingOut: '–', inTransit: '6 A' });
-    const aPlaced = { ...afterFold, foldingOut: '–', finished: '6 A' };
+    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...kept, foldingOut: '–', inTransit: '6 A' });
+    const aPlaced = { ...kept, foldingOut: '–', finished: '6 A' };
     await step('6. Receive A at finished goods', post(`/ledger/transfers/${aOut}/receive`, 'receive-a', { quantity: 6 }), aPlaced);
     const bOut = await requestTransfer(cutB!.stockItemId, 'guillotine-out', 'finished-goods', 6);
     await step('6. Dispatch B to finished goods', post(`/ledger/transfers/${bOut}/dispatch`, 'dispatch-b'), { ...aPlaced, guillotineOut: '–', inTransit: '6 B' });

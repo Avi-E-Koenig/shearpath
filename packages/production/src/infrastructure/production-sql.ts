@@ -129,6 +129,7 @@ const TracedGroupRow = z.object({
   state: z.enum(['cut', 'folded']),
   pieces: z.number().int().positive(),
   surplus: z.boolean(),
+  disposition: z.enum(['general_stock']).nullable().transform((value) => value ?? undefined),
   stockItemId: z.uuid(),
   runId: z.uuid(),
   operation: z.enum(['cut', 'fold', 'split']),
@@ -141,10 +142,11 @@ export type TracedGroup = z.infer<typeof TracedGroupRow>;
 export async function selectGroupsOfItems(tx: WorkspaceTx, orderItemIds: readonly string[]): Promise<TracedGroup[]> {
   const rows = await tx.query(sql`
     select g.id as "partGroupId", g.order_item_id as "orderItemId", g.work_order_id as "workOrderId", g.state, g.pieces,
-           g.surplus, g.stock_item_id as "stockItemId", r.id as "runId", r.operation, r.created_at as "reportedAt",
+           g.surplus, d.disposition, g.stock_item_id as "stockItemId", r.id as "runId", r.operation, r.created_at as "reportedAt",
            r.source_part_group_id as "madeFrom"
     from production.part_group g
     join production.run r on r.workspace_id = g.workspace_id and r.id = g.run_id
+    left join production.surplus_disposition d on d.workspace_id = g.workspace_id and d.part_group_id = g.id
     where g.order_item_id = any(${orderItemIds}::uuid[])
     order by r.created_at, g.surplus, g.created_at, g.id
   `);
@@ -189,4 +191,57 @@ export async function selectUnfoldedGroups(tx: WorkspaceTx, workOrderId: string)
     order by g.created_at, g.id
   `);
   return z.array(IdRow).parse(rows).map((row) => row.id);
+}
+
+const DispositionRow = z.object({
+  partGroupId: z.uuid(),
+  disposition: z.enum(['general_stock']),
+  decidedAt: Timestamp,
+});
+export type Disposition = z.infer<typeof DispositionRow>;
+
+/** Records a surplus group's disposition, once; false when it already has one. */
+export async function insertDisposition(tx: WorkspaceTx, partGroupId: string, disposition: Disposition['disposition']): Promise<boolean> {
+  const rows = await tx.query(sql`
+    insert into production.surplus_disposition (part_group_id, disposition, decided_by_role)
+    values (${partGroupId}, ${disposition}, 'planner')
+    on conflict do nothing
+    returning part_group_id
+  `);
+  return rows.length > 0;
+}
+
+export async function selectDisposition(tx: WorkspaceTx, partGroupId: string): Promise<Disposition | undefined> {
+  const rows = await tx.query(sql`
+    select part_group_id as "partGroupId", disposition, decided_at as "decidedAt"
+    from production.surplus_disposition where part_group_id = ${partGroupId}
+  `);
+  return rows[0] && DispositionRow.parse(rows[0]);
+}
+
+const SurplusGroupRow = z.object({
+  partGroupId: z.uuid(),
+  workOrderId: z.uuid(),
+  orderItemId: z.uuid(),
+  stockItemId: z.uuid(),
+  pieces: z.number().int().positive(),
+  madeFrom: z.uuid(),
+  disposition: z.enum(['general_stock']).nullable().transform((value) => value ?? undefined),
+  decidedAt: z.coerce.date().nullable().transform((date) => date?.toISOString()),
+});
+export type SurplusGroup = z.infer<typeof SurplusGroupRow>;
+
+/** Every surplus part group, oldest first, with the planner's disposition once decided. */
+export async function selectSurplusGroups(tx: WorkspaceTx): Promise<SurplusGroup[]> {
+  const rows = await tx.query(sql`
+    select g.id as "partGroupId", g.work_order_id as "workOrderId", g.order_item_id as "orderItemId",
+           g.stock_item_id as "stockItemId", g.pieces, r.source_part_group_id as "madeFrom",
+           d.disposition, d.decided_at as "decidedAt"
+    from production.part_group g
+    join production.run r on r.workspace_id = g.workspace_id and r.id = g.run_id
+    left join production.surplus_disposition d on d.workspace_id = g.workspace_id and d.part_group_id = g.id
+    where g.surplus
+    order by g.created_at, g.id
+  `);
+  return z.array(SurplusGroupRow).parse(rows);
 }

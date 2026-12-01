@@ -166,6 +166,19 @@ export const WorkOrderRevisionReleasedV1 = z.object({
   }),
 });
 
+/**
+ * The planner decided what happens to a surplus part group (Output Variance): kept as general
+ * stock, it leaves its order's demand where it lies, keeping its lineage and the order it was made for.
+ */
+export const SurplusDecidedV1 = z.object({
+  partGroupId: Id,
+  disposition: z.enum(['general_stock']),
+  orderItemId: Id,
+  workOrderId: Id,
+  pieces: z.number().int().positive(),
+  taskId: Id,
+});
+
 /** A validated layout became a candidate for a cutting job (Planning, ADR 0005, ADR 0009). */
 export const LayoutCandidateReadyV1 = z.object({
   cuttingJobId: Id,
@@ -232,6 +245,7 @@ export const eventSchemas = {
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
   WorkOrderRevisionReleased: { 1: WorkOrderRevisionReleasedV1 },
+  SurplusDecided: { 1: SurplusDecidedV1 },
   SolveRequested: { 1: SolveRequestedV1 },
   SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },

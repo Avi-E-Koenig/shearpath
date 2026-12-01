@@ -10,3 +10,4 @@ export {
   type WorkOrderRevisionProposal,
   type WorkOrderRevisionReleased,
 } from './application/work-order-revision.ts';
+export { type DecideSurplus, decideSurplus, listSurplusGroups, type SurplusDecided, type SurplusGroupView } from './application/surplus.ts';
