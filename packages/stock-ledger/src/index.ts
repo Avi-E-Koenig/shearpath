@@ -6,6 +6,7 @@ export {
   createStockItem,
   drift,
   findLocation,
+  heldAt,
   listLocations,
   NegativeBalance,
   post,

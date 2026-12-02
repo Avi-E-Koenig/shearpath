@@ -1,7 +1,7 @@
 import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, inUnitOfWork, sql, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { balances, createLocation, createStockItem, drift, InvalidPosting, NegativeBalance, post } from '../../src/index.ts';
+import { balances, createLocation, createStockItem, drift, heldAt, InvalidPosting, NegativeBalance, post } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -44,6 +44,23 @@ describe('the stock ledger (ADR 0002)', () => {
       ].sort((a, b) => a.locationId.localeCompare(b.locationId)),
     );
     expect(await run((tx) => drift(tx))).toEqual([]);
+  });
+
+  it('tells where several items are, with location codes, in one read; an item held nowhere has no places', async () => {
+    const { run, warehouse, guillotine, sheets } = await setUp();
+    const [parts, none] = await run(async (tx) => [await createStockItem(tx, 'pieces', 'production'), await createStockItem(tx, 'pieces', 'production')]);
+    await run((tx) =>
+      post(tx, 'opening', [
+        { itemId: sheets, locationId: warehouse, quantity: 10 },
+        { itemId: parts!, locationId: guillotine, quantity: 4 },
+      ]),
+    );
+    const held = await run((tx) => heldAt(tx, [sheets, parts!, none!]));
+    expect(Object.fromEntries(held)).toEqual({
+      [sheets]: [{ locationId: warehouse, code: 'rack-a1', quantity: 10 }],
+      [parts!]: [{ locationId: guillotine, code: 'guillotine-in', quantity: 4 }],
+      [none!]: [],
+    });
   });
 
   it('refuses to take a balance below zero, and commits none of the posting', async () => {
