@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.10](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.9...v0.1.10) (2026-12-02)
+
+
+### Features
+
+* a jobs topic, so job lists update live ([#130](https://github.com/Avi-E-Koenig/shearpath/issues/130)) ([#155](https://github.com/Avi-E-Koenig/shearpath/issues/155)) ([122c598](https://github.com/Avi-E-Koenig/shearpath/commit/122c598453e06a17fd3de7b3b8cb0b00648020e8))
+
+
+### Bug Fixes
+
+* db:seed refuses prod, whatever SEED_ALLOWED says ([#132](https://github.com/Avi-E-Koenig/shearpath/issues/132)) ([#151](https://github.com/Avi-E-Koenig/shearpath/issues/151)) ([8841033](https://github.com/Avi-E-Koenig/shearpath/commit/8841033fff7ef185b5a86cf218cc71301120c57e))
+* one lookup and one insert for an import's records; one error per bad field ([#106](https://github.com/Avi-E-Koenig/shearpath/issues/106)) ([#158](https://github.com/Avi-E-Koenig/shearpath/issues/158)) ([1fce40d](https://github.com/Avi-E-Koenig/shearpath/commit/1fce40ddee20f237e8dc10f2b5f8b20000e5cbb8))
+* refuse live handshakes from another site's origin ([#127](https://github.com/Avi-E-Koenig/shearpath/issues/127)) ([#152](https://github.com/Avi-E-Koenig/shearpath/issues/152)) ([6bb08e1](https://github.com/Avi-E-Koenig/shearpath/commit/6bb08e1d00ffbd72bd2f24bda215521d2d2a905f))
+* the live adapter listens on a pool of its own ([#127](https://github.com/Avi-E-Koenig/shearpath/issues/127)) ([#153](https://github.com/Avi-E-Koenig/shearpath/issues/153)) ([646a382](https://github.com/Avi-E-Koenig/shearpath/commit/646a3824eb470331a2af51e7da1317fd8303e6ee))
+
+
+### Refactoring
+
+* one refuse, Timestamp, route and layout schema each ([#116](https://github.com/Avi-E-Koenig/shearpath/issues/116), [#110](https://github.com/Avi-E-Koenig/shearpath/issues/110)) ([#156](https://github.com/Avi-E-Koenig/shearpath/issues/156)) ([3d6e79d](https://github.com/Avi-E-Koenig/shearpath/commit/3d6e79dc2bb0565d7a1beb1c6cf5106c72cc2cd9))
+
+
+### Performance
+
+* a burst of live subscribes shares one workspace check ([#133](https://github.com/Avi-E-Koenig/shearpath/issues/133)) ([#159](https://github.com/Avi-E-Koenig/shearpath/issues/159)) ([adb4c82](https://github.com/Avi-E-Koenig/shearpath/commit/adb4c82ffa774c09169e13bd8835d6536e141158))
+* one stock read for a lineage or the surplus list ([#116](https://github.com/Avi-E-Koenig/shearpath/issues/116)) ([#157](https://github.com/Avi-E-Koenig/shearpath/issues/157)) ([969ba3a](https://github.com/Avi-E-Koenig/shearpath/commit/969ba3ab3c5d9c1fe4af36aa06df91da90b83f8a))
+
 ## [0.1.9](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.8...v0.1.9) (2026-12-02)
 
 
