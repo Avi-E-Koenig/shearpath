@@ -15,20 +15,24 @@ export type OrderStatus = 'pending_approval' | 'accepted' | 'rejected';
  * The order a source order id already maps to, with every source revision mapped to it, oldest
  * first; the last is the latest. Each revision maps once, so its import says when it arrived.
  */
-export async function selectMappedOrder(
+export async function selectMappedOrders(
   tx: WorkspaceTx,
-  key: { sourceSystem: string; sourceOrderId: string },
-): Promise<{ orderId: string; sourceRevisions: string[] } | undefined> {
+  key: { sourceSystem: string; sourceOrderIds: readonly string[] },
+): Promise<Map<string, { orderId: string; sourceRevisions: string[] }>> {
   const rows = await tx.query(sql`
-    select m.internal_id as "orderId", m.source_revision as "sourceRevision"
+    select m.source_order_id as "sourceOrderId", m.internal_id as "orderId", m.source_revision as "sourceRevision"
     from ordering.external_id_map m
     join ordering.import_batch b on b.workspace_id = m.workspace_id and b.id = m.import_id
-    where m.source_system = ${key.sourceSystem} and m.kind = 'order' and m.source_order_id = ${key.sourceOrderId}
+    where m.source_system = ${key.sourceSystem} and m.kind = 'order' and m.source_order_id = any(${key.sourceOrderIds}::text[])
     order by b.received_at, b.id
   `);
-  const mapped = z.array(z.object({ orderId: z.uuid(), sourceRevision: z.string() })).parse(rows);
-  if (mapped.length === 0) return undefined;
-  return { orderId: mapped[0]!.orderId, sourceRevisions: mapped.map((row) => row.sourceRevision) };
+  const mapped = new Map<string, { orderId: string; sourceRevisions: string[] }>();
+  for (const row of z.array(z.object({ sourceOrderId: z.string(), orderId: z.uuid(), sourceRevision: z.string() })).parse(rows)) {
+    const found = mapped.get(row.sourceOrderId);
+    if (found) found.sourceRevisions.push(row.sourceRevision);
+    else mapped.set(row.sourceOrderId, { orderId: row.orderId, sourceRevisions: [row.sourceRevision] });
+  }
+  return mapped;
 }
 
 const CurrentItemRow = z.object({
@@ -103,21 +107,24 @@ export async function insertImport(
   return IdRow.parse(rows[0]).id;
 }
 
-export async function insertImportRecord(
-  tx: WorkspaceTx,
-  record: {
-    importId: string;
-    position: number;
-    outcome: ImportOutcome;
-    orderId: string | undefined;
-    payload: unknown;
-    errors: readonly FieldError[];
-  },
-): Promise<void> {
+export interface NewImportRecord {
+  position: number;
+  outcome: ImportOutcome;
+  orderId: string | undefined;
+  payload: unknown;
+  errors: readonly FieldError[];
+}
+
+/** Every record of an import, in one insert. */
+export async function insertImportRecords(tx: WorkspaceTx, importId: string, records: readonly NewImportRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  // Parallel arrays, so a record whose payload is JSON null is stored as that, as one insert did.
   await tx.query(sql`
     insert into ordering.import_record (import_id, position, outcome, order_id, payload, errors)
-    values (${record.importId}, ${record.position}, ${record.outcome}, ${record.orderId ?? null},
-            ${json(record.payload)}::jsonb, ${json(record.errors)}::jsonb)
+    select ${importId}, r.position, r.outcome, r.order_id, r.payload, r.errors
+    from unnest(${records.map((r) => r.position)}::int[], ${records.map((r) => r.outcome)}::text[],
+                ${records.map((r) => r.orderId ?? null)}::uuid[], ${records.map((r) => json(r.payload))}::jsonb[],
+                ${records.map((r) => json(r.errors))}::jsonb[]) as r(position, outcome, order_id, payload, errors)
   `);
 }
 
