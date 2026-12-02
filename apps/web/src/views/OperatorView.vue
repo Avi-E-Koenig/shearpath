@@ -14,7 +14,7 @@ import { loadJob, loadJobs, loadOrders, locationId, releasedSheets, shortId, typ
 
 type LineageT = z.infer<typeof OrderLineage>;
 
-const jobs = useLiveResource(async () => (await loadJobs()).filter((job) => job.status === 'released'), () => []);
+const jobs = useLiveResource(async () => (await loadJobs()).filter((job) => job.status === 'released'), () => ['jobs']);
 const selected = ref<string>();
 const action = useAction();
 
@@ -95,9 +95,6 @@ async function reportFold(partGroupId: string, quantity: number) {
     <h2 id="work-heading">
       Released jobs
     </h2>
-    <button @click="jobs.reload()">
-      Refresh
-    </button>
     <ul>
       <li
         v-for="job in jobs.data.value ?? []"

@@ -15,10 +15,13 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   test.setTimeout(90_000);
   const planner = await context.newPage();
   const warehouse = await context.newPage();
+  const station = await context.newPage();
   await planner.goto('/');
   await warehouse.goto('/');
+  await station.goto('/');
   await warehouse.getByLabel('Role').selectOption('warehouse');
-  for (const page of [planner, warehouse]) await expect(page.getByTestId('live-status')).toHaveText('live');
+  await station.getByLabel('Role').selectOption('operator');
+  for (const page of [planner, warehouse, station]) await expect(page.getByTestId('live-status')).toHaveText('live');
 
   // Step 1: intake in the warehouse tab reaches the planner's lot list live.
   const before = new Set((await lotsOf(warehouse)).map((lot) => lot.id));
@@ -50,6 +53,10 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await job.locator('tr[data-source="precomputed"]').getByRole('button', { name: 'Release' }).click();
   await expect(job).toContainText('Reservation: reserved');
   const jobName = ((await job.getByRole('heading').first().textContent()) ?? '').match(/Job (\w+)/)![1]!;
+
+  // The operator's tab, open since before the job existed, lists it live once released.
+  await expect(station.getByRole('button', { name: `Job ${jobName}` })).toBeVisible();
+  await station.close();
 
   // Step 4: the warehouse sees the release live, issues the sheets and receives them.
   const released = warehouse.getByRole('region', { name: 'Released jobs' }).locator('li', { hasText: `Job ${jobName}` });

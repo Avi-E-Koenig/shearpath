@@ -14,9 +14,14 @@ describe('live topics (ADR 0013)', () => {
 
   it('sends orders to orders, and a job’s solves, candidates and release to the job', () => {
     expect(liveTopics('OrderApproved', { orderId: 'x' })).toEqual(['orders']);
-    for (const type of ['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased']) {
+    for (const type of ['SolveRequested', 'SolveFailed', 'LayoutCandidateReady']) {
       expect(liveTopics(type, { cuttingJobId })).toEqual([`job:${cuttingJobId}`]);
     }
+  });
+
+  it('sends a job created or released to `jobs` as well, which every role may follow', () => {
+    for (const type of ['CuttingJobCreated', 'LayoutReleased']) expect(liveTopics(type, { cuttingJobId })).toEqual(['jobs', `job:${cuttingJobId}`]);
+    for (const role of ['planner', 'warehouse', 'operator', 'supervisor'] as const) expect(maySubscribe(role, 'jobs')).toBe(true);
   });
 
   it('sends a retired workspace to `workspace`, which every role may follow', () => {
