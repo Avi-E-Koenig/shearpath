@@ -1,4 +1,4 @@
-import { json, sql, type WorkspaceTx } from '@shearpath/platform';
+import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
 import type { FieldError, ValidOrderItem } from '../domain/import-validation.ts';
 
@@ -6,7 +6,6 @@ import type { FieldError, ValidOrderItem } from '../domain/import-validation.ts'
 // id mapping. Rows parsed with zod; workspace_id comes from the transaction's workspace.
 
 const IdRow = z.object({ id: z.uuid() });
-const Timestamp = z.coerce.date().transform((date) => date.toISOString());
 const Millimetres = z.coerce.number(); // numeric arrives as text
 
 export type ImportOutcome = 'imported' | 'duplicate' | 'rejected';

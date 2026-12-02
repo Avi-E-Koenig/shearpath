@@ -1,5 +1,5 @@
 import * as contracts from '@shearpath/contracts';
-import { json, sql, type Transaction, type WorkspaceTx } from '@shearpath/platform';
+import { json, sql, Timestamp, type Transaction, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
 import type { SolveInstance, SolveSettings, StopReason } from '../domain/solve.ts';
 
@@ -8,7 +8,6 @@ import type { SolveInstance, SolveSettings, StopReason } from '../domain/solve.t
 // workspace's queue even inside a workspace's transaction, so every statement on the queue that
 // the worker runs names the workspace itself.
 
-const Timestamp = z.coerce.date().transform((date) => date.toISOString());
 const absentIfNull = <T extends z.ZodType>(schema: T) => schema.nullable().transform((value) => value ?? undefined);
 
 const SettingsRow = contracts.SolveSettings;
