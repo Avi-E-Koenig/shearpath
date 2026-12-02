@@ -2,6 +2,7 @@ import { type BeforeApplicationShutdown, Inject, Logger } from '@nestjs/common';
 import { ConnectedSocket, MessageBody, type OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import { LiveRefusal, MAX_REPLAY, maySubscribe, type SubscribeReply, SubscribeRequest, type UnsubscribeReply, UnsubscribeRequest } from '@shearpath/contracts';
 import { type Database, liveRoom, readInWorkspace, readReplay, WorkspaceId, workspaceStatus } from '@shearpath/platform';
+import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { DATABASE } from '../database.ts';
 import { WORKSPACE_COOKIE } from '../http/workspace.ts';
@@ -45,13 +46,34 @@ export function handshakeWorkspace(cookieHeader: string | undefined): WorkspaceI
 }
 
 /**
+ * Whether a handshake comes from the web app's own origin. WebSocket upgrades skip CORS, so without
+ * this a page on another site of the same registrable domain could open a socket that carries the
+ * SameSite=Lax workspace cookie and read that workspace's live events. The web app and the api share
+ * one origin behind the proxy, which forwards the browser's Host, so the Origin's host must equal it.
+ * Browsers always send Origin on a WebSocket handshake; a client with none (no page to attack from)
+ * is let through.
+ */
+export function sameOrigin(origin: string | undefined, host: string | undefined): boolean {
+  if (origin === undefined) return true;
+  try {
+    return host !== undefined && new URL(origin).host === host.toLowerCase();
+  } catch {
+    return false; // "null" or a malformed Origin: not ours
+  }
+}
+
+/**
  * Live updates (ADR 0013): browsers connect over WebSocket, the connection middleware fixes the
  * workspace from the session cookie, and `subscribe` joins a workspace-and-topic room the demo
  * role may see, then fixes the boundary and replays the topic from the client's cursor up to it.
  * The order matters: joining first means an event numbered after the boundary arrives live.
  * Events themselves come only from `events`, through the adapter.
  */
-@WebSocketGateway({ transports: ['websocket'] })
+@WebSocketGateway({
+  transports: ['websocket'],
+  allowRequest: (request: IncomingMessage, callback: (error: string | null | undefined, success: boolean) => void) =>
+    callback(null, sameOrigin(request.headers.origin, request.headers.host)),
+})
 export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
   private readonly logger = new Logger(LiveGateway.name);
   private server?: Server;

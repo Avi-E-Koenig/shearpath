@@ -51,11 +51,14 @@ afterAll(async () => {
 });
 
 /** A browser stand-in with the workspace cookie, collecting live envelopes. */
-function browser(cookieWorkspace: string | null = workspace) {
+function browser(cookieWorkspace: string | null = workspace, origin?: string) {
   const socket = connectClient(url, {
     transports: ['websocket'],
     reconnection: false,
-    extraHeaders: cookieWorkspace !== null ? { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` } : {},
+    extraHeaders: {
+      ...(cookieWorkspace !== null && { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` }),
+      ...(origin !== undefined && { origin }),
+    },
   });
   sockets.push(socket);
   const live: LiveEnvelope[] = [];
@@ -86,6 +89,12 @@ describe('connecting (ADR 0013, ADR 0015)', () => {
   it('refuses a socket without a workspace cookie, or with an unknown workspace', async () => {
     await expect(browser(null).connected).rejects.toThrow('workspace-required');
     await expect(browser(randomUUID()).connected).rejects.toThrow('workspace-required');
+  });
+
+  it("refuses a handshake from another site's page, and accepts one from the app's own origin", async () => {
+    await expect(browser(workspace, 'http://other.example').connected).rejects.toThrow();
+    await expect(browser(workspace, 'null').connected).rejects.toThrow();
+    await expect(browser(workspace, new URL(url).origin).connected).resolves.toBeUndefined();
   });
 
   it('refuses a malformed workspace cookie as missing', async () => {
