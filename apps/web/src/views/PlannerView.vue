@@ -14,7 +14,7 @@ const orders = useLiveResource(loadOrders, () => ['orders']);
 const lots = useLiveResource(loadLots, () => ['stock']);
 const profiles = useLiveResource(() => get<{ id: string; name: string; revision: number }[]>('/planning/cutting-profiles'), () => []);
 const selected = ref<string>();
-const jobs = useLiveResource(loadJobs, () => (selected.value ? [`job:${selected.value}`] : []));
+const jobs = useLiveResource(loadJobs, () => (selected.value ? ['jobs', `job:${selected.value}`] : ['jobs']));
 const action = useAction();
 
 /** The two-order scenario's orders, with fresh upstream ids so the demo can run again. */
