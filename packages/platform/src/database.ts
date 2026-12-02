@@ -96,10 +96,12 @@ const BEGIN: Record<TransactionMode, string> = {
 /** A node-postgres pool with transactions (ADR 0018). */
 export class Database implements Queryable {
   readonly #pool: pg.Pool;
+  readonly #config?: DatabaseConfig;
   #ended?: Promise<void>;
 
-  constructor(pool: pg.Pool) {
+  constructor(pool: pg.Pool, config?: DatabaseConfig) {
     this.#pool = pool;
+    this.#config = config;
   }
 
   async query<R extends object = Record<string, unknown>>(query: SqlQuery): Promise<R[]> {
@@ -109,6 +111,18 @@ export class Database implements Queryable {
   /** The node-postgres pool itself, for a library that takes one: the Socket.IO adapter (ADR 0013). */
   get pool(): pg.Pool {
     return this.#pool;
+  }
+
+  /**
+   * A new pool of `max` connections to the same database as the same role, for work that must not
+   * take this pool's connections: the Socket.IO adapter's listener and heartbeats (ADR 0013). Its
+   * owner ends it.
+   */
+  separatePool(max: number, onIdleError: (error: Error) => void): pg.Pool {
+    if (!this.#config) throw new Error('this database was opened without its config');
+    const pool = new pg.Pool({ ...this.#config, max });
+    pool.on('error', onIdleError);
+    return pool;
   }
 
   /**
@@ -157,7 +171,7 @@ export interface ConnectOptions {
 export function connect(config: DatabaseConfig, options: ConnectOptions = {}): Database {
   const pool = new pg.Pool({ ...config, max: options.max ?? 5 });
   pool.on('error', options.onIdleError ?? ((error) => console.error(`idle database connection lost: ${error.message}`)));
-  return new Database(pool);
+  return new Database(pool, config);
 }
 
 /** The build's recorded set, written with db/schema.sql by `pnpm db:snapshot` (ADR 0019). */
