@@ -9,12 +9,13 @@ import {
   insertItemRevision,
   insertFirstItemRevision,
   insertImport,
-  insertImportRecord,
+  insertImportRecords,
+  type NewImportRecord,
   insertMapping,
   insertOrder,
   insertOrderRevision,
   type ProposedItem,
-  selectMappedOrder,
+  selectMappedOrders,
   selectOrderForRevision,
   selectOrderStatus,
   selectRevision,
@@ -81,8 +82,14 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders, ports
   // Decide every record first, so the import is written once with its counts.
   const decided: Decided[] = [];
   const seen = new Set<string>();
-  for (const record of command.orders) {
-    const validation = validateOrderRecord(record);
+  const validations = command.orders.map((record) => validateOrderRecord(record));
+  // Every order this import names, looked up at once.
+  const known = await selectMappedOrders(tx, {
+    sourceSystem: command.sourceSystem,
+    sourceOrderIds: [...new Set(validations.flatMap((validation) => (validation.ok ? [validation.order.sourceOrderId] : [])))],
+  });
+  for (const [index, record] of command.orders.entries()) {
+    const validation = validations[index]!;
     if (!validation.ok) {
       decided.push({ outcome: 'rejected', errors: validation.errors, source: sourceIds(record) });
       continue;
@@ -104,7 +111,7 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders, ports
     }
     seen.add(order.sourceOrderId);
 
-    const mapped = await selectMappedOrder(tx, { sourceSystem: command.sourceSystem, sourceOrderId: order.sourceOrderId });
+    const mapped = known.get(order.sourceOrderId);
     if (mapped?.sourceRevisions.includes(order.sourceRevision)) {
       decided.push({ outcome: 'duplicate', orderId: mapped.orderId, order });
     } else if (mapped) {
@@ -134,17 +141,18 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders, ports
   });
 
   const records: ImportRecordResult[] = [];
+  const stored: NewImportRecord[] = [];
   for (const [position, record] of decided.entries()) {
     const payload = command.orders[position];
     if (record.outcome === 'rejected') {
-      await insertImportRecord(tx, { importId, position, outcome: 'rejected', orderId: undefined, payload, errors: record.errors });
+      stored.push({ position, outcome: 'rejected', orderId: undefined, payload, errors: record.errors });
       records.push({ position, ...record.source, outcome: 'rejected', errors: record.errors });
       continue;
     }
     if (record.outcome === 'revised') {
       const { order, revision } = record;
       await createRevision(tx, ports, command.sourceSystem, importId, order, revision);
-      await insertImportRecord(tx, { importId, position, outcome: 'imported', orderId: revision.orderId, payload, errors: [] });
+      stored.push({ position, outcome: 'imported', orderId: revision.orderId, payload, errors: [] });
       records.push({
         position,
         sourceOrderId: order.sourceOrderId,
@@ -160,7 +168,7 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders, ports
     const orderId =
       record.outcome === 'duplicate' ? record.orderId : await createOrder(tx, command.sourceSystem, importId, order);
     const errors = record.outcome === 'imported' ? record.errors : [];
-    await insertImportRecord(tx, { importId, position, outcome: record.outcome, orderId, payload, errors });
+    stored.push({ position, outcome: record.outcome, orderId, payload, errors });
     records.push({
       position,
       sourceOrderId: order.sourceOrderId,
@@ -170,6 +178,7 @@ export async function importOrders(tx: WorkspaceTx, command: ImportOrders, ports
       errors,
     });
   }
+  await insertImportRecords(tx, importId, stored);
   return { importId, records };
 }
 
