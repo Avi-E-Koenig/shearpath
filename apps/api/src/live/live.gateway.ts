@@ -16,6 +16,8 @@ type LiveSocket = Socket<
     workspaceId: WorkspaceId;
     /** Per room, the latest subscribe or unsubscribe: a failed subscribe leaves only if it is still the latest. */
     rooms?: Map<string, number>;
+    /** The workspace status read in flight, shared by the subscribes that arrive while it runs. */
+    statusCheck?: Promise<Awaited<ReturnType<typeof workspaceStatus>>>;
   }
 >;
 
@@ -131,10 +133,13 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     if (!maySubscribe(role, topic)) return { outcome: 'forbidden' };
     const { workspaceId } = socket.data;
     // Retired since this socket connected (a demo reset): drop it. It reconnects, is refused with
-    // workspace-retired, and rejoins the new workspace (ADR 0015).
+    // workspace-retired, and rejoins the new workspace (ADR 0015). A role switch resubscribes every
+    // topic at once: those subscribes share one read, while a later subscribe reads again.
     let status: Awaited<ReturnType<typeof workspaceStatus>>;
     try {
-      status = await workspaceStatus(this.db, workspaceId);
+      status = await (socket.data.statusCheck ??= workspaceStatus(this.db, workspaceId).finally(() => {
+        socket.data.statusCheck = undefined;
+      }));
     } catch (error) {
       this.logger.warn(`subscribe to ${topic}: workspace check failed: ${String(error)}`);
       return { outcome: 'unavailable' };
