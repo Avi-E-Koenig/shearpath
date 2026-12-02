@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { event } from '@shearpath/contracts';
 import { getLot } from '@shearpath/inventory';
 import { itemsForPlanning } from '@shearpath/ordering';
-import { type Database, DomainRefusal, inUnitOfWork, recordEvent, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from '@shearpath/platform';
+import { type Database, refuse, inUnitOfWork, recordEvent, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from '@shearpath/platform';
 import { type Certificate, CertificateFormatError, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
 import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, solveSettings, type StopReason } from '../domain/solve.ts';
 import { insertCandidate, selectCuttingJob, selectCuttingProfile, selectWorkOrders } from '../infrastructure/planning-sql.ts';
@@ -23,9 +23,6 @@ import {
 // any command does. The rest is the solver worker's side of the queue: it runs as shearpath_solver,
 // opens its own transactions, and settles a job only while its attempt token is the current one.
 
-const refuse = (status: number, code: string, detail: string): never => {
-  throw new DomainRefusal({ status, code, detail });
-};
 
 /**
  * Queues a live solve of a draft cutting job (demo step 3's "re-solve"). The job snapshots the

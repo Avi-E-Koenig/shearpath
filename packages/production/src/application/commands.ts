@@ -2,7 +2,7 @@ import { event } from '@shearpath/contracts';
 import { unresolvedTasksFor } from '@shearpath/coordination';
 import { getLot, getReservation } from '@shearpath/inventory';
 import { getCuttingJob } from '@shearpath/planning';
-import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
+import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createStockItem, findLocation, findTransfer, type LocationType, post } from '@shearpath/stock-ledger';
 import { cutReportMismatches, type CutPlan } from '../domain/cut-report.ts';
 import {
@@ -42,9 +42,6 @@ export interface CutReported {
   readonly scrapStrips: number;
 }
 
-const refuse = (status: number, code: string, detail: string): never => {
-  throw new DomainRefusal({ status, code, detail });
-};
 
 async function locationOf(tx: WorkspaceTx, id: string, type: LocationType, role: string) {
   const location = (await findLocation(tx, id)) ?? refuse(404, 'location-not-found', `no such location for the ${role}`);
