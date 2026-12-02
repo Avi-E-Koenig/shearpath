@@ -107,6 +107,11 @@ describe('connecting (ADR 0013, ADR 0015)', () => {
     await expect(browser(retired).connected).rejects.toThrow('workspace-retired');
   });
 
+  it("listens on a pool of its own, holding none of the connections REST and replays share", () => {
+    expect(app.get(LiveLink).listening).toBe(true);
+    expect(appPool.pool.totalCount - appPool.pool.idleCount).toBe(0);
+  });
+
   it('accepts a socket in an active workspace', async () => {
     await expect(browser().connected).resolves.toBeUndefined();
     expect((await request(app.getHttpServer()).get('/api/v1/health')).status).toBe(200);
