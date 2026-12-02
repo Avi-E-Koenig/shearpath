@@ -213,6 +213,23 @@ describe('subscribing', () => {
 });
 
 describe('a demo reset (ADR 0015)', () => {
+  it("checks the workspace once for a burst of subscribes, as a role switch sends, and again for a later one", async () => {
+    const topics = ['stock', 'orders', 'coordination'] as const;
+    const reads = vi.spyOn(appPool, 'transaction');
+    const one = browser();
+    await one.connected;
+    reads.mockClear();
+    for (const topic of topics) await one.subscribe({ topic, cursor: 0, role: 'planner' });
+    const apart = reads.mock.calls.length;
+
+    const burst = browser();
+    await burst.connected;
+    reads.mockClear();
+    await Promise.all(topics.map((topic) => burst.subscribe({ topic, cursor: 0, role: 'planner' })));
+    expect(reads.mock.calls.length).toBe(apart - (topics.length - 1));
+    reads.mockRestore();
+  });
+
   it('tells a connected socket its workspace was retired, then drops it and refuses it', async () => {
     const doomed = await scratch.workspace(db);
     const { connected, subscribe, live, socket } = browser(doomed);
