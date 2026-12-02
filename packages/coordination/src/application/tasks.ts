@@ -68,6 +68,9 @@ export async function resolveTask(tx: WorkspaceTx, command: { taskId: string; by
 /** One task, for its detail view. */
 export const getTask = (tx: WorkspaceTx, taskId: string): Promise<Task> => taskOrRefuse(tx, taskId);
 
+/** Every task still open or claimed, for any role, oldest first: what the supervisor watches for stuck work. */
+export const listOpenTasks = (tx: WorkspaceTx): Promise<Task[]> => selectTasks(tx, { unresolved: true });
+
 /** A subject's tasks still open or claimed: how a command learns what must happen first. */
 export const unresolvedTasksFor = (tx: WorkspaceTx, subject: Subject): Promise<Task[]> => selectTasks(tx, { subject });
 

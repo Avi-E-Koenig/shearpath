@@ -108,17 +108,19 @@ export type Task = z.infer<typeof TaskRow>;
 
 /**
  * Tasks, oldest first: one by id; a role's unresolved ones, narrowed to a station like its alerts
- * (those for the station and those for the role everywhere); or a subject's unresolved ones.
+ * (those for the station and those for the role everywhere); a subject's unresolved ones; or every
+ * unresolved one.
  */
 export async function selectTasks(
   tx: WorkspaceTx,
-  filter: { taskId: string } | { role: Role; stationId?: string } | { subject: Subject },
+  filter: { taskId: string } | { role: Role; stationId?: string } | { subject: Subject } | { unresolved: true },
 ): Promise<Task[]> {
   const taskId = 'taskId' in filter ? filter.taskId : null;
   const role = 'role' in filter ? filter.role : null;
   const stationId = 'role' in filter ? (filter.stationId ?? null) : null;
   const subjectType = 'subject' in filter ? filter.subject.type : null;
   const subjectId = 'subject' in filter ? filter.subject.id : null;
+  const unresolved = 'unresolved' in filter;
   const rows = await tx.query(sql`
     select id, role, station_id as "stationId", kind, json_build_object('type', subject_type, 'id', subject_id) as subject,
            title, details, state, created_at as "createdAt",
@@ -130,6 +132,7 @@ export async function selectTasks(
       and (${role}::text is null or (role = ${role} and state <> 'resolved'
            and (${stationId}::uuid is null or station_id is null or station_id = ${stationId})))
       and (${subjectType}::text is null or (subject_type = ${subjectType} and subject_id = ${subjectId} and state <> 'resolved'))
+      and (not ${unresolved}::boolean or state <> 'resolved')
     order by created_at, id
   `);
   return z.array(TaskRow).parse(rows);

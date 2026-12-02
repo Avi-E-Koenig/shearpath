@@ -521,3 +521,20 @@ export const SurplusDecision = z.object({
   disposition: z.enum(['general_stock']),
   decidedAt: z.iso.datetime({ offset: true }),
 });
+
+/** GET /coordination/tasks: every task still open or claimed, for any role, oldest first: what the supervisor watches. */
+export const OpenTaskList = z.array(Task);
+
+/** One step in an order's history, read from the event that recorded it: what happened, which role did it, and when. */
+export const TimelineEntry = z.object({
+  /** The event's outbox id. */
+  id: z.string(),
+  type: z.string(),
+  /** Who did it: a demo role, or `system` for what no person did (an upstream import, a raised task or alert). */
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor', 'system']),
+  summary: z.string(),
+  occurredAt: z.iso.datetime({ offset: true }),
+});
+
+/** GET /ordering/orders/{id}/timeline: the order's events in the order they were recorded (ADR 0006). */
+export const OrderTimeline = z.object({ orderId: Id, entries: z.array(TimelineEntry) });

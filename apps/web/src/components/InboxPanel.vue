@@ -2,12 +2,14 @@
 // A role's inbox (release B), live on `coordination`: its tasks still open or claimed, oldest
 // first, each claimed by the role's person before anyone acts (changed instructions are
 // acknowledged in one action instead); and its alerts, newest first. A claimed revision exception
-// shows the work order revision it proposes; a claimed surplus task, the planner's decision.
+// shows the work order revision it proposes; a claimed surplus task, the planner's decision. A
+// revision exception also opens its order's timeline, to see what happened before claiming it.
 import type { DemoRole, Inbox } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { get, post } from '../api.ts';
 import { useAction } from '../action.ts';
 import { useLiveResource } from '../live/use-live.ts';
+import OrderTimeline from './OrderTimeline.vue';
 import WorkOrderRevisionPanel from './WorkOrderRevisionPanel.vue';
 
 const props = defineProps<{ role: DemoRole }>();
@@ -88,6 +90,13 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
           :order-item-ids="changedItems(task.details)"
           @released="inbox.reload(); emit('changed')"
         />
+        <details
+          v-if="task.kind === 'order-revision-exception'"
+          class="order-timeline"
+        >
+          <summary>Order timeline</summary>
+          <OrderTimeline :order-id="task.subject.id" />
+        </details>
       </li>
       <li
         v-for="alert in inbox.data.value?.alerts ?? []"

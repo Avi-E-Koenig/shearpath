@@ -91,6 +91,11 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await exception.getByRole('button', { name: 'Claim' }).click();
   await expect(exception).toContainText('claimed by Dana (planner)');
   await expect(planner.getByRole('button', { name: 'Upstream system sends revision (O-101: 8 → 6)' })).toBeDisabled();
+  // The exception's detail shows what happened to the order so far.
+  await exception.getByText('Order timeline').click();
+  const exceptionTimeline = exception.getByRole('list', { name: 'Order timeline' });
+  await expect(exceptionTimeline).toContainText('Revision 2 approved, already in production: 8 → 6');
+  await expect(exceptionTimeline.locator('li[data-type="TaskClaimed"][data-role="planner"]')).toContainText('Dana claimed the revision exception');
 
   // Step 6: the warehouse moves the 8 panels to folding, and the operator folds them.
   const panelsItem = (await balancesAt(warehouse, guillotineOut)).find((balance) => !outBefore.has(balance.itemId) && balance.quantity === 8)!.itemId;
@@ -116,6 +121,12 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(exception).toHaveCount(0);
   await expect(inbox.locator('li[data-kind="surplus-decision"]', { hasText: panels })).toContainText('2 surplus parts held at folding-in');
 
+  // The supervisor, in the warehouse's tab, watches the open tasks of every role and how long each has waited.
+  await warehouse.getByLabel('Role').selectOption('supervisor');
+  const openTasks = warehouse.getByRole('region', { name: 'Open tasks' });
+  await expect(openTasks.locator('tr[data-kind="revision-acknowledgment"]')).toContainText(/operator\s*unclaimed\s*\d+ s/);
+  await expect(openTasks.locator('tr[data-kind="surplus-decision"]')).toContainText('planner');
+
   // Folding sees the changed instructions, and Sam acknowledges them before folding the 6.
   await planner.getByLabel('Role').selectOption('operator');
   const notice = planner.getByRole('region', { name: 'Inbox' }).locator('li[data-kind="revision-acknowledgment"]', { hasText: panels });
@@ -128,6 +139,7 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(machines.getByRole('alert')).toContainText('acknowledges the changed instructions');
   await notice.getByRole('button', { name: 'Acknowledge' }).click();
   await expect(notice).toHaveCount(0);
+  await expect(openTasks.locator('tr[data-kind="revision-acknowledgment"]')).toHaveCount(0);
   await machines.getByRole('button', { name: 'Report fold' }).click();
   await expect(machines.locator('li[data-state="folded"]')).toHaveCount(1);
   await expect(machines).toContainText('6 parts, folded');
@@ -141,6 +153,7 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(surplusTask).toContainText('claimed by Dana (planner)');
   await surplusTask.getByRole('button', { name: 'Keep as general stock' }).click();
   await expect(surplusTask).toHaveCount(0);
+  await expect(openTasks).toContainText('No open tasks.');
 
   // Step 7: the supervisor traces an order back to its lot.
   await planner.getByLabel('Role').selectOption('supervisor');
@@ -148,4 +161,10 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('6 parts folded, at folding-out (6)');
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('2 parts cut, surplus kept as general stock, at folding-in (2)');
   await expect(planner.getByRole('region', { name: `Lineage of ${panels}` })).toContainText('cut from 2 sheets of lot');
+  // Its timeline answers what happened to the two extra panels, each step with its role.
+  const timeline = planner.getByRole('region', { name: `Lineage of ${panels}` }).getByRole('list', { name: 'Order timeline' });
+  await expect(timeline.locator('li[data-type="WorkOrderRevisionReleased"]')).toContainText('planner');
+  await expect(timeline.locator('li[data-type="WorkOrderRevisionReleased"]')).toContainText('8 → 6, 2 parts split off as surplus');
+  await expect(timeline.locator('li[data-role="operator"]', { hasText: 'Changed instructions acknowledged' })).toHaveCount(1);
+  await expect(timeline.locator('li[data-type="SurplusDecided"]')).toContainText('2 surplus parts kept as general stock');
 });

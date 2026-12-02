@@ -1,7 +1,7 @@
 import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getInbox } from '@shearpath/coordination';
+import { claimTask, getInbox } from '@shearpath/coordination';
 import {
   approveOrder,
   approveRevision,
@@ -9,6 +9,7 @@ import {
   importOrders,
   itemsForPlanning,
   listOrders,
+  orderTimeline,
   rejectOrder,
   rejectRevision,
 } from '../../src/index.ts';
@@ -401,5 +402,40 @@ describe('revision approval (Order Approval, Mid-Production Change Story)', () =
     const third = await importFrom([{ ...revision2, sourceRevision: '3', items: [{ ...o101.items[0]!, quantity: 7 }] }]);
     expect(third.records[0]).toMatchObject({ outcome: 'imported', revision: 3 });
     expect((await run((tx) => listOrders(tx)))[0]!.pendingRevision).toMatchObject({ revision: 3, items: [{ quantity: 7, previousQuantity: 8 }] });
+  });
+});
+
+describe('order timeline (Mid-Production Change Story)', () => {
+  it("tells O-101's steps in order, each with its role and time, and leaves out another order's", async () => {
+    const { run, importFrom } = await setUp();
+    const { records } = await importFrom([o101, o102]);
+    const [orderId, otherId] = [records[0]!.orderId!, records[1]!.orderId!];
+    await run((tx) => approveOrder(tx, { orderId, note: 'ok' }));
+    await run((tx) => approveOrder(tx, { orderId: otherId }));
+    planned.add((await run((tx) => listOrders(tx)))[0]!.items[0]!.orderItemId);
+    await importFrom([revision2]);
+    const { taskId } = await run((tx) => approveRevision(tx, { orderId, revision: 2 }, ports));
+    await run((tx) => claimTask(tx, { taskId: taskId!, role: 'planner' }));
+
+    const timeline = await run((tx) => orderTimeline(tx, orderId));
+    expect(timeline.entries.map(({ type, role, summary }) => [type, role, summary])).toEqual([
+      ['OrderImported', 'system', 'Order imported from fictional-erp (1 line)'],
+      ['OrderApproved', 'planner', 'Order approved: “ok”'],
+      ['OrderRevisionImported', 'system', 'Revision 2 imported from fictional-erp: 8 → 6'],
+      ['AlertRaised', 'system', 'Alert to the planner: a revision awaits approval'],
+      ['OrderRevisionApproved', 'planner', 'Revision 2 approved, already in production: 8 → 6'],
+      ['TaskCreated', 'system', 'Task for the planner: revision exception'],
+      ['TaskClaimed', 'planner', 'Dana claimed the revision exception'],
+    ]);
+    const times = timeline.entries.map((entry) => Date.parse(entry.occurredAt));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect((await run((tx) => orderTimeline(tx, otherId))).entries.map((entry) => entry.type)).toEqual(['OrderImported', 'OrderApproved']);
+  });
+
+  it('keeps timelines per workspace, and refuses an order that does not exist', async () => {
+    const { importFrom } = await setUp();
+    const { records } = await importFrom([o101]);
+    const other = await setUp();
+    expect(await refusalOf(other.run((tx) => orderTimeline(tx, records[0]!.orderId!)))).toBe('order-not-found');
   });
 });
