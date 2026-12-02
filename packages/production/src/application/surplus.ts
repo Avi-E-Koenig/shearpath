@@ -1,7 +1,7 @@
 import { event } from '@shearpath/contracts';
 import { resolveTask, unresolvedTasksFor } from '@shearpath/coordination';
 import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
-import { balances, listLocations } from '@shearpath/stock-ledger';
+import { heldAt } from '@shearpath/stock-ledger';
 import {
   type Disposition,
   insertDisposition,
@@ -72,11 +72,6 @@ export interface SurplusGroupView extends SurplusGroup {
 /** Every surplus group, oldest first, with where its parts are and the planner's disposition once decided. */
 export async function listSurplusGroups(tx: WorkspaceTx): Promise<SurplusGroupView[]> {
   const groups = await selectSurplusGroups(tx);
-  const codes = new Map((await listLocations(tx)).map((location) => [location.id, location.code]));
-  const views = [];
-  for (const group of groups) {
-    const held = await balances(tx, { itemId: group.stockItemId });
-    views.push({ ...group, locations: held.map((b) => ({ locationId: b.locationId, code: codes.get(b.locationId)!, quantity: b.quantity })) });
-  }
-  return views;
+  const held = await heldAt(tx, groups.map((group) => group.stockItemId));
+  return groups.map((group) => ({ ...group, locations: held.get(group.stockItemId)! }));
 }

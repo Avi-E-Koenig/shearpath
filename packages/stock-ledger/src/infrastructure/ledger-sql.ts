@@ -115,6 +115,21 @@ export async function selectBalances(tx: WorkspaceTx, filter: { itemId?: string 
   return z.array(BalanceRow).parse(rows);
 }
 
+const HeldRow = z.object({ itemId: z.uuid(), locationId: z.uuid(), code: z.string(), quantity: z.number().int() });
+export type Held = z.infer<typeof HeldRow>;
+
+/** Non-zero balances of these items, with each location's code, in one query. */
+export async function selectHeld(tx: WorkspaceTx, itemIds: readonly string[]): Promise<Held[]> {
+  const rows = await tx.query(sql`
+    select b.item_id as "itemId", b.location_id as "locationId", l.code, b.quantity
+    from ledger.balance b
+    join ledger.location l on l.workspace_id = b.workspace_id and l.id = b.location_id
+    where b.quantity > 0 and b.item_id = any(${itemIds}::uuid[])
+    order by b.item_id, b.location_id
+  `);
+  return z.array(HeldRow).parse(rows);
+}
+
 /** Balances that differ from the sum of their lines; empty when the ledger reconciles (ADR 0002). */
 export async function selectDrift(tx: WorkspaceTx) {
   const rows = await tx.query(sql`

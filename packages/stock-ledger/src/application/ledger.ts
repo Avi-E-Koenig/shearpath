@@ -8,6 +8,7 @@ import {
   insertTxn,
   type Location,
   selectBalances,
+  selectHeld,
   selectDrift,
   selectLocation,
   selectLocations,
@@ -60,6 +61,13 @@ export async function post(
 
 /** Non-zero balances, optionally of one item. */
 export const balances = (tx: WorkspaceTx, filter?: { itemId?: string }): Promise<Balance[]> => selectBalances(tx, filter);
+
+/** Where these items are: their non-zero balances with each location's code, grouped by item, in one read. */
+export async function heldAt(tx: WorkspaceTx, itemIds: readonly string[]): Promise<Map<string, { locationId: string; code: string; quantity: number }[]>> {
+  const held = new Map<string, { locationId: string; code: string; quantity: number }[]>(itemIds.map((id) => [id, []]));
+  for (const { itemId, ...place } of await selectHeld(tx, itemIds)) held.get(itemId)!.push(place);
+  return held;
+}
 
 /** Balances that don't match a replay of their lines. Empty means the ledger reconciles. */
 export const drift = (tx: WorkspaceTx) => selectDrift(tx);

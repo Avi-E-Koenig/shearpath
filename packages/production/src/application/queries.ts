@@ -1,7 +1,7 @@
 import { getLot } from '@shearpath/inventory';
 import { findOrders } from '@shearpath/ordering';
 import { refuse, type WorkspaceTx } from '@shearpath/platform';
-import { balances, listLocations } from '@shearpath/stock-ledger';
+import { heldAt } from '@shearpath/stock-ledger';
 import { selectCutSources, selectGroupsOfItems } from '../infrastructure/production-sql.ts';
 
 // Production's queries: read-only, over Production's rows and the published APIs of Ordering,
@@ -56,7 +56,7 @@ export async function orderLineage(tx: WorkspaceTx, filter: { sourceOrderId: str
   const order = orders[0]!;
   const groups = await selectGroupsOfItems(tx, order.items.map((item) => item.orderItemId));
   const sources = await selectCutSources(tx, groups.map((group) => group.partGroupId));
-  const codes = new Map((await listLocations(tx)).map((location) => [location.id, location.code]));
+  const held = await heldAt(tx, groups.map((group) => group.stockItemId));
   const lots = new Map<string, NonNullable<Awaited<ReturnType<typeof getLot>>>>();
   for (const lotId of new Set(sources.map((source) => source.lotId))) {
     const lot = await getLot(tx, lotId);
@@ -69,7 +69,6 @@ export async function orderLineage(tx: WorkspaceTx, filter: { sourceOrderId: str
     const own = groups.filter((group) => group.orderItemId === item.orderItemId);
     const partGroups = [];
     for (const group of own) {
-      const held = await balances(tx, { itemId: group.stockItemId });
       partGroups.push({
         partGroupId: group.partGroupId,
         workOrderId: group.workOrderId,
@@ -81,7 +80,7 @@ export async function orderLineage(tx: WorkspaceTx, filter: { sourceOrderId: str
         operation: group.operation,
         reportedAt: group.reportedAt,
         madeFrom: group.madeFrom,
-        locations: held.map((b) => ({ locationId: b.locationId, code: codes.get(b.locationId)!, quantity: b.quantity })),
+        locations: held.get(group.stockItemId)!,
       });
     }
     const cuts = new Map<string, OrderLineage['items'][number]['cuts'][number]>();
