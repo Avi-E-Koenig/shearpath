@@ -1,7 +1,7 @@
 import { event } from '@shearpath/contracts';
 import { getLot, reserve } from '@shearpath/inventory';
 import { itemsForPlanning } from '@shearpath/ordering';
-import { DomainRefusal, type Refusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
+import { DomainRefusal, refuse, type Refusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { type LayoutInstance, precomputedLayout, validateLayout } from '@shearpath/solver-adapter';
 import { materialMismatch, ROUTES, type RouteName } from '../domain/routes.ts';
 import {
@@ -45,9 +45,6 @@ export interface CreatedCuttingJob {
   readonly candidates: { candidateId: string; source: 'precomputed' | 'solver'; sheets: number }[];
 }
 
-const refuse = (status: number, code: string, detail: string): never => {
-  throw new DomainRefusal({ status, code, detail });
-};
 
 /**
  * Demo step 3: a cutting job for accepted order items, cut from one lot under one profile. Each

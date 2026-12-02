@@ -1,4 +1,4 @@
-import { json, sql, type WorkspaceTx } from '@shearpath/platform';
+import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
 import { Operation } from '@shearpath/contracts';
 import { z } from 'zod';
 
@@ -120,7 +120,6 @@ export async function selectPartGroup(tx: WorkspaceTx, id: string): Promise<Part
   return rows[0] && PartGroupRow.parse(rows[0]);
 }
 
-const Timestamp = z.coerce.date().transform((date) => date.toISOString());
 
 const TracedGroupRow = z.object({
   partGroupId: z.uuid(),

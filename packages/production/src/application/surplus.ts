@@ -1,6 +1,6 @@
 import { event } from '@shearpath/contracts';
 import { resolveTask, unresolvedTasksFor } from '@shearpath/coordination';
-import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
+import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { heldAt } from '@shearpath/stock-ledger';
 import {
   type Disposition,
@@ -16,9 +16,6 @@ import {
 // stock moves, the cut report is untouched, and the group keeps its lineage and the order item it
 // was originally made for.
 
-const refuse = (status: number, code: string, detail: string): never => {
-  throw new DomainRefusal({ status, code, detail });
-};
 
 export interface DecideSurplus {
   readonly partGroupId: string;

@@ -1,6 +1,7 @@
 import type { Refusal } from '@shearpath/platform';
-import { json, sql, type WorkspaceTx } from '@shearpath/platform';
-import type { Certificate, Layout } from '@shearpath/solver-adapter';
+import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
+import { Layout } from '@shearpath/contracts';
+import type { Certificate, Layout as SolverLayout } from '@shearpath/solver-adapter';
 import { z } from 'zod';
 import type { Operation } from '../domain/routes.ts';
 
@@ -8,7 +9,6 @@ import type { Operation } from '../domain/routes.ts';
 // candidates. Rows parsed with zod; workspace_id comes from the transaction's workspace.
 
 const IdRow = z.object({ id: z.uuid() });
-const Timestamp = z.coerce.date().transform((date) => date.toISOString());
 const Decimal = z.coerce.number(); // numeric arrives as text
 const absentIfNull = <T extends z.ZodType>(schema: T) => schema.nullable().transform((value) => value ?? undefined);
 
@@ -95,7 +95,7 @@ export async function insertCandidate(
     source: 'precomputed' | 'solver';
     solverCommit: string;
     certificate: Certificate;
-    layout: Layout;
+    layout: SolverLayout;
   },
 ): Promise<string> {
   const rows = await tx.query(sql`
@@ -168,16 +168,8 @@ export async function recordReservation(
   `);
 }
 
-const Rect = { xMm: z.number(), yMm: z.number(), widthMm: z.number(), lengthMm: z.number() };
-/** A stored layout, as validation read it from the certificate (solver-adapter's Layout). */
-const LayoutRow = z.object({
-  sheets: z.array(
-    z.object({
-      placements: z.array(z.object({ itemId: z.string(), ...Rect, rotated: z.boolean() })),
-      waste: z.array(z.object(Rect)),
-    }),
-  ),
-});
+/** A stored layout, as validation read it from the certificate (solver-adapter's Layout), parsed with contracts' Layout schema. */
+const LayoutRow = Layout;
 
 const CandidateRow = z.object({
   id: z.uuid(),

@@ -1,4 +1,4 @@
-import { json, sql, type WorkspaceTx } from '@shearpath/platform';
+import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
 
 // Coordination's SQL (ADR 0018): alerts. Rows parsed with zod; workspace_id comes from the
@@ -86,7 +86,6 @@ export async function insertTask(tx: WorkspaceTx, task: NewTask): Promise<string
 }
 
 const absent = <T extends z.ZodType>(schema: T) => schema.nullable().transform((value) => value ?? undefined);
-const Timestamp = z.coerce.date().transform((date) => date.toISOString());
 const RoleEnum = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
 
 const TaskRow = z.object({

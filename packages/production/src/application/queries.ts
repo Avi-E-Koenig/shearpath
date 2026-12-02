@@ -1,6 +1,6 @@
 import { getLot } from '@shearpath/inventory';
 import { findOrders } from '@shearpath/ordering';
-import { DomainRefusal, type WorkspaceTx } from '@shearpath/platform';
+import { refuse, type WorkspaceTx } from '@shearpath/platform';
 import { heldAt } from '@shearpath/stock-ledger';
 import { selectCutSources, selectGroupsOfItems } from '../infrastructure/production-sql.ts';
 
@@ -40,9 +40,6 @@ export interface OrderLineage {
   }[];
 }
 
-const refuse = (status: number, code: string, detail: string): never => {
-  throw new DomainRefusal({ status, code, detail });
-};
 
 /**
  * Demo step 7: an order traced from its parts back to the sheets they came from (Lineage). For each
