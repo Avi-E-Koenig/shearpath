@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { approveOrder, approveRevision, getImport, importOrders, listOrders, rejectOrder, rejectRevision } from '@shearpath/ordering';
+import { approveOrder, approveRevision, getImport, importOrders, listOrders, orderTimeline, rejectOrder, rejectRevision } from '@shearpath/ordering';
 import { plannedOrderItems } from '@shearpath/planning';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
@@ -15,6 +15,7 @@ import {
   ImportOrdersResponse,
   OrderImport,
   OrderList,
+  OrderTimeline,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
@@ -136,5 +137,17 @@ export class OrderingController {
   @ZodSerializerDto(OrderImport)
   importStatus(@Workspace() workspaceId: WorkspaceId, @Param('id', ParseUUIDPipe) importId: string): Promise<OrderImport> {
     return runQuery(this.db, workspaceId, (tx) => getImport(tx, importId));
+  }
+
+  /**
+   * The order's timeline: every step recorded about it (import, approval, planning, production,
+   * revisions and their tasks), each with what happened, which role did it and when, oldest first.
+   */
+  @Get('orders/:id/timeline')
+  @ApiOkResponse({ type: OrderTimeline })
+  @ApiProblems(404)
+  @ZodSerializerDto(OrderTimeline)
+  timeline(@Workspace() workspaceId: WorkspaceId, @Param('id', ParseUUIDPipe) orderId: string): Promise<OrderTimeline> {
+    return runQuery(this.db, workspaceId, (tx) => orderTimeline(tx, orderId));
   }
 }

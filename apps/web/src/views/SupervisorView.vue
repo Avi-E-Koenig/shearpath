@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// The supervisor (demo step 7): watches orders and stock live, and traces an order from its parts,
-// wherever they are now, back to the sheets they came from.
+// The supervisor (demo step 7): watches orders, open tasks and stock live, and traces an order from
+// its parts, wherever they are now, back to the sheets they came from, with its timeline.
 import type { OrderLineage } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { ref } from 'vue';
 import { get } from '../api.ts';
 import { useAction } from '../action.ts';
 import BalancesTable from '../components/BalancesTable.vue';
+import OpenTasks from '../components/OpenTasks.vue';
+import OrderTimeline from '../components/OrderTimeline.vue';
 import { useLiveResource } from '../live/use-live.ts';
 import { loadOrders, shortId } from '../plant.ts';
 
@@ -58,6 +60,8 @@ const surplusNote = (group: { surplus: boolean; disposition?: string }) =>
     </table>
   </section>
 
+  <OpenTasks />
+
   <section
     v-if="lineage"
     aria-labelledby="lineage-heading"
@@ -89,6 +93,8 @@ const surplusNote = (group: { surplus: boolean; disposition?: string }) =>
         </li>
       </ul>
     </div>
+    <h3>Timeline</h3>
+    <OrderTimeline :order-id="lineage.order.orderId" />
   </section>
   <p
     v-if="action.error.value"

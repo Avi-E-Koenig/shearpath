@@ -14,5 +14,6 @@ export {
   rejectRevision,
 } from './application/commands.ts';
 export { findOrders, getImport, itemsForPlanning, listOrders } from './application/queries.ts';
+export { orderTimeline } from './application/timeline.ts';
 export { type FieldError, validateOrderRecord } from './domain/import-validation.ts';
 export { type Import, type ImportRecord, type Order, type PlannableItem } from './infrastructure/orders-sql.ts';

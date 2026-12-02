@@ -29,10 +29,12 @@ export class ImportOrdersResponse extends createZodDto(contracts.ImportOrdersRes
 export class OrderImport extends createZodDto(contracts.OrderImport) {}
 export class Order extends createZodDto(contracts.Order) {}
 export class OrderList extends createZodDto(contracts.OrderList) {}
+export class OrderTimeline extends createZodDto(contracts.OrderTimeline) {}
 export class InboxQuery extends createZodDto(contracts.InboxQuery) {}
 export class Alert extends createZodDto(contracts.Alert) {}
 export class Inbox extends createZodDto(contracts.Inbox) {}
 export class Task extends createZodDto(contracts.Task) {}
+export class OpenTaskList extends createZodDto(contracts.OpenTaskList) {}
 export class ClaimTaskRequest extends createZodDto(contracts.ClaimTaskRequest) {}
 export class DecideRevisionResponse extends createZodDto(contracts.DecideRevisionResponse) {}
 export class WorkOrderRevisionProposalQuery extends createZodDto(contracts.WorkOrderRevisionProposalQuery) {}

@@ -1,11 +1,11 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { acknowledgeTask, claimTask, getInbox } from '@shearpath/coordination';
+import { acknowledgeTask, claimTask, getInbox, listOpenTasks } from '@shearpath/coordination';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
-import { ApiProblems, ClaimTaskRequest, Inbox, InboxQuery, Task } from '../http/dtos.ts';
+import { ApiProblems, ClaimTaskRequest, Inbox, InboxQuery, OpenTaskList, Task } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
 
@@ -26,6 +26,14 @@ export class CoordinationController {
   @ZodSerializerDto(Inbox)
   inbox(@Workspace() workspaceId: WorkspaceId, @Query() query: InboxQuery): Promise<Inbox> {
     return runQuery(this.db, workspaceId, (tx) => getInbox(tx, query));
+  }
+
+  /** Every task still open or claimed, for any role, oldest first: the supervisor sees how long each has waited. */
+  @Get('tasks')
+  @ApiOkResponse({ type: OpenTaskList })
+  @ZodSerializerDto(OpenTaskList)
+  openTasks(@Workspace() workspaceId: WorkspaceId): Promise<OpenTaskList> {
+    return runQuery(this.db, workspaceId, listOpenTasks);
   }
 
   /**
