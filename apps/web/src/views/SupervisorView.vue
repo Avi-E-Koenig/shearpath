@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// The supervisor (demo step 7): watches orders and stock live, and traces an order from its parts,
-// wherever they are now, back to the sheets they came from.
+// The supervisor (demo step 7): watches orders, open tasks and stock live, and traces an order from
+// its parts, wherever they are now, back to the sheets they came from, with its timeline.
 import type { OrderLineage } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { ref } from 'vue';
 import { get } from '../api.ts';
 import { useAction } from '../action.ts';
 import BalancesTable from '../components/BalancesTable.vue';
+import OpenTasks from '../components/OpenTasks.vue';
+import OrderTimeline from '../components/OrderTimeline.vue';
 import { useLiveResource } from '../live/use-live.ts';
 import { loadOrders, shortId } from '../plant.ts';
 
@@ -21,6 +23,10 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
     get<LineageT>(`/production/lineage?order=${encodeURIComponent(sourceOrderId)}&sourceSystem=${encodeURIComponent(sourceSystem)}`),
   );
 }
+
+/** Surplus parts (Output Variance): awaiting the planner, or kept as general stock, out of the order's demand. */
+const surplusNote = (group: { surplus: boolean; disposition?: string }) =>
+  group.disposition === 'general_stock' ? ', surplus kept as general stock' : group.surplus ? ', surplus awaiting the planner' : '';
 </script>
 
 <template>
@@ -54,6 +60,8 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
     </table>
   </section>
 
+  <OpenTasks />
+
   <section
     v-if="lineage"
     aria-labelledby="lineage-heading"
@@ -71,7 +79,7 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
           v-for="group in item.partGroups"
           :key="group.partGroupId"
         >
-          {{ group.pieces }} parts {{ group.state }},
+          {{ group.pieces }} parts {{ group.state }}{{ surplusNote(group) }},
           {{ group.locations.length ? `at ${group.locations.map((l) => `${l.code} (${l.quantity})`).join(', ')}` : 'used up by the next operation' }}
         </li>
         <li
@@ -85,6 +93,8 @@ async function trace(sourceOrderId: string, sourceSystem: string) {
         </li>
       </ul>
     </div>
+    <h3>Timeline</h3>
+    <OrderTimeline :order-id="lineage.order.orderId" />
   </section>
   <p
     v-if="action.error.value"

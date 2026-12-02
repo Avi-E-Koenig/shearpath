@@ -9,8 +9,17 @@ export {
   releaseCuttingJob,
   type ReservationState,
   reserveForCuttingJob,
+  reviseWorkOrder,
 } from './application/commands.ts';
-export { type CuttingJob, getCuttingJob, listCuttingJobs, listCuttingProfiles } from './application/queries.ts';
+export {
+  type CuttingJob,
+  getCuttingJob,
+  listCuttingJobs,
+  listCuttingProfiles,
+  plannedOrderItems,
+  workOrderOfItem,
+} from './application/queries.ts';
+export { type ItemWorkOrder } from './infrastructure/planning-sql.ts';
 export {
   abandonSolveAttempt,
   claimSolveJob,

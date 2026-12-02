@@ -1,4 +1,5 @@
 import { event } from '@shearpath/contracts';
+import { unresolvedTasksFor } from '@shearpath/coordination';
 import { getLot, getReservation } from '@shearpath/inventory';
 import { getCuttingJob } from '@shearpath/planning';
 import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
@@ -171,11 +172,20 @@ export interface FoldReported {
  * Demo step 6: the operator reports folding a cut part group. In one unit of work its pieces are
  * consumed at the folding station's input and a new, folded part group is produced at its output,
  * linked to the cut group it was made from. Only a work order whose route folds is folded, each cut
- * group once, and release A takes only a fold of the whole group.
+ * group once, and release A takes only a fold of the whole group. Surplus isn't folded, nor a group a
+ * split divided, nor anything of a revised work order until the station acknowledged the revision.
  */
 export async function reportFold(tx: WorkspaceTx, command: ReportFold): Promise<FoldReported> {
   const source = (await selectPartGroup(tx, command.partGroupId)) ?? refuse(404, 'part-group-not-found', 'no such part group');
   if (source.state !== 'cut') refuse(409, 'part-group-not-cut', `the part group is ${source.state}; only cut parts are folded`);
+  if (source.split) refuse(409, 'part-group-split', "the part group was split by a work order revision; fold the group that continues");
+  if (source.surplus) refuse(409, 'part-group-is-surplus', "surplus parts are held for the planner's decision, not folded");
+  const unacknowledged = (await unresolvedTasksFor(tx, { type: 'work_order', id: source.workOrderId })).find(
+    (task) => task.kind === 'revision-acknowledgment',
+  );
+  if (unacknowledged) {
+    refuse(409, 'revision-not-acknowledged', "the work order was revised; the station acknowledges the changed instructions before folding more");
+  }
   const job = await getCuttingJob(tx, source.cuttingJobId);
   const workOrder =
     job.workOrders.find((found) => found.workOrderId === source.workOrderId) ??

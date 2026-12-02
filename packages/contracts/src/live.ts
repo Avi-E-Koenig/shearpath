@@ -18,14 +18,17 @@ export type LiveEnvelope = z.infer<typeof LiveEnvelope>;
 /**
  * The topics of release A:
  *   `stock`              every change to lots, reservations, transfers, issues and production
- *                        reports (a cut or fold consumes and makes stock): balances move
- *   `orders`             orders imported, approved or rejected
+ *                        reports (a cut or fold consumes and makes stock), work order revisions
+ *                        (their split divides part groups) and surplus decisions: balances move
+ *   `orders`             orders imported, approved or rejected, and order revisions imported or decided
+ *   `coordination`       alerts raised and tasks created, claimed or resolved: every role's inbox, each
+ *                        filtered to its role over REST
  *   `job:<cuttingJobId>` one cutting job: created, solves, candidates, release, reservations made
  *                        for it and production. Cancellations and issues carry no cuttingJobId,
  *                        so they reach `stock` only.
  *   `workspace`          the workspace itself: a demo reset retired it (ADR 0015). Every role.
  */
-export type LiveTopic = 'stock' | 'orders' | 'workspace' | `job:${string}`;
+export type LiveTopic = 'stock' | 'orders' | 'coordination' | 'workspace' | `job:${string}`;
 
 const STOCK = new Set([
   'IntakeRecorded',
@@ -35,16 +38,29 @@ const STOCK = new Set([
   'TransferReceived',
   'StockIssued',
   'ProductionReported',
+  'WorkOrderRevisionReleased',
+  'SurplusDecided',
 ]);
-const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected']);
+const ORDERS = new Set(['OrderImported', 'OrderApproved', 'OrderRejected', 'OrderRevisionImported', 'OrderRevisionApproved', 'OrderRevisionRejected']);
+const COORDINATION = new Set(['AlertRaised', 'TaskCreated', 'TaskClaimed', 'TaskResolved']);
 const WORKSPACE = new Set(['WorkspaceRetired']);
-const JOB = new Set(['CuttingJobCreated', 'SolveRequested', 'SolveFailed', 'LayoutCandidateReady', 'LayoutReleased', 'StockReserved', 'ProductionReported']);
+const JOB = new Set([
+  'CuttingJobCreated',
+  'SolveRequested',
+  'SolveFailed',
+  'LayoutCandidateReady',
+  'LayoutReleased',
+  'StockReserved',
+  'ProductionReported',
+  'WorkOrderRevisionReleased',
+]);
 
 /** The topics an event goes to. An event type the lists don't know goes nowhere live. */
 export function liveTopics(type: string, payload: Readonly<Record<string, unknown>>): LiveTopic[] {
   const topics: LiveTopic[] = [];
   if (STOCK.has(type)) topics.push('stock');
   if (ORDERS.has(type)) topics.push('orders');
+  if (COORDINATION.has(type)) topics.push('coordination');
   if (WORKSPACE.has(type)) topics.push('workspace');
   if (JOB.has(type) && typeof payload.cuttingJobId === 'string') topics.push(`job:${payload.cuttingJobId}`);
   return topics;
@@ -54,6 +70,17 @@ export function liveTopics(type: string, payload: Readonly<Record<string, unknow
 export const DemoRole = z.enum(['planner', 'warehouse', 'operator', 'supervisor']);
 export type DemoRole = z.infer<typeof DemoRole>;
 
+/**
+ * Who acts for each demo role: one fixed fictional person, recorded as the claimant of a task.
+ * There are no accounts (ADR 0007); the names are invented and belong to no one.
+ */
+export const DEMO_PEOPLE: Record<DemoRole, string> = {
+  planner: 'Dana',
+  warehouse: 'Eli',
+  operator: 'Sam',
+  supervisor: 'Rina',
+};
+
 /** Which topics each role may subscribe to: by duty. Role switching is presentation, not security. */
 const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders: boolean; readonly jobs: boolean }> = {
   planner: { stock: true, orders: true, jobs: true },
@@ -62,11 +89,18 @@ const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders
   supervisor: { stock: true, orders: true, jobs: true },
 };
 
-export const LiveTopicName = z.union([z.literal('stock'), z.literal('orders'), z.literal('workspace'), z.string().regex(/^job:[0-9a-f-]{36}$/)]);
+export const LiveTopicName = z.union([
+  z.literal('stock'),
+  z.literal('orders'),
+  z.literal('coordination'),
+  z.literal('workspace'),
+  z.string().regex(/^job:[0-9a-f-]{36}$/),
+]);
 
 export function maySubscribe(role: DemoRole, topic: string): boolean {
   const may = MAY_SUBSCRIBE[role];
-  if (topic === 'workspace') return true;
+  // Every role has an inbox; the REST read filters it to the role.
+  if (topic === 'workspace' || topic === 'coordination') return true;
   if (topic === 'stock') return may.stock;
   if (topic === 'orders') return may.orders;
   return topic.startsWith('job:') && may.jobs;

@@ -231,3 +231,55 @@ export async function selectWorkOrders(tx: WorkspaceTx, jobId: string): Promise<
   `);
   return z.array(WorkOrderRow).parse(rows);
 }
+
+const ItemWorkOrderRow = z.object({
+  id: z.uuid(),
+  workOrderId: z.uuid(),
+  revision: z.number().int().positive(),
+  cuttingJobId: z.uuid(),
+  position: z.number().int().nonnegative(),
+  orderItemId: z.uuid(),
+  orderItemRevision: z.number().int().positive(),
+  quantity: z.number().int().positive(),
+  route: z.array(z.enum(['cut', 'fold'])),
+});
+export type ItemWorkOrder = z.infer<typeof ItemWorkOrderRow>;
+
+/** The latest revision of each work order planning this order item (release A: at most one). */
+export async function selectItemWorkOrders(tx: WorkspaceTx, orderItemId: string): Promise<ItemWorkOrder[]> {
+  const rows = await tx.query(sql`
+    select w.id, w.work_order_id as "workOrderId", w.revision, w.cutting_job_id as "cuttingJobId", w.position,
+           w.order_item_id as "orderItemId", w.order_item_revision as "orderItemRevision", w.quantity,
+           coalesce((select json_agg(s.operation order by s.position) from planning.route_step s
+                     where s.workspace_id = w.workspace_id and s.work_order_revision_id = w.id), '[]') as route
+    from planning.work_order_revision w
+    where w.order_item_id = ${orderItemId}
+      and w.revision = (select max(latest.revision) from planning.work_order_revision latest
+                        where latest.workspace_id = w.workspace_id and latest.work_order_id = w.work_order_id)
+    order by w.created_at
+  `);
+  return z.array(ItemWorkOrderRow).parse(rows);
+}
+
+/** The next revision of a work order: same job, position and route, a new quantity for a new order item revision. */
+export async function insertWorkOrderRevision(
+  tx: WorkspaceTx,
+  current: ItemWorkOrder,
+  next: { quantity: number; orderItemRevision: number },
+): Promise<number> {
+  const revision = current.revision + 1;
+  const rows = await tx.query(sql`
+    insert into planning.work_order_revision
+      (work_order_id, revision, cutting_job_id, position, order_item_id, order_item_revision, quantity)
+    values (${current.workOrderId}, ${revision}, ${current.cuttingJobId}, ${current.position}, ${current.orderItemId},
+            ${next.orderItemRevision}, ${next.quantity})
+    returning id
+  `);
+  const { id } = IdRow.parse(rows[0]);
+  for (const [position, operation] of current.route.entries()) {
+    await tx.query(sql`
+      insert into planning.route_step (work_order_revision_id, position, operation) values (${id}, ${position}, ${operation})
+    `);
+  }
+  return revision;
+}

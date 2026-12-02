@@ -124,6 +124,8 @@ export const ImportRecordResult = z.object({
   sourceRevision: z.string().optional(),
   outcome: ImportOutcome,
   orderId: Id.optional(),
+  /** Set when the record was imported as a new revision of an order already imported. */
+  revision: z.number().int().min(2).optional(),
   errors: z.array(FieldError),
 });
 
@@ -167,6 +169,16 @@ export const Order = z.object({
   decidedAt: z.iso.datetime({ offset: true }).optional(),
   decisionNote: z.string().optional(),
   items: z.array(OrderItem),
+  /** A revision from upstream awaiting the order approver; its items aren't plannable yet. */
+  pendingRevision: z
+    .object({
+      revision: z.number().int().min(2),
+      sourceRevision: z.string(),
+      importId: Id,
+      receivedAt: z.iso.datetime({ offset: true }),
+      items: z.array(OrderItem.omit({ revision: true }).extend({ previousQuantity: z.number().int().positive() })),
+    })
+    .optional(),
 });
 export const OrderList = z.array(Order);
 
@@ -372,8 +384,12 @@ export const OrderLineage = z.object({
           workOrderId: Id,
           state: z.enum(['cut', 'folded']),
           pieces: z.number().int().positive(),
+          /** Held for the planner's decision: beyond what its work order now needs (Output Variance). */
+          surplus: z.boolean(),
+          /** The planner's decision on surplus, once made: kept as general stock, out of the order's demand. */
+          disposition: z.enum(['general_stock']).optional(),
           runId: Id,
-          operation: z.enum(['cut', 'fold']),
+          operation: z.enum(['cut', 'fold', 'split']),
           reportedAt: z.iso.datetime({ offset: true }),
           madeFrom: Id.optional(),
           locations: z.array(z.object({ locationId: Id, code: z.string(), quantity: z.number().int().positive() })),
@@ -391,3 +407,134 @@ export const OrderLineage = z.object({
     }),
   ),
 });
+
+/** GET /coordination/inbox: what a role has to know (alerts) at one station or all, newest first. */
+export const InboxQuery = z.object({
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+});
+
+export const Alert = z.object({
+  id: Id,
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+  kind: z.enum(['order-revision-pending']),
+  subject: z.object({ type: z.literal('order'), id: Id }),
+  message: z.string(),
+  details: z.record(z.string(), z.unknown()),
+  raisedAt: z.iso.datetime({ offset: true }),
+});
+
+export const Task = z.object({
+  id: Id,
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']),
+  stationId: Id.optional(),
+  kind: z.enum(['order-revision-exception', 'revision-acknowledgment', 'surplus-decision']),
+  subject: z.object({ type: z.enum(['order', 'work_order', 'part_group']), id: Id }),
+  title: z.string(),
+  details: z.record(z.string(), z.unknown()),
+  state: z.enum(['open', 'claimed', 'resolved']),
+  createdAt: z.iso.datetime({ offset: true }),
+  claimedBy: z.object({ role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']), name: z.string() }).optional(),
+  claimedAt: z.iso.datetime({ offset: true }).optional(),
+  resolvedAt: z.iso.datetime({ offset: true }).optional(),
+  resolution: z.string().optional(),
+});
+
+/** A role's inbox: the tasks still open or claimed, oldest first, and its alerts, newest first. */
+export const Inbox = z.object({ tasks: z.array(Task), alerts: z.array(Alert) });
+
+/** POST /coordination/tasks/{id}/claim: the role's person claims the task before acting. */
+export const ClaimTaskRequest = z.object({ role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']) });
+
+/** POST /ordering/orders/{id}/revisions/{revision}/approve and /reject: the order approver's decision on a revision. */
+export const DecideRevisionResponse = z.object({
+  orderId: Id,
+  revision: z.number().int().min(2),
+  status: z.enum(['accepted', 'rejected']),
+  /** The planner's exception task, when the order was already in production. */
+  taskId: Id.optional(),
+});
+
+/**
+ * GET /planning/work-order-revisions/proposal?orderItemId=…: what releasing a work order revision
+ * for an order item's approved revision would do, for the planner to confirm (Work Order Revision).
+ */
+export const WorkOrderRevisionProposalQuery = z.object({ orderItemId: Id });
+
+export const WorkOrderRevisionProposal = z.object({
+  workOrderId: Id,
+  cuttingJobId: Id,
+  orderItemId: Id,
+  orderItemRevision: z.number().int().positive(),
+  /** The revision it would release. */
+  revision: z.number().int().min(2),
+  quantity: z.number().int().positive(),
+  previousQuantity: z.number().int().positive(),
+  /** The unfolded cut group divided where it lies: pieces that continue (none if 0) and surplus held. */
+  split: z.object({
+    sourcePartGroupId: Id,
+    locationId: Id,
+    locationCode: z.string(),
+    pieces: z.number().int().positive(),
+    continuing: z.number().int().nonnegative(),
+    surplus: z.number().int().positive(),
+  }),
+});
+
+/** POST /planning/work-order-revisions: the planner confirms the proposal for this quantity. */
+export const ReleaseWorkOrderRevisionRequest = z.object({ orderItemId: Id, quantity: z.number().int().positive() });
+
+export const ReleaseWorkOrderRevisionResponse = WorkOrderRevisionProposal.omit({ split: true }).extend({
+  split: z.object({
+    sourcePartGroupId: Id,
+    locationId: Id,
+    continuing: z.object({ partGroupId: Id, pieces: z.number().int().positive(), stockItemId: Id }).optional(),
+    surplus: z.object({ partGroupId: Id, pieces: z.number().int().positive(), stockItemId: Id }),
+  }),
+  acknowledgmentTaskId: Id,
+  surplusTaskId: Id,
+});
+
+/** A surplus part group (Output Variance): parts beyond what their work order needs, with the planner's disposition once decided. */
+export const SurplusGroup = z.object({
+  partGroupId: Id,
+  workOrderId: Id,
+  orderItemId: Id,
+  stockItemId: Id,
+  pieces: z.number().int().positive(),
+  /** The group it was split from. */
+  madeFrom: Id,
+  disposition: z.enum(['general_stock']).optional(),
+  decidedAt: z.iso.datetime({ offset: true }).optional(),
+  locations: z.array(z.object({ locationId: Id, code: z.string(), quantity: z.number().int() })),
+});
+
+/** GET /production/surplus-groups: every surplus group, oldest first. */
+export const SurplusGroupList = z.array(SurplusGroup);
+
+/** POST /production/surplus-groups/{id}/decision: the planner, holding the surplus task, decides. */
+export const DecideSurplusRequest = z.object({ disposition: z.enum(['general_stock']) });
+
+export const SurplusDecision = z.object({
+  partGroupId: Id,
+  disposition: z.enum(['general_stock']),
+  decidedAt: z.iso.datetime({ offset: true }),
+});
+
+/** GET /coordination/tasks: every task still open or claimed, for any role, oldest first: what the supervisor watches. */
+export const OpenTaskList = z.array(Task);
+
+/** One step in an order's history, read from the event that recorded it: what happened, which role did it, and when. */
+export const TimelineEntry = z.object({
+  /** The event's outbox id. */
+  id: z.string(),
+  type: z.string(),
+  /** Who did it: a demo role, or `system` for what no person did (an upstream import, a raised task or alert). */
+  role: z.enum(['planner', 'warehouse', 'operator', 'supervisor', 'system']),
+  summary: z.string(),
+  occurredAt: z.iso.datetime({ offset: true }),
+});
+
+/** GET /ordering/orders/{id}/timeline: the order's events in the order they were recorded (ADR 0006). */
+export const OrderTimeline = z.object({ orderId: Id, entries: z.array(TimelineEntry) });

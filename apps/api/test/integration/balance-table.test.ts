@@ -31,7 +31,11 @@ afterAll(async () => {
   await scratch.cleanUp();
 });
 
-/** One row of the table: sheet and strip columns are counts; the others read like "8 A, 6 B", or '–' when empty. */
+/**
+ * One row of the table: sheet and strip columns are counts; the others read like "8 A, 6 B", or '–'
+ * when empty. Release B adds two piece counts across locations: surplus panels awaiting the
+ * planner's decision, and panels kept as general stock (Output Variance).
+ */
 type Row = {
   warehouse: number;
   inTransit: string;
@@ -42,6 +46,8 @@ type Row = {
   finished: string;
   scrap: number;
   free: number;
+  surplusPanels: number;
+  generalStock: number;
 };
 
 type Balance = { itemId: string; locationId: string; unit: 'sheets' | 'pieces' | 'strips'; quantity: number };
@@ -54,8 +60,9 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const at = (code: string) => locations.find((location) => location.code === code)!.id;
     const codeOf = new Map(locations.map((location) => [location.id, location.code]));
 
-    // Piece items get their letter when the cut and the fold make them; any other piece item is a stray.
-    const letters = new Map<string, 'A' | 'B'>();
+    // Piece items get their letter when the cut, the split and the fold make them (S: surplus); any
+    // other piece item is a stray.
+    const letters = new Map<string, 'A' | 'B' | 'S'>();
     let lotId = '';
 
     const row = async (): Promise<Row> => {
@@ -81,6 +88,8 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
           .join(', ');
       };
       const lots = (await agent.get('/api/v1/inventory/lots').expect(200)).body as { id: string; free: number }[];
+      const surplus = (await agent.get('/api/v1/production/surplus-groups').expect(200)).body as { pieces: number; disposition?: string }[];
+      const pieces = (groups: typeof surplus) => groups.reduce((sum, group) => sum + group.pieces, 0);
       return {
         warehouse: count('rack-a1', 'sheets'),
         inTransit: listed('in-transit'),
@@ -91,6 +100,8 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
         finished: listed('finished-goods'),
         scrap: count('scrap', 'strips'),
         free: lots.find((lot) => lot.id === lotId)?.free ?? 0,
+        surplusPanels: pieces(surplus.filter((group) => !group.disposition)),
+        generalStock: pieces(surplus.filter((group) => group.disposition === 'general_stock')),
       };
     };
 
@@ -111,7 +122,17 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
         await post('/ledger/transfers', `request-${itemId}-${to}`, { itemId, fromLocationId: at(from), toLocationId: at(to), quantity })().expect(201)
       ).body.transferId as string;
 
-    const empty = { inTransit: '–', guillotineIn: 0, guillotineOut: '–', foldingIn: '–', foldingOut: '–', finished: '–', scrap: 0 };
+    const empty = {
+      inTransit: '–',
+      guillotineIn: 0,
+      guillotineOut: '–',
+      foldingIn: '–',
+      foldingOut: '–',
+      finished: '–',
+      scrap: 0,
+      surplusPanels: 0,
+      generalStock: 0,
+    };
 
     // 1. Intake.
     const intake = { locationId: at('rack-a1'), sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 };
@@ -175,28 +196,140 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     });
     const [cutA, cutB] = reported.partGroups;
 
+    // Release B, Mid-Production Change Story: the customer's system sends O-101 revision 2 (8 → 6).
+    // It waits for approval and alerts the planner at once; the ledger doesn't move, and a resend
+    // raises nothing new.
+    const revision2 = { ...orders[0]!, sourceRevision: '2', items: [{ ...orders[0]!.items[0]!, quantity: 6 }] };
+    const revised = await step<{ records: { outcome: string; revision?: number }[] }>(
+      '5. Revised O-101 imported',
+      post('/ordering/imports', 'import-revision-2', { sourceSystem: 'fictional-erp', orders: [revision2] }),
+      afterCut,
+    );
+    expect(revised.records).toEqual([expect.objectContaining({ outcome: 'imported', revision: 2 })]);
+    const inbox = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body as { alerts: { message: string }[] };
+    expect(inbox.alerts.map((alert) => alert.message)).toEqual(['O-101 revision 2 awaits approval: 8 → 6, already in production']);
+
+    // The order approver accepts it. O-101 is in production, so nothing is rewritten: the planner
+    // gets an exception task, and Dana (the planner) claims it. The ledger doesn't move.
+    const approvedRevision = await step<{ status: string; taskId: string }>(
+      '5. Revision 2 approved',
+      post(`/ordering/orders/${orderIds[0]}/revisions/2/approve`, 'approve-revision-2'),
+      afterCut,
+    );
+    expect(approvedRevision).toMatchObject({ status: 'accepted', taskId: expect.any(String) });
+    const claimed = await step<{ state: string; claimedBy: { name: string } }>(
+      '5. Exception claimed',
+      post(`/coordination/tasks/${approvedRevision.taskId}/claim`, 'claim-exception', { role: 'planner' }),
+      afterCut,
+    );
+    expect(claimed).toMatchObject({ state: 'claimed', claimedBy: { role: 'planner', name: 'Dana' } });
+    const tasks = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body.tasks as { id: string; state: string }[];
+    expect(tasks).toEqual([expect.objectContaining({ id: approvedRevision.taskId, state: 'claimed' })]);
+
     // 6. A to folding and folded; then A and B to finished goods.
     const toFolding = await requestTransfer(cutA!.stockItemId, 'guillotine-out', 'folding-in', 8);
     await step('6. Dispatch A to folding', post(`/ledger/transfers/${toFolding}/dispatch`, 'dispatch-folding'), { ...afterCut, guillotineOut: '6 B', inTransit: '8 A' });
     const atFolding = { ...afterCut, guillotineOut: '6 B', foldingIn: '8 A' };
     await step('6. Receive at folding', post(`/ledger/transfers/${toFolding}/receive`, 'receive-folding', { quantity: 8 }), atFolding);
-    const fold = post('/production/reports', 'fold', {
+
+    // The planner sees the proposed work order revision and confirms it: the 8 A at folding become 6
+    // A that continue and 2 surplus (S), where they lie. Folding must acknowledge before folding more.
+    const proposal = (await agent.get('/api/v1/planning/work-order-revisions/proposal').query({ orderItemId: panels }).expect(200))
+      .body as { quantity: number; split: { continuing: number; surplus: number; locationCode: string } };
+    expect(proposal).toMatchObject({ quantity: 6, split: { continuing: 6, surplus: 2, locationCode: 'folding-in' } });
+    type Revised = {
+      split: { continuing: { partGroupId: string; stockItemId: string }; surplus: { partGroupId: string; stockItemId: string } };
+      acknowledgmentTaskId: string;
+      surplusTaskId: string;
+    };
+    const atFoldingSplit = { ...atFolding, foldingIn: '6 A, 2 S', surplusPanels: 2 };
+    const revised2 = await step<Revised>(
+      '6. Work order revision 2 released',
+      post('/planning/work-order-revisions', 'release-revision-2', { orderItemId: panels, quantity: 6 }),
+      atFoldingSplit,
+      (body) => {
+        letters.set(body.split.continuing.stockItemId, 'A');
+        letters.set(body.split.surplus.stockItemId, 'S');
+      },
+    );
+    const foldReport = {
       operation: 'fold',
-      partGroupId: cutA!.partGroupId,
+      partGroupId: revised2.split.continuing.partGroupId,
       inputLocationId: at('folding-in'),
       outputLocationId: at('folding-out'),
-      quantity: 8,
-    });
-    const afterFold = { ...atFolding, foldingIn: '–', foldingOut: '8 A' };
+      quantity: 6,
+    };
+    // The supervisor's open tasks, for every role: the exception is resolved by the release, which
+    // raised folding's acknowledgment and the planner's surplus decision.
+    const openTasks = async () =>
+      ((await agent.get('/api/v1/coordination/tasks').expect(200)).body as { role: string; kind: string; state: string }[])
+        .map((task) => `${task.role} ${task.kind} ${task.state}`)
+        .sort();
+    expect(await openTasks()).toEqual(['operator revision-acknowledgment open', 'planner surplus-decision open']);
+    expect((await post('/production/reports', 'fold-unacknowledged', foldReport)()).body).toMatchObject({ status: 409, code: 'revision-not-acknowledged' });
+    const fold = post('/production/reports', 'fold', foldReport);
+    const acknowledged = await step<{ state: string; claimedBy: { name: string } }>(
+      '6. Folding acknowledges the revision',
+      post(`/coordination/tasks/${revised2.acknowledgmentTaskId}/acknowledge`, 'acknowledge-revision-2', { role: 'operator' }),
+      atFoldingSplit,
+    );
+    expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' } });
+
+    const afterFold = { ...atFoldingSplit, foldingIn: '2 S', foldingOut: '6 A' };
     const folded = await step<{ partGroup: { stockItemId: string } }>('6. Report fold', fold, afterFold, (body) => letters.set(body.partGroup.stockItemId, 'A'));
 
-    const aOut = await requestTransfer(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 8);
-    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...afterFold, foldingOut: '–', inTransit: '8 A' });
-    const aPlaced = { ...afterFold, foldingOut: '–', finished: '8 A' };
-    await step('6. Receive A at finished goods', post(`/ledger/transfers/${aOut}/receive`, 'receive-a', { quantity: 8 }), aPlaced);
+    // The planner claims the surplus task and keeps the 2 panels as general stock: they leave
+    // O-101's demand where they lie (still 2 S at folding), with their lineage.
+    const keep = post(`/production/surplus-groups/${revised2.split.surplus.partGroupId}/decision`, 'keep-surplus', { disposition: 'general_stock' });
+    expect((await post(`/production/surplus-groups/${revised2.split.surplus.partGroupId}/decision`, 'keep-unclaimed', { disposition: 'general_stock' })()).body).toMatchObject({
+      status: 409,
+      code: 'task-not-claimed',
+    });
+    await step('6. Surplus task claimed', post(`/coordination/tasks/${revised2.surplusTaskId}/claim`, 'claim-surplus', { role: 'planner' }), afterFold);
+    const kept = { ...afterFold, surplusPanels: 0, generalStock: 2 };
+    expect(await step('6. Surplus kept as general stock', keep, kept)).toMatchObject({ disposition: 'general_stock' });
+    const plannerTasks = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body.tasks as unknown[];
+    expect(plannerTasks).toEqual([]);
+    expect(await openTasks()).toEqual([]);
+
+    const aOut = await requestTransfer(folded.partGroup.stockItemId, 'folding-out', 'finished-goods', 6);
+    await step('6. Dispatch A to finished goods', post(`/ledger/transfers/${aOut}/dispatch`, 'dispatch-a'), { ...kept, foldingOut: '–', inTransit: '6 A' });
+    const aPlaced = { ...kept, foldingOut: '–', finished: '6 A' };
+    await step('6. Receive A at finished goods', post(`/ledger/transfers/${aOut}/receive`, 'receive-a', { quantity: 6 }), aPlaced);
     const bOut = await requestTransfer(cutB!.stockItemId, 'guillotine-out', 'finished-goods', 6);
     await step('6. Dispatch B to finished goods', post(`/ledger/transfers/${bOut}/dispatch`, 'dispatch-b'), { ...aPlaced, guillotineOut: '–', inTransit: '6 B' });
-    const bPlaced = { ...aPlaced, guillotineOut: '–', finished: '8 A, 6 B' };
+    const bPlaced = { ...aPlaced, guillotineOut: '–', finished: '6 A, 6 B' };
     await step('6. Receive B at finished goods', post(`/ledger/transfers/${bOut}/receive`, 'receive-b', { quantity: 6 }), bPlaced);
+
+    // O-101's timeline tells the whole story from the events, each step with its role, once
+    // however often a step was resent.
+    const timeline = (await agent.get(`/api/v1/ordering/orders/${orderIds[0]}/timeline`).expect(200)).body as {
+      entries: { type: string; role: string; summary: string; occurredAt: string }[];
+    };
+    expect(timeline.entries.map((entry) => `${entry.role}: ${entry.summary}`)).toEqual([
+      'system: Order imported from fictional-erp (1 line)',
+      'planner: Order approved',
+      'planner: Cutting job set up',
+      'system: Layout candidate ready (2 sheets)',
+      'planner: Layout released (2 sheets)',
+      'planner: 2 sheets reserved',
+      'operator: Cut 8 parts',
+      'system: Revision 2 imported from fictional-erp: 8 → 6',
+      'system: Alert to the planner: a revision awaits approval',
+      'planner: Revision 2 approved, already in production: 8 → 6',
+      'system: Task for the planner: revision exception',
+      'planner: Dana claimed the revision exception',
+      'planner: Revision exception resolved: released work order revision 2: 8 → 6, 2 held as surplus',
+      'planner: Work order revision 2 released: 8 → 6, 2 parts split off as surplus',
+      'system: Task for the operator: acknowledgment of changed instructions',
+      'system: Task for the planner: surplus decision',
+      'operator: Changed instructions acknowledged',
+      'operator: Folded 6 parts',
+      'planner: Dana claimed the surplus decision',
+      'planner: Surplus decision resolved: kept as general stock',
+      'planner: 2 surplus parts kept as general stock',
+    ]);
+    const times = timeline.entries.map((entry) => Date.parse(entry.occurredAt));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
   });
 });

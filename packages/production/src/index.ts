@@ -3,3 +3,11 @@
 export { type CutReported, type FoldReported, type ReportCut, reportCut, type ReportFold, reportFold } from './application/commands.ts';
 export { type CutCounts, type CutPlan, cutReportMismatches } from './domain/cut-report.ts';
 export { type OrderLineage, orderLineage } from './application/queries.ts';
+export {
+  proposeWorkOrderRevision,
+  type ReleaseWorkOrderRevision,
+  releaseWorkOrderRevision,
+  type WorkOrderRevisionProposal,
+  type WorkOrderRevisionReleased,
+} from './application/work-order-revision.ts';
+export { type DecideSurplus, decideSurplus, listSurplusGroups, type SurplusDecided, type SurplusGroupView } from './application/surplus.ts';

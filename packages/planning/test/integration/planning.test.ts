@@ -11,6 +11,7 @@ import {
   listCuttingProfiles,
   releaseCuttingJob,
   reserveForCuttingJob,
+  plannedOrderItems,
 } from '../../src/index.ts';
 
 const scratch = scratchDatabases();
@@ -39,7 +40,7 @@ async function setUp({ approve = ['O-101', 'O-102'], sheets = 10 } = {}) {
   const { lotId } = await run((tx) =>
     recordIntake(tx, { locationId: rack, sheets, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 }),
   );
-  const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }));
+  const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }, { plannedOrderItems }));
   for (const record of records) {
     if (approve.includes(record.sourceOrderId!)) await run((tx) => approveOrder(tx, { orderId: record.orderId! }));
   }

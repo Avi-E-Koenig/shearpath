@@ -18,6 +18,7 @@ Four people at a fictional fabrication plant of any size: even a 50-person team 
 These map onto [[Role]]s: Planner; Dispatcher, Receiver and Intake clerk (warehouse lead); Supervisor; Operator.
 
 ## Rules
+- In the demo, each role is acted by one fixed fictional person, who is recorded as a task's claimant: planner **Dana**, warehouse **Eli**, operator **Sam**, supervisor **Rina** (decided 2026-11-30 for [[Task Claims and Handoff]]; no accounts, see [[Role]]).
 - Personas are composites of general operational experience. No real company, person or record.
 - The primary story for the demo is the [[Mid-Production Change Story]].
 

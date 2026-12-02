@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // The planner (demo steps 2 and 3): imports and decides orders, then plans a cutting job for the
-// accepted items from one lot, solves it again if they like, and releases a candidate.
-import { computed, reactive, ref } from 'vue';
+// accepted items from one lot, solves it again if they like, and releases a candidate. Release B:
+// their inbox, and the upstream system's revised O-101 once the cut is reported.
+import { computed, reactive, ref, watch } from 'vue';
 import { get, post } from '../api.ts';
 import { useAction } from '../action.ts';
+import InboxPanel from '../components/InboxPanel.vue';
 import JobDetail from '../components/JobDetail.vue';
 import { useLiveResource } from '../live/use-live.ts';
-import { loadJobs, loadLots, loadOrders, shortId } from '../plant.ts';
+import { loadJobs, loadLineage, loadLots, loadOrders, type OrderT, shortId } from '../plant.ts';
 
 const orders = useLiveResource(loadOrders, () => ['orders']);
 const lots = useLiveResource(loadLots, () => ['stock']);
@@ -25,6 +27,58 @@ async function importDemoOrders() {
     items: [{ sourceLineId: `${name}-1`, material: 'aluminium', thickness: 2, width, length: 500, unit: 'mm', quantity, rotationAllowed: true }],
   });
   await action.run(() => post('/ordering/imports', { sourceSystem: 'fictional-erp', orders: [order('O-101', 500, 8), order('O-102', 300, 6)] }));
+  await orders.reload();
+}
+
+/** The latest demo run's O-101: the order the Mid-Production Change Story revises. */
+const panelsOrder = computed(() => (orders.data.value ?? []).filter((order) => order.sourceOrderId.startsWith('O-101-')).at(-1));
+/** Whether O-101's cut is reported: its panels exist, so the change arrives mid-production. */
+const panelsCut = useLiveResource(
+  async () => {
+    const order = panelsOrder.value;
+    if (!order) return false;
+    // Before it's planned, an order has no lineage to read: not cut yet.
+    const lineage = await loadLineage(order.sourceOrderId, order.sourceSystem).catch(() => undefined);
+    return Boolean(lineage?.items.some((item) => item.partGroups.length > 0));
+  },
+  () => ['stock', 'orders'],
+);
+watch(
+  () => panelsOrder.value?.id,
+  () => void panelsCut.reload(),
+);
+// Once per demo run: while O-101 is still at its first revision (a rejected revision leaves it there).
+const canSendRevision = computed(() =>
+  Boolean(panelsCut.data.value && panelsOrder.value?.sourceRevision === '1' && !panelsOrder.value.pendingRevision),
+);
+
+/** The fictional upstream system sends O-101 revision 2: the customer now needs 6 panels, not 8. */
+async function sendRevision(order: OrderT) {
+  const revision = {
+    sourceOrderId: order.sourceOrderId,
+    sourceRevision: String(Number(order.sourceRevision) + 1),
+    customer: order.customer,
+    items: order.items.map((item) => ({
+      sourceLineId: item.sourceLineId,
+      material: item.material,
+      thickness: item.thicknessMm,
+      width: item.widthMm,
+      length: item.lengthMm,
+      unit: 'mm',
+      quantity: 6,
+      rotationAllowed: item.rotationAllowed,
+    })),
+  };
+  await action.run(() => post('/ordering/imports', { sourceSystem: order.sourceSystem, orders: [revision] }));
+  await orders.reload();
+}
+
+const pendingText = (order: OrderT) =>
+  order.pendingRevision &&
+  `revision ${order.pendingRevision.revision} pending: ${order.pendingRevision.items.map((item) => `${item.previousQuantity} → ${item.quantity}`).join(', ')}`;
+
+async function decideRevision(order: OrderT, decision: 'approve' | 'reject') {
+  await action.run(() => post(`/ordering/orders/${order.id}/revisions/${order.pendingRevision!.revision}/${decision}`));
   await orders.reload();
 }
 
@@ -57,6 +111,8 @@ async function createJob() {
 </script>
 
 <template>
+  <InboxPanel role="planner" />
+
   <section aria-labelledby="orders-heading">
     <h2 id="orders-heading">
       Orders
@@ -66,6 +122,14 @@ async function createJob() {
       @click="importDemoOrders"
     >
       Import demo orders
+    </button>
+    <button
+      v-if="panelsOrder"
+      :disabled="action.busy.value || !canSendRevision"
+      title="Demo control: the fictional upstream system sends a changed order"
+      @click="sendRevision(panelsOrder)"
+    >
+      Upstream system sends revision (O-101: 8 → 6)
     </button>
     <table>
       <thead>
@@ -80,7 +144,12 @@ async function createJob() {
           <td>{{ order.sourceOrderId }}</td>
           <td>{{ order.customer }}</td>
           <td>{{ order.items.map((item) => `${item.widthMm}×${item.lengthMm} × ${item.quantity}`).join(', ') }}</td>
-          <td>{{ order.status }}</td>
+          <td>
+            {{ order.status }}
+            <template v-if="order.pendingRevision">
+              · <span data-testid="pending-revision">{{ pendingText(order) }}</span>
+            </template>
+          </td>
           <td>
             <template v-if="order.status === 'pending_approval'">
               <button
@@ -94,6 +163,20 @@ async function createJob() {
                 @click="decide(order.id, 'reject')"
               >
                 Reject
+              </button>
+            </template>
+            <template v-if="order.pendingRevision">
+              <button
+                :disabled="action.busy.value"
+                @click="decideRevision(order, 'approve')"
+              >
+                Approve revision
+              </button>
+              <button
+                :disabled="action.busy.value"
+                @click="decideRevision(order, 'reject')"
+              >
+                Reject revision
               </button>
             </template>
           </td>

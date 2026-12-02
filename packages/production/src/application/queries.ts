@@ -19,8 +19,12 @@ export interface OrderLineage {
       workOrderId: string;
       state: 'cut' | 'folded';
       pieces: number;
+      /** Held for the planner's decision, beyond what its work order now needs (Output Variance). */
+      surplus: boolean;
+      /** The planner's decision on surplus, once made: kept as general stock, out of the order's demand. */
+      disposition?: 'general_stock';
       runId: string;
-      operation: 'cut' | 'fold';
+      operation: 'cut' | 'fold' | 'split';
       reportedAt: string;
       madeFrom?: string;
       locations: { locationId: string; code: string; quantity: number }[];
@@ -74,6 +78,8 @@ export async function orderLineage(tx: WorkspaceTx, filter: { sourceOrderId: str
         workOrderId: group.workOrderId,
         state: group.state,
         pieces: group.pieces,
+        surplus: group.surplus,
+        ...(group.disposition && { disposition: group.disposition }),
         runId: group.runId,
         operation: group.operation,
         reportedAt: group.reportedAt,

@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { approveOrder, getImport, importOrders, listOrders, rejectOrder } from '@shearpath/ordering';
+import { approveOrder, approveRevision, getImport, importOrders, listOrders, orderTimeline, rejectOrder, rejectRevision } from '@shearpath/ordering';
+import { plannedOrderItems } from '@shearpath/planning';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
@@ -9,10 +10,12 @@ import {
   ApiProblems,
   DecideOrderRequest,
   DecideOrderResponse,
+  DecideRevisionResponse,
   ImportOrdersRequest,
   ImportOrdersResponse,
   OrderImport,
   OrderList,
+  OrderTimeline,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { InWorkspace, Workspace } from '../http/workspace.ts';
@@ -26,7 +29,9 @@ export class OrderingController {
 
   /**
    * Demo step 2: one delivery of orders from the upstream system. Each record is validated on its
-   * own: the response gives every record's outcome, with field errors for those rejected.
+   * own: the response gives every record's outcome, with field errors for those rejected. A changed
+   * revision of an order already imported becomes its new revision, pending approval, and alerts the
+   * planner (release B).
    */
   @Post('imports')
   @HttpCode(201)
@@ -39,7 +44,7 @@ export class OrderingController {
     @Body() body: ImportOrdersRequest,
   ): Promise<ImportOrdersResponse> {
     const command = { sourceSystem: body.sourceSystem, transport: 'api' as const, orders: body.orders };
-    return runCommand(this.db, workspaceId, target, command, importOrders);
+    return runCommand(this.db, workspaceId, target, command, (tx, received) => importOrders(tx, received, { plannedOrderItems }));
   }
 
   /** Demo step 2: the order approver accepts a pending order whole. */
@@ -76,6 +81,48 @@ export class OrderingController {
     return { orderId, status };
   }
 
+  /**
+   * The order approver accepts a revision pending approval: its items become the order's demand. An
+   * order already in production raises the planner's exception task instead of being rewritten.
+   */
+  @Post('orders/:id/revisions/:revision/approve')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: DecideRevisionResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(DecideRevisionResponse)
+  async approveRevision(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Param('revision', ParseIntPipe) revision: number,
+    @Body() body: DecideOrderRequest,
+  ): Promise<DecideRevisionResponse> {
+    const command = { orderId, revision, ...body };
+    const decided = await runCommand(this.db, workspaceId, target, command, (tx, received) =>
+      approveRevision(tx, received, { plannedOrderItems }),
+    );
+    return { orderId, revision, ...decided };
+  }
+
+  /** The order approver rejects a revision pending approval; the order stays at its current revision. */
+  @Post('orders/:id/revisions/:revision/reject')
+  @HttpCode(200)
+  @IdempotentCommand()
+  @ApiOkResponse({ type: DecideRevisionResponse })
+  @ApiProblems(404, 409)
+  @ZodSerializerDto(DecideRevisionResponse)
+  async rejectRevision(
+    @Workspace() workspaceId: WorkspaceId,
+    @Idempotency() target: CommandTarget,
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Param('revision', ParseIntPipe) revision: number,
+    @Body() body: DecideOrderRequest,
+  ): Promise<DecideRevisionResponse> {
+    const { status } = await runCommand(this.db, workspaceId, target, { orderId, revision, ...body }, rejectRevision);
+    return { orderId, revision, status };
+  }
+
   @Get('orders')
   @ApiOkResponse({ type: OrderList })
   @ZodSerializerDto(OrderList)
@@ -90,5 +137,17 @@ export class OrderingController {
   @ZodSerializerDto(OrderImport)
   importStatus(@Workspace() workspaceId: WorkspaceId, @Param('id', ParseUUIDPipe) importId: string): Promise<OrderImport> {
     return runQuery(this.db, workspaceId, (tx) => getImport(tx, importId));
+  }
+
+  /**
+   * The order's timeline: every step recorded about it (import, approval, planning, production,
+   * revisions and their tasks), each with what happened, which role did it and when, oldest first.
+   */
+  @Get('orders/:id/timeline')
+  @ApiOkResponse({ type: OrderTimeline })
+  @ApiProblems(404)
+  @ZodSerializerDto(OrderTimeline)
+  timeline(@Workspace() workspaceId: WorkspaceId, @Param('id', ParseUUIDPipe) orderId: string): Promise<OrderTimeline> {
+    return runQuery(this.db, workspaceId, (tx) => orderTimeline(tx, orderId));
   }
 }

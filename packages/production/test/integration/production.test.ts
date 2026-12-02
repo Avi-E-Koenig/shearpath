@@ -1,11 +1,20 @@
 import { psql, scratchDatabases } from '@shearpath/db';
 import { getLot, issueAgainstReservation, recordIntake } from '@shearpath/inventory';
-import { approveOrder, importOrders, listOrders } from '@shearpath/ordering';
-import { createCuttingJob, createCuttingProfile, getCuttingJob, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
+import { acknowledgeTask, claimTask, getInbox, unresolvedTasksFor } from '@shearpath/coordination';
+import { approveOrder, approveRevision, importOrders, listOrders } from '@shearpath/ordering';
+import { createCuttingJob, createCuttingProfile, getCuttingJob, plannedOrderItems, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orderLineage, reportCut, reportFold } from '../../src/index.ts';
+import {
+  decideSurplus,
+  listSurplusGroups,
+  orderLineage,
+  proposeWorkOrderRevision,
+  releaseWorkOrderRevision,
+  reportCut,
+  reportFold,
+} from '../../src/index.ts';
 
 const scratch = scratchDatabases();
 afterAll(() => scratch.cleanUp());
@@ -42,7 +51,7 @@ async function setUp({ issue = true, arrive = true } = {}) {
   const { lotId } = await run((tx) =>
     recordIntake(tx, { locationId: at['rack-a1']!, sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 }),
   );
-  const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }));
+  const { records } = await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders }, { plannedOrderItems }));
   for (const record of records) await run((tx) => approveOrder(tx, { orderId: record.orderId! }));
   const [panels, blanks] = (await run((tx) => listOrders(tx))).map((order) => order.items[0]!.orderItemId) as [string, string];
   const { cuttingProfileRevisionId } = await run((tx) =>
@@ -247,6 +256,146 @@ describe('demo step 6: moving, folding and placing the parts', () => {
   });
 });
 
+/** After the cut, the panels received at folding, and O-101 revision 2 (8 → 6) approved with its exception claimed. */
+async function afterApprovedReduction({ claim = true, receive = true } = {}) {
+  const context = await afterCut();
+  const { run, panels, move } = context;
+  const toFolding = await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8);
+  if (receive) await toFolding.receive();
+  const revision2 = { ...orders[0]!, sourceRevision: '2', items: [{ ...orders[0]!.items[0]!, quantity: 6 }] };
+  await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders: [revision2] }, { plannedOrderItems }));
+  const orderId = (await run((tx) => listOrders(tx))).find((order) => order.sourceOrderId === 'O-101')!.id;
+  const { taskId } = await run((tx) => approveRevision(tx, { orderId, revision: 2 }, { plannedOrderItems }));
+  if (claim) await run((tx) => claimTask(tx, { taskId: taskId!, role: 'planner' }));
+  return { ...context, orderId, exceptionId: taskId! };
+}
+
+describe('release B: a work order revision mid-production (Mid-Production Change Story)', () => {
+  it('proposes 8 → 6, then splits the 8 at folding into 6 that continue and 2 held as surplus, as the balance table says', async () => {
+    const { workspace, run, at, panels, table, fold, exceptionId } = await afterApprovedReduction();
+    const proposal = await run((tx) => proposeWorkOrderRevision(tx, panels.orderItemId));
+    expect(proposal).toMatchObject({
+      workOrderId: panels.workOrderId,
+      revision: 2,
+      quantity: 6,
+      previousQuantity: 8,
+      split: { sourcePartGroupId: panels.partGroupId, locationId: at['folding-in'], locationCode: 'folding-in', pieces: 8, continuing: 6, surplus: 2 },
+    });
+
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    expect(released.split).toMatchObject({ continuing: { pieces: 6 }, surplus: { pieces: 2 } });
+    // Nothing moved: the 8 at folding are now 6 and 2, each its own group.
+    expect(await table()).toEqual(['folding-in: 2 pieces', 'folding-in: 6 pieces', 'guillotine-out: 6 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+    expect(await run((tx) => drift(tx))).toEqual([]);
+    expect(await query(`SELECT revision || ' ' || quantity FROM planning.work_order_revision WHERE workspace_id = '${workspace}' AND work_order_id = '${panels.workOrderId}' ORDER BY revision`)).toBe('1 8\n2 6');
+    expect(await query(`SELECT count(*) FROM production.lineage_link WHERE workspace_id = '${workspace}' AND source_id = '${panels.partGroupId}'`)).toBe('2');
+    expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'WorkOrderRevisionReleased'`)).toBe('1');
+
+    // The planner's exception is resolved; the station must acknowledge; the planner decides the surplus.
+    const exception = (await run((tx) => getInbox(tx, { role: 'planner' }))).tasks;
+    expect(exception.map((task) => task.kind)).toEqual(['surplus-decision']);
+    expect(await query(`SELECT state FROM coordination.task WHERE workspace_id = '${workspace}' AND id = '${exceptionId}'`)).toBe('resolved');
+    const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId: at['folding-in']! }));
+    expect(tasks).toEqual([expect.objectContaining({ id: released.acknowledgmentTaskId, kind: 'revision-acknowledgment' })]);
+    expect(tasks[0]!.title).toContain('8 → 6');
+
+    // Folding waits for the acknowledgment, then folds the 6 that continue; never the old group or the surplus.
+    const continuing = { ...fold, partGroupId: released.split.continuing!.partGroupId, quantity: 6 };
+    expect(await refusalOf(run((tx) => reportFold(tx, continuing)))).toBe('revision-not-acknowledged');
+    const acknowledged = await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' } });
+    expect(await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }))).toMatchObject({ state: 'resolved' });
+    expect(await refusalOf(run((tx) => reportFold(tx, fold)))).toBe('part-group-split');
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: released.split.surplus.partGroupId, quantity: 2 })))).toBe('part-group-is-surplus');
+    await run((tx) => reportFold(tx, continuing));
+    expect(await table()).toEqual(['folding-in: 2 pieces', 'folding-out: 6 pieces', 'guillotine-out: 6 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
+
+    // Lineage shows the split: 8 cut → 6 continuing (folded) and 2 surplus.
+    const lineage = await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }));
+    expect(lineage.items[0]!.partGroups.map((group) => `${group.operation} ${group.state} ${group.pieces}${group.surplus ? ' surplus' : ''}`)).toEqual([
+      'cut cut 8',
+      'split cut 6',
+      'split cut 2 surplus',
+      'fold folded 6',
+    ]);
+  });
+
+  it('refuses a revision it cannot take from unfolded work, or before the exception is claimed, and moves nothing', async () => {
+    const unclaimed = await afterApprovedReduction({ claim: false });
+    expect(await refusalOf(unclaimed.run((tx) => releaseWorkOrderRevision(tx, { orderItemId: unclaimed.panels.orderItemId, quantity: 6 })))).toBe(
+      'task-not-claimed',
+    );
+    expect(await refusalOf(unclaimed.run((tx) => releaseWorkOrderRevision(tx, { orderItemId: unclaimed.panels.orderItemId, quantity: 7 })))).toBe(
+      'quantity-not-proposed',
+    );
+
+    const inTransit = await afterApprovedReduction({ receive: false });
+    expect(await refusalOf(inTransit.run((tx) => proposeWorkOrderRevision(tx, inTransit.panels.orderItemId)))).toBe('parts-not-in-one-place');
+
+    const { run, panels, blanks, table } = await afterApprovedReduction();
+    expect(await refusalOf(run((tx) => proposeWorkOrderRevision(tx, blanks.orderItemId)))).toBe('work-order-current');
+    const before = await table();
+    await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    expect(await refusalOf(run((tx) => proposeWorkOrderRevision(tx, panels.orderItemId)))).toBe('work-order-current');
+    expect(await refusalOf(run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 })))).toBe('work-order-current');
+    expect((await table()).length).toBe(before.length + 1);
+  });
+
+  it('keeps the 2 surplus panels as general stock: out of O-101, nothing moves, lineage intact', async () => {
+    const { workspace, run, panels, table } = await afterApprovedReduction();
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    const surplus = released.split.surplus.partGroupId;
+    const keep = () => run((tx) => decideSurplus(tx, { partGroupId: surplus, disposition: 'general_stock' }));
+    expect(await refusalOf(keep())).toBe('task-not-claimed');
+    expect((await run((tx) => listSurplusGroups(tx))).map((group) => group.disposition)).toEqual([undefined]);
+
+    await run((tx) => claimTask(tx, { taskId: released.surplusTaskId, role: 'planner' }));
+    const before = await table();
+    const reports = await query(`SELECT count(*) FROM production.production_report WHERE workspace_id = '${workspace}'`);
+    const decided = await keep();
+    expect(decided).toMatchObject({ partGroupId: surplus, disposition: 'general_stock' });
+    expect(await keep()).toEqual(decided);
+    expect(await table()).toEqual(before);
+    expect(await query(`SELECT count(*) FROM production.production_report WHERE workspace_id = '${workspace}'`)).toBe(reports);
+    expect(await query(`SELECT state FROM coordination.task WHERE workspace_id = '${workspace}' AND id = '${released.surplusTaskId}'`)).toBe('resolved');
+    expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'SurplusDecided'`)).toBe('1');
+
+    expect(await run((tx) => listSurplusGroups(tx))).toEqual([
+      expect.objectContaining({
+        partGroupId: surplus,
+        pieces: 2,
+        disposition: 'general_stock',
+        madeFrom: panels.partGroupId,
+        locations: [expect.objectContaining({ code: 'folding-in', quantity: 2 })],
+      }),
+    ]);
+    // Still traced under O-101, the order it was made for, back to the cut and its lot.
+    const lineage = await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }));
+    expect(lineage.items[0]!.partGroups.find((group) => group.partGroupId === surplus)).toMatchObject({
+      surplus: true,
+      disposition: 'general_stock',
+      madeFrom: panels.partGroupId,
+    });
+    expect(lineage.items[0]!.cuts).toHaveLength(1);
+
+    const continuing = released.split.continuing!.partGroupId;
+    expect(await refusalOf(run((tx) => decideSurplus(tx, { partGroupId: continuing, disposition: 'general_stock' })))).toBe('part-group-not-surplus');
+    expect(await refusalOf(run((tx) => decideSurplus(tx, { partGroupId: crypto.randomUUID(), disposition: 'general_stock' })))).toBe('part-group-not-found');
+  });
+
+  it('refuses once the panels are folded: finished work is not taken back', async () => {
+    const { run, panels, fold, move } = await afterCut();
+    await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
+    await run((tx) => reportFold(tx, fold));
+    const revision2 = { ...orders[0]!, sourceRevision: '2', items: [{ ...orders[0]!.items[0]!, quantity: 6 }] };
+    await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders: [revision2] }, { plannedOrderItems }));
+    const orderId = (await run((tx) => listOrders(tx))).find((order) => order.sourceOrderId === 'O-101')!.id;
+    await run((tx) => approveRevision(tx, { orderId, revision: 2 }, { plannedOrderItems }));
+    expect(await refusalOf(run((tx) => proposeWorkOrderRevision(tx, panels.orderItemId)))).toBe('reduction-exceeds-unfolded-wip');
+    expect((await run((tx) => unresolvedTasksFor(tx, { type: 'work_order', id: panels.workOrderId }))).length).toBe(0);
+  });
+});
+
 describe('demo step 7: tracing an order back to its sheets (Lineage)', () => {
   it('traces O-101 from 8 folded panels in finished goods, through the cut panels, to the lot, job and layout', async () => {
     const { run, lotId, report, panels, move, fold } = await afterCut();
@@ -295,7 +444,7 @@ describe('demo step 7: tracing an order back to its sheets (Lineage)', () => {
     const { run } = await setUp();
     expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }))).items[0]).toMatchObject({ partGroups: [], cuts: [] });
     expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-999' })))).toBe('order-not-found');
-    await run((tx) => importOrders(tx, { sourceSystem: 'other-erp', transport: 'api', orders: [orders[0]!] }));
+    await run((tx) => importOrders(tx, { sourceSystem: 'other-erp', transport: 'api', orders: [orders[0]!] }, { plannedOrderItems }));
     expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' })))).toBe('order-ambiguous');
     expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101', sourceSystem: 'other-erp' }))).order.sourceSystem).toBe('other-erp');
   });
