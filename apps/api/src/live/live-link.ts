@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { createAdapter } from '@socket.io/postgres-adapter';
 import type { Database } from '@shearpath/platform';
 import type pg from 'pg';
@@ -8,14 +8,18 @@ export const HEARTBEAT_MS = 5000;
 /** Silence on the listener for this long means its connection is dead without having said so. */
 export const SILENCE_MS = 3 * HEARTBEAT_MS;
 
+/** The adapter's own pool: its listener, plus its heartbeats and attachment cleanup beside it. */
+export const ADAPTER_POOL_MAX = 3;
+
 /**
  * The api replica's link to the other replicas and to `events` (ADR 0013): @socket.io/postgres-
- * adapter over the api's own pool, LISTENing on one connection of it. The link knows whether that
+ * adapter over a small pool of its own, LISTENing on one connection of it, so the listener never
+ * holds one of the connections REST and subscribe replays share. The link knows whether that
  * connection is listening. When it is lost, every socket on this replica is disconnected at once:
  * one kept connected could miss events and then apply a later one past the gap. Until the adapter
  * listens again, the gateway refuses new connections and the health check answers 503.
  */
-export class LiveLink {
+export class LiveLink implements OnApplicationShutdown {
   private readonly logger = new Logger(LiveLink.name);
   private readonly lostHandlers = new Set<() => void>();
   /** True while the adapter's connection is LISTENing. */
@@ -24,10 +28,13 @@ export class LiveLink {
   generation = 0;
   /** The adapter for the Socket.IO server; none when the database has no pool (unit tests). */
   readonly adapter?: ReturnType<typeof createAdapter>;
+  /** The adapter's own pool, ended at shutdown after the gateway has closed the adapter. */
+  private readonly pool?: pg.Pool;
 
   constructor(db: Database) {
-    const pool = (db as Partial<Database>).pool;
-    if (!pool) return;
+    if (!(db as Partial<Database>).separatePool) return;
+    const pool = db.separatePool(ADAPTER_POOL_MAX, (error) => this.logger.warn(`idle live connection lost: ${error.message}`));
+    this.pool = pool;
     const listener = watchListener(pool, {
       listening: () => {
         if (!this.listening) this.logger.log('listening for live events');
@@ -41,6 +48,10 @@ export class LiveLink {
       heartbeatInterval: HEARTBEAT_MS,
       errorHandler: (error) => this.logger.warn(`socket.io adapter: ${error.message}`),
     });
+  }
+
+  async onApplicationShutdown() {
+    await this.pool?.end();
   }
 
   /** Live updates can be served: the adapter listens, or there is no adapter (unit tests). */

@@ -111,6 +111,13 @@ describe('order record validation (Order Import)', () => {
     ]);
   });
 
+  it('reports one error for a field that is both out of range and too precise', () => {
+    const result = validateOrderRecord({ ...o101, items: [panelLine, { ...panelLine, sourceLineId: 'O-101-2', width: -0.05, thickness: 2000.005 }] });
+    const errors = result.ok ? result.rejectedLines.flatMap((line) => line.errors) : [];
+    expect(errors.map((error) => error.path)).toEqual(['items[1].thickness', 'items[1].width']);
+    expect(errors.every((error) => !error.message.includes('decimal place'))).toBe(true);
+  });
+
   it('rejects every line that repeats a source line id within the order, keeping the first', () => {
     const result = validateOrderRecord({ ...o101, items: [panelLine, { ...panelLine, quantity: 2 }] });
     expect(result).toMatchObject({ ok: true, order: { items: [{ quantity: 8 }] } });

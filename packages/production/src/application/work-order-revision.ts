@@ -2,7 +2,7 @@ import { event } from '@shearpath/contracts';
 import { createTask, resolveTask, unresolvedTasksFor } from '@shearpath/coordination';
 import { itemsForPlanning } from '@shearpath/ordering';
 import { reviseWorkOrder, workOrderOfItem } from '@shearpath/planning';
-import { DomainRefusal, recordEvent, type WorkspaceTx } from '@shearpath/platform';
+import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createStockItem, listLocations, post } from '@shearpath/stock-ledger';
 import { insertLineage, insertPartGroup, insertRun, selectPartGroup, selectUnfoldedGroups } from '../infrastructure/production-sql.ts';
 
@@ -12,9 +12,6 @@ import { insertLineage, insertPartGroup, insertRun, selectPartGroup, selectUnfol
 // so the command that does both lives here. Release B handles reductions only, taken from the work
 // order's one unfolded cut group, wherever it lies.
 
-const refuse = (status: number, code: string, detail: string): never => {
-  throw new DomainRefusal({ status, code, detail });
-};
 
 export interface WorkOrderRevisionProposal {
   readonly workOrderId: string;

@@ -32,7 +32,8 @@ export {
   readReplay,
   TooLargeToSend,
 } from './live-delivery.ts';
-export { DomainRefusal, type Refusal } from './refusal.ts';
+export { DomainRefusal, refuse, type Refusal } from './refusal.ts';
+export { Timestamp } from './rows.ts';
 export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';
 export { readInWorkspace, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';
 export {

@@ -20,6 +20,8 @@ const withPrecision = (schema: z.ZodNumber, decimals: number) => {
   const scale = 10 ** decimals;
   return schema.refine((value) => Math.abs(value * scale - Math.round(value * scale)) < 1e-6, {
     message: `at most ${decimals} decimal place${decimals === 1 ? '' : 's'}`,
+    // Only a value that passed its range checks: one bad field reports one error.
+    when: (payload) => payload.issues.length === 0,
   });
 };
 const Length = withPrecision(z.number().positive().max(100_000), 1);

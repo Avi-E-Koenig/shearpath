@@ -122,11 +122,12 @@ describe('import (Order Import)', () => {
   it('keeps rejected records with their payload and errors, and reports every outcome in the status lookup', async () => {
     const { run, importFrom } = await setUp();
     const broken = { ...o102, items: [{ ...o102.items[0]!, unit: 'in' }] };
-    const result = await importFrom([o101, broken, { ...o101, customer: 'Someone else' }, 42]);
+    const result = await importFrom([o101, broken, { ...o101, customer: 'Someone else' }, 42, null]);
     expect(result.records.map((record) => [record.sourceOrderId, record.outcome, record.errors.map((error) => error.code)])).toEqual([
       ['O-101', 'imported', []],
       ['O-102', 'rejected', ['unsupported-unit', 'no-valid-lines']],
       ['O-101', 'rejected', ['repeated-in-import']],
+      [undefined, 'rejected', ['invalid']],
       [undefined, 'rejected', ['invalid']],
     ]);
 
@@ -139,9 +140,10 @@ describe('import (Order Import)', () => {
     });
 
     const status = await run((tx) => getImport(tx, result.importId));
-    expect(status).toMatchObject({ sourceSystem: upstream, transport: 'api', importedCount: 1, duplicateCount: 0, rejectedCount: 3 });
+    expect(status).toMatchObject({ sourceSystem: upstream, transport: 'api', importedCount: 1, duplicateCount: 0, rejectedCount: 4 });
     expect(status.records[1]).toEqual({ ...result.records[1], payload: broken });
     expect(status.records[3]).toMatchObject({ payload: 42 });
+    expect(status.records[4]).toMatchObject({ position: 4, payload: null });
     expect((await run((tx) => listOrders(tx))).map((order) => order.sourceOrderId)).toEqual(['O-101']);
   });
 

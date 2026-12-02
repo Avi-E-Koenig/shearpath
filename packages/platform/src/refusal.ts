@@ -18,3 +18,8 @@ export class DomainRefusal extends Error {
     this.refusal = refusal;
   }
 }
+
+/** Refuses the command (throws a DomainRefusal): the one-line form application code uses. */
+export const refuse = (status: number, code: string, detail: string): never => {
+  throw new DomainRefusal({ status, code, detail });
+};

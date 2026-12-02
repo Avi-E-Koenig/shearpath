@@ -51,11 +51,14 @@ afterAll(async () => {
 });
 
 /** A browser stand-in with the workspace cookie, collecting live envelopes. */
-function browser(cookieWorkspace: string | null = workspace) {
+function browser(cookieWorkspace: string | null = workspace, origin?: string) {
   const socket = connectClient(url, {
     transports: ['websocket'],
     reconnection: false,
-    extraHeaders: cookieWorkspace !== null ? { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` } : {},
+    extraHeaders: {
+      ...(cookieWorkspace !== null && { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` }),
+      ...(origin !== undefined && { origin }),
+    },
   });
   sockets.push(socket);
   const live: LiveEnvelope[] = [];
@@ -88,6 +91,12 @@ describe('connecting (ADR 0013, ADR 0015)', () => {
     await expect(browser(randomUUID()).connected).rejects.toThrow('workspace-required');
   });
 
+  it("refuses a handshake from another site's page, and accepts one from the app's own origin", async () => {
+    await expect(browser(workspace, 'http://other.example').connected).rejects.toThrow();
+    await expect(browser(workspace, 'null').connected).rejects.toThrow();
+    await expect(browser(workspace, new URL(url).origin).connected).resolves.toBeUndefined();
+  });
+
   it('refuses a malformed workspace cookie as missing', async () => {
     await expect(browser('%E0%A4%A').connected).rejects.toThrow('workspace-required');
   });
@@ -96,6 +105,11 @@ describe('connecting (ADR 0013, ADR 0015)', () => {
     const retired = await scratch.workspace(db);
     await admin.query(sql`update platform.workspace set retired_at = now() where id = ${retired}`);
     await expect(browser(retired).connected).rejects.toThrow('workspace-retired');
+  });
+
+  it("listens on a pool of its own, holding none of the connections REST and replays share", () => {
+    expect(app.get(LiveLink).listening).toBe(true);
+    expect(appPool.pool.totalCount - appPool.pool.idleCount).toBe(0);
   });
 
   it('accepts a socket in an active workspace', async () => {
@@ -199,6 +213,23 @@ describe('subscribing', () => {
 });
 
 describe('a demo reset (ADR 0015)', () => {
+  it("checks the workspace once for a burst of subscribes, as a role switch sends, and again for a later one", async () => {
+    const topics = ['stock', 'orders', 'coordination'] as const;
+    const reads = vi.spyOn(appPool, 'transaction');
+    const one = browser();
+    await one.connected;
+    reads.mockClear();
+    for (const topic of topics) await one.subscribe({ topic, cursor: 0, role: 'planner' });
+    const apart = reads.mock.calls.length;
+
+    const burst = browser();
+    await burst.connected;
+    reads.mockClear();
+    await Promise.all(topics.map((topic) => burst.subscribe({ topic, cursor: 0, role: 'planner' })));
+    expect(reads.mock.calls.length).toBe(apart - (topics.length - 1));
+    reads.mockRestore();
+  });
+
   it('tells a connected socket its workspace was retired, then drops it and refuses it', async () => {
     const doomed = await scratch.workspace(db);
     const { connected, subscribe, live, socket } = browser(doomed);

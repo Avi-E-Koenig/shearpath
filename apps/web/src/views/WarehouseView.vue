@@ -15,8 +15,8 @@ type ReservationT = z.infer<typeof Reservation>;
 
 const lots = useLiveResource(loadLots, () => ['stock']);
 const transfers = useLiveResource(() => get<TransferT[]>('/ledger/transfers'), () => ['stock']);
-// Reservations and issues arrive as StockReserved and StockIssued on `stock`: the released jobs,
-// with each one's reservation as Inventory has it, reload with them.
+// Reservations and issues arrive as StockReserved and StockIssued on `stock`, and releases on
+// `jobs`: the released jobs, with each one's reservation as Inventory has it, reload with them.
 const released = useLiveResource(async () => {
   const summaries = (await loadJobs()).filter((job) => job.status === 'released');
   return Promise.all(
@@ -27,7 +27,7 @@ const released = useLiveResource(async () => {
       return { ...job, issue: reservation?.state };
     }),
   );
-}, () => ['stock']);
+}, () => ['stock', 'jobs']);
 const balances = useLiveResource(() => get<{ itemId: string; locationId: string; quantity: number }[]>('/ledger/balances'), () => ['stock']);
 const action = useAction();
 
