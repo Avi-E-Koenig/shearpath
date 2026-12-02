@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.9](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.8...v0.1.9) (2026-12-02)
+
+
+### Features
+
+* a revised order import alerts the planner ([#139](https://github.com/Avi-E-Koenig/shearpath/issues/139)) ([#144](https://github.com/Avi-E-Koenig/shearpath/issues/144)) ([6850055](https://github.com/Avi-E-Koenig/shearpath/commit/6850055be7a312631c1164b26feeefd42f2a5530))
+* approve or reject an order revision, raising the planner's exception ([#140](https://github.com/Avi-E-Koenig/shearpath/issues/140)) ([#145](https://github.com/Avi-E-Koenig/shearpath/issues/145)) ([377373c](https://github.com/Avi-E-Koenig/shearpath/commit/377373ce2ba68ee3ffd70cd71eae17439654c927))
+* keep O-101's surplus panels as general stock ([#142](https://github.com/Avi-E-Koenig/shearpath/issues/142)) ([#147](https://github.com/Avi-E-Koenig/shearpath/issues/147)) ([8a326aa](https://github.com/Avi-E-Koenig/shearpath/commit/8a326aa68bcc10972a83387e870547c486e2dd01))
+* O-101's timeline and the supervisor's open tasks ([#143](https://github.com/Avi-E-Koenig/shearpath/issues/143)) ([#148](https://github.com/Avi-E-Koenig/shearpath/issues/148)) ([baa29e2](https://github.com/Avi-E-Koenig/shearpath/commit/baa29e29bf74420650439e469330e8900a583e09))
+* release a work order revision mid-production; folding acknowledges it ([#141](https://github.com/Avi-E-Koenig/shearpath/issues/141)) ([#146](https://github.com/Avi-E-Koenig/shearpath/issues/146)) ([c8bea59](https://github.com/Avi-E-Koenig/shearpath/commit/c8bea590efd16da4f6447f2431774e53603f869b))
+
 ## [0.1.8](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.7...v0.1.8) (2026-11-30)
 
 
