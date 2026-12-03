@@ -5,7 +5,7 @@ import { reserve } from '@shearpath/inventory';
 import { listCuttingProfiles } from '@shearpath/planning';
 import { createStation, listStations } from '@shearpath/production';
 import { createLocation, listLocations } from '@shearpath/stock-ledger';
-import { openSession } from '@shearpath/auth';
+import { addMembership, createAccount, openSession } from '@shearpath/auth';
 import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -77,7 +77,7 @@ const intake = (locationId: string, sheets = 10) => ({
 describe('the session cookie (ADR 0022)', () => {
   it('gives a new visitor a session in the demo workspace: an opaque, httpOnly, host-only cookie', async () => {
     const response = await request(app.getHttpServer()).get('/api/v1/session').expect(200);
-    expect(response.body).toEqual({ workspaceId: expect.any(String) });
+    expect(response.body).toEqual({ workspaceId: expect.any(String), account: null, roles: ['planner', 'warehouse', 'operator', 'supervisor'], sharedDevice: false });
     const cookie = setCookie(response)!;
     // Secure is off in the tests, as in the local stack (SESSION_COOKIE_SECURE).
     expect(cookie).toMatch(/^shearpath_session=[A-Za-z0-9_-]{43}; Max-Age=43200; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Lax$/);
@@ -90,7 +90,7 @@ describe('the session cookie (ADR 0022)', () => {
   it('keeps a live session: the same workspace and no new cookie', async () => {
     const { agent, workspaceId } = await visitor();
     const again = await agent.get('/api/v1/session').expect(200);
-    expect(again.body).toEqual({ workspaceId });
+    expect(again.body).toMatchObject({ workspaceId, account: null });
     expect(setCookie(again)).toBeUndefined();
   });
 
@@ -131,7 +131,7 @@ describe('the session cookie (ADR 0022)', () => {
     await psql(db, `UPDATE auth.session SET ${change} WHERE token_hash = decode('${sha256(old)}', 'hex')`);
     expect((await agent.get('/api/v1/inventory/lots').expect(400)).body.code).toBe('workspace-required');
     const replaced = await agent.get('/api/v1/session').expect(200);
-    expect(replaced.body).toEqual({ workspaceId });
+    expect(replaced.body).toMatchObject({ workspaceId });
     expect(tokenOf(replaced)).not.toBe(old);
     await agent.get('/api/v1/inventory/lots').expect(200);
   });
@@ -190,9 +190,10 @@ describe('the acting role (ADR 0022, #176 role table)', () => {
     expect((await lots(agent, 'administrator').expect(403)).body.code).toBe('role-not-held');
   });
 
-  it("refuses every role to a session that holds none: a signed-in user's, before memberships exist", async () => {
+  it("refuses every role to a session that holds none: a signed-in account's with no membership in the workspace", async () => {
     const { workspaceId } = await visitor();
-    const token = await openSession(authPool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId: randomUUID() });
+    const userId = (await createAccount(authPool, { username: `nobody-${randomUUID().slice(0, 8)}`, displayName: 'No Roles', password: 'correct horse battery', mustChangePassword: false })).accountId;
+    const token = await openSession(authPool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId });
     const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', `shearpath_session=${token}`).set('Acting-Role', 'planner').expect(403);
     expect(response.body.code).toBe('role-not-held');
   });
@@ -296,6 +297,19 @@ describe('a demo reset retires the workspace (ADR 0015)', () => {
     const rejoined = await agent.get('/api/v1/session').expect(200);
     expect(rejoined.body.workspaceId).toBe(replacement);
     await agent.get('/api/v1/inventory/lots').expect(200);
+  });
+
+  it("answers a signed-in session on the retired workspace with 401, and doesn't move it into the demo (#187's carry-over)", async () => {
+    // A workspace of its own: retiring the demo's would leave the later tests without one.
+    const workspaceId = await createWorkspace(pool, { name: 'Signed-in plant', fictional: false });
+    const { accountId } = await createAccount(authPool, { username: `signed-${randomUUID().slice(0, 8)}`, displayName: 'Sig Ned', password: 'correct horse battery', mustChangePassword: false });
+    await addMembership(authPool, { accountId, workspaceId: WorkspaceId.parse(workspaceId), roles: ['planner'] });
+    const token = await openSession(authPool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId: accountId });
+    await psql(db, `UPDATE platform.workspace SET retired_at = now() WHERE id = '${workspaceId}'`);
+    const refused = await request(app.getHttpServer()).get('/api/v1/session').set('Cookie', `shearpath_session=${token}`).expect(401);
+    expect(refused.body.code).toBe('session-required');
+    expect(setCookie(refused)).toBeUndefined();
+    expect(await psql(db, `SELECT workspace_id FROM auth.session WHERE token_hash = decode('${sha256(token)}', 'hex')`)).toBe(`${workspaceId}\n`);
   });
 });
 

@@ -13,3 +13,11 @@ test('the role switch offers every role', async ({ page }) => {
   const roleSwitch = page.getByLabel('Role');
   await expect(roleSwitch.locator('option')).toHaveText(['planner', 'warehouse', 'operator', 'supervisor']);
 });
+
+test('demo mode needs no sign-in: no sign-in page and no sign-out (ADR 0022)', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByLabel('Role')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+});

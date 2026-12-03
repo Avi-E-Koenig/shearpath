@@ -10,6 +10,7 @@ export const apiProblemCodes = [
   'validation-failed',
   'bad-request',
   'not-found',
+  'session-required',
   'workspace-required',
   'workspace-retired',
   'no-demo-workspace',

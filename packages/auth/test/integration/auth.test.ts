@@ -10,7 +10,10 @@ import {
   moveDemoSession,
   openSession,
   resolveSession,
+  liveSessionIds,
+  revokeSession,
   rolesIn,
+  signIn,
   usernameTaken,
   verifyPassword,
 } from '../../src/index.ts';
@@ -128,13 +131,13 @@ describe('memberships', () => {
 
 describe('sessions (moved to shearpath_auth from #177)', () => {
   const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
-  const limits = { maxAgeMs: 12 * 3_600_000 };
+  const limits = { maxAgeMs: 12 * 3_600_000, idleMs: 15 * 60_000 };
 
   it('stores only the token’s hash, and finds the session again by its token', async () => {
     const workspace = await scratch.workspace(db);
     const token = await openSession(auth, { workspaceId: workspace, sharedDevice: true });
     expect(await count(`SELECT count(*) FROM auth.session WHERE token_hash = decode('${hashOf(token)}', 'hex') AND workspace_id = '${workspace}' AND shared_device AND user_id IS NULL`)).toBe(1);
-    expect(await resolveSession(auth, token, limits)).toEqual({ id: expect.any(String), workspaceId: workspace, userId: null, sharedDevice: true });
+    expect(await resolveSession(auth, token, limits)).toEqual({ id: expect.any(String), workspaceId: workspace, userId: null, sharedDevice: true, account: null, roles: null });
     expect(await resolveSession(auth, 'B'.repeat(43), limits)).toBeUndefined();
     expect(await resolveSession(auth, undefined, limits)).toBeUndefined();
   });
@@ -154,10 +157,107 @@ describe('sessions (moved to shearpath_auth from #177)', () => {
   it('refuses an expired or revoked session', async () => {
     const token = await openSession(auth, { workspaceId: await scratch.workspace(db), sharedDevice: false });
     await psql(db, `UPDATE auth.session SET created_at = now() - interval '2 hours' WHERE token_hash = decode('${hashOf(token)}', 'hex')`);
-    expect(await resolveSession(auth, token, { maxAgeMs: 3 * 3_600_000 })).toBeDefined();
-    expect(await resolveSession(auth, token, { maxAgeMs: 3_600_000 })).toBeUndefined();
+    expect(await resolveSession(auth, token, { ...limits, maxAgeMs: 3 * 3_600_000 })).toBeDefined();
+    expect(await resolveSession(auth, token, { ...limits, maxAgeMs: 3_600_000 })).toBeUndefined();
     await psql(db, `UPDATE auth.session SET revoked_at = now() WHERE token_hash = decode('${hashOf(token)}', 'hex')`);
     expect(await resolveSession(auth, token, limits)).toBeUndefined();
+  });
+
+  const idleFor = (token: string, minutes: number) =>
+    psql(db, `UPDATE auth.session SET last_used_at = now() - interval '${minutes} minutes' WHERE token_hash = decode('${hashOf(token)}', 'hex')`);
+
+  it("ends a shared device's session after the idle limit, and never a personal device's", async () => {
+    const workspace = await scratch.workspace(db);
+    const shared = await openSession(auth, { workspaceId: workspace, sharedDevice: true });
+    const personal = await openSession(auth, { workspaceId: workspace, sharedDevice: false });
+    await idleFor(shared, 14);
+    await idleFor(personal, 600);
+    expect(await resolveSession(auth, personal, limits)).toBeDefined();
+    // Used at 14 minutes idle: the clock starts again.
+    expect(await resolveSession(auth, shared, limits)).toBeDefined();
+    expect(await resolveSession(auth, shared, limits)).toBeDefined();
+    await idleFor(shared, 16);
+    expect(await resolveSession(auth, shared, limits)).toBeUndefined();
+  });
+
+  it("doesn't count a socket's check as use", async () => {
+    const token = await openSession(auth, { workspaceId: await scratch.workspace(db), sharedDevice: true });
+    await idleFor(token, 10);
+    expect(await resolveSession(auth, token, limits, { touch: false })).toBeDefined();
+    await idleFor(token, 16);
+    expect(await resolveSession(auth, token, limits, { touch: false })).toBeUndefined();
+  });
+
+  it("gives a signed-in session its account and its roles in the session's workspace, and none to a disabled account", async () => {
+    const workspace = await scratch.workspace(db);
+    const elsewhere = await scratch.workspace(db);
+    const username = fresh('dana');
+    const { accountId } = await account(username);
+    await addMembership(auth, { accountId, workspaceId: workspace, roles: ['planner', 'supervisor'] });
+    const token = await openSession(auth, { workspaceId: workspace, sharedDevice: false, userId: accountId });
+    expect(await resolveSession(auth, token, limits)).toMatchObject({ userId: accountId, account: { username, displayName: 'Dana Planner' }, roles: ['planner', 'supervisor'] });
+    const outside = await openSession(auth, { workspaceId: elsewhere, sharedDevice: false, userId: accountId });
+    expect((await resolveSession(auth, outside, limits))?.roles).toEqual([]);
+    await auth.query(sql`update auth.account set disabled_at = now() where id = ${accountId}`);
+    expect(await resolveSession(auth, token, limits)).toBeUndefined();
+  });
+
+  it('revokes a session at once, and reports which of several are live', async () => {
+    const workspace = await scratch.workspace(db);
+    const [one, two, three] = [
+      await openSession(auth, { workspaceId: workspace, sharedDevice: false }),
+      await openSession(auth, { workspaceId: workspace, sharedDevice: true }),
+      await openSession(auth, { workspaceId: workspace, sharedDevice: false }),
+    ];
+    const ids = await Promise.all([one, two, three].map(async (token) => (await resolveSession(auth, token, limits))!.id));
+    expect(await revokeSession(auth, one)).toBe(ids[0]);
+    expect(await revokeSession(auth, one)).toBeUndefined();
+    expect(await revokeSession(auth, 'not a token')).toBeUndefined();
+    await idleFor(two, 20);
+    expect(await liveSessionIds(auth, ids, limits)).toEqual(new Set([ids[2]]));
+    expect(await liveSessionIds(auth, [], limits)).toEqual(new Set());
+  });
+});
+
+describe('sign-in (ADR 0022)', () => {
+  const limits = { maxAgeMs: 12 * 3_600_000, idleMs: 15 * 60_000 };
+  const member = async (roles: ('planner' | 'operator')[] = ['operator']) => {
+    const username = fresh('signer');
+    const { accountId } = await account(username);
+    const workspaceId = await scratch.workspace(db);
+    await addMembership(auth, { accountId, workspaceId, roles });
+    return { username, accountId, workspaceId };
+  };
+
+  it("opens a new session in the account's workspace, on a shared device unless told otherwise, revoking the one it replaces", async () => {
+    const { username, accountId, workspaceId } = await member();
+    const before = await openSession(auth, { workspaceId: await scratch.workspace(db), sharedDevice: false });
+    const signedIn = await signIn(auth, { username: username.toUpperCase(), password: 'correct horse battery staple', sharedDevice: true, replacing: before });
+    expect(signedIn).toMatchObject({ workspaceId, accountId });
+    expect(await resolveSession(auth, signedIn.token, limits)).toMatchObject({ userId: accountId, sharedDevice: true, roles: ['operator'] });
+    expect(await resolveSession(auth, before, limits)).toBeUndefined();
+  });
+
+  it("refuses a wrong password and an unknown username alike, without saying which", async () => {
+    const { username } = await member();
+    expect(await refusalOf(signIn(auth, { username, password: 'wrong horse battery staple', sharedDevice: true }))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username: fresh('ghost'), password: 'correct horse battery staple', sharedDevice: true }))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username: 'not a username!', password: 'x', sharedDevice: true }))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username, password: undefined, sharedDevice: true }))).toBe('sign-in-failed');
+  });
+
+  it('refuses a disabled account, and one with no workspace or several, only to the right password', async () => {
+    const disabled = await member();
+    await auth.query(sql`update auth.account set disabled_at = now() where id = ${disabled.accountId}`);
+    expect(await refusalOf(signIn(auth, { username: disabled.username, password: 'wrong horse battery staple', sharedDevice: true }))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username: disabled.username, password: 'correct horse battery staple', sharedDevice: true }))).toBe('account-disabled');
+    const loner = fresh('loner');
+    await account(loner);
+    expect(await refusalOf(signIn(auth, { username: loner, password: 'correct horse battery staple', sharedDevice: true }))).toBe('no-workspace');
+    const busy = await member();
+    await addMembership(auth, { accountId: busy.accountId, workspaceId: await scratch.workspace(db), roles: ['planner'] });
+    expect(await refusalOf(signIn(auth, { username: busy.username, password: 'correct horse battery staple', sharedDevice: true }))).toBe('workspace-choice-required');
+    expect(await count(`SELECT count(*) FROM auth.session WHERE user_id IN ('${disabled.accountId}', '${busy.accountId}')`)).toBe(0);
   });
 });
 

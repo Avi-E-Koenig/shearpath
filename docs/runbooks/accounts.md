@@ -32,3 +32,7 @@ Nothing is created when it refuses:
 ## Again
 
 Running it again with a new username adds a further workspace with its own administrator. An administrator of one workspace gets no role in another this way.
+
+## Signing in
+
+The administrator signs in on the web app's sign-in page, which the app shows out of demo mode (prod) to anyone without a live session. Staging and local runs are in demo mode, where accounts can still sign in through `POST /api/v1/session/sign-in`. "This is a shared device" is ticked by default: such a session ends after `SESSION_IDLE_MINUTES` (15) unused. Every session ends `SESSION_MAX_AGE_HOURS` (12) after sign-in. An account in several workspaces can't sign in until the workspace picker exists (#182).

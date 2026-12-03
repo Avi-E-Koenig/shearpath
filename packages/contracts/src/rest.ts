@@ -5,7 +5,6 @@ import { z } from 'zod';
 
 const Id = z.uuid();
 
-/** The visitor's session: which workspace their cookie pins. */
 /**
  * The role a request acts in (ADR 0022), named on every request in the Acting-Role header. The
  * four business roles, and the administrator, who manages accounts (from #184).
@@ -15,7 +14,26 @@ export type Role = z.infer<typeof Role>;
 export const BUSINESS_ROLES = ['planner', 'warehouse', 'operator', 'supervisor'] as const satisfies readonly Role[];
 export const ACTING_ROLE_HEADER = 'Acting-Role';
 
-export const Session = z.object({ workspaceId: Id });
+/**
+ * The visitor's session (ADR 0022): the workspace its cookie pins, and who holds it. A demo
+ * session has no account and holds the four business roles; a signed-in one holds its account's
+ * roles in the workspace.
+ */
+export const Session = z.object({
+  workspaceId: Id,
+  account: z.object({ username: z.string(), displayName: z.string() }).nullable(),
+  roles: z.array(Role),
+  sharedDevice: z.boolean(),
+});
+export type Session = z.infer<typeof Session>;
+
+/** POST /session/sign-in. A device is shared unless the person says it isn't (ADR 0022). */
+export const SignInRequest = z.object({
+  username: z.string().max(200),
+  password: z.string().max(1024),
+  sharedDevice: z.boolean().default(true),
+});
+export type SignInRequest = z.infer<typeof SignInRequest>;
 
 export const LocationType = z.enum([
   'warehouse',
