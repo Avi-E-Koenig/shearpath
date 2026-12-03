@@ -63,6 +63,18 @@ export function toProblem(error: unknown): Problem {
   return problem(500, 'internal-error');
 }
 
+/**
+ * What of an unexpected error goes to the log: its message and stack, never the rest. A PostgreSQL
+ * error's `detail` can quote a failing row, and an account's row holds a password hash (#184).
+ */
+function loggable(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const logged = new Error(error.message);
+  logged.name = error.name;
+  logged.stack = error.stack;
+  return logged;
+}
+
 /** Every error leaves the API as problem details, so the packages never import NestJS. */
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
@@ -70,7 +82,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
   catch(error: unknown, host: ArgumentsHost) {
     const body = toProblem(error);
-    if (body.status >= 500) this.logger.error(error);
+    if (body.status >= 500) this.logger.error(loggable(error));
     host.switchToHttp().getResponse<Response>().status(body.status).type('application/problem+json').json(body);
   }
 }

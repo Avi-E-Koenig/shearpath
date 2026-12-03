@@ -11,7 +11,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ApiCookieAuth, ApiHeader } from '@nestjs/swagger';
 import { ACTING_ROLE_HEADER, type Actor, BUSINESS_ROLES, demoActor, Role } from '@shearpath/contracts';
-import { resolveSession, type Session } from '@shearpath/auth';
+import { type Administrator, resolveSession, type Session } from '@shearpath/auth';
 import { type Database, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { Request } from 'express';
 import { loadConfig } from '../config.ts';
@@ -145,6 +145,17 @@ export const ActingActor = createParamDecorator((_: unknown, ctx: ExecutionConte
   if (!role || !session) throw new Error('@ActingActor() needs @InWorkspace() on the controller or handler');
   if (role === 'administrator') throw new RoleNotAllowed('the administrator acts on no business record');
   return session.account ? { role, name: session.account.displayName, userId: session.userId } : demoActor(role);
+});
+
+/**
+ * The administrator acting (#184): the workspace their session is in, their account's id and
+ * display name. Only a signed-in session holds the administrator role, so there always is an account.
+ */
+export const ActingAdministrator = createParamDecorator((_: unknown, ctx: ExecutionContext): Administrator => {
+  const { actingRole: role, session, workspaceId } = ctx.switchToHttp().getRequest<WithWorkspace>();
+  if (!role || !session || !workspaceId) throw new Error('@ActingAdministrator() needs @InWorkspace() on the controller or handler');
+  if (role !== 'administrator' || !session.account || session.userId === null) throw new Error('@ActingAdministrator() needs @Roles(\'administrator\')');
+  return { workspaceId, userId: session.userId, name: session.account.displayName };
 });
 
 /** The workspace the guard resolved. */

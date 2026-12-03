@@ -1352,6 +1352,7 @@ GRANT USAGE ON SCHEMA platform TO shearpath_app;
 GRANT USAGE ON SCHEMA platform TO shearpath_events;
 GRANT USAGE ON SCHEMA platform TO shearpath_readonly;
 GRANT USAGE ON SCHEMA platform TO shearpath_solver;
+GRANT USAGE ON SCHEMA platform TO shearpath_auth;
 
 GRANT USAGE ON SCHEMA production TO shearpath_app;
 GRANT USAGE ON SCHEMA production TO shearpath_readonly;
@@ -1527,6 +1528,7 @@ GRANT SELECT,INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
 GRANT INSERT ON TABLE platform.outbox_event TO shearpath_solver;
+GRANT INSERT ON TABLE platform.outbox_event TO shearpath_auth;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
 

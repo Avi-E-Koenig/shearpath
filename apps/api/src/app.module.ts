@@ -2,6 +2,7 @@ import { type INestApplication, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
+import { AdminController } from './admin/admin.controller.ts';
 import { CoordinationController } from './coordination/coordination.controller.ts';
 import { AuthDatabaseModule, DatabaseModule } from './database.ts';
 import { HealthController } from './health.controller.ts';
@@ -23,6 +24,7 @@ import { SessionController } from './session/session.controller.ts';
 @Module({
   imports: [DatabaseModule, AuthDatabaseModule, LiveModule],
   controllers: [
+    AdminController,
     HealthController,
     SessionController,
     InventoryController,

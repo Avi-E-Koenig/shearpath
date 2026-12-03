@@ -9,7 +9,8 @@ afterAll(() => scratch.cleanUp());
 describe('20261205090000_actor_user_id', () => {
   it('names the demo planner on every surplus decision made before it, and keeps FORCE on', async () => {
     const db = await scratch.migrated();
-    await dbmate(db, ['rollback']);
+    // Back to just before this migration, whatever came after it.
+    while ((await psql(db, `SELECT max(version) >= '20261205090000' FROM schema_migrations`)).trim() === 't') await dbmate(db, ['rollback']);
     const workspace = await scratch.workspace(db);
     // The part group needn't exist for this: foreign keys are skipped for the one insert.
     await psql(
