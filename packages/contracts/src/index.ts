@@ -89,6 +89,8 @@ export {
   WorkOrderRevisionProposal,
   ReleaseWorkOrderRevisionRequest,
   ReleaseWorkOrderRevisionResponse,
+  Station,
+  StationList,
   SurplusGroup,
   SurplusGroupList,
   DecideSurplusRequest,

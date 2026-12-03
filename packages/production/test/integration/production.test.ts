@@ -7,7 +7,9 @@ import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@s
 import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  createStation,
   decideSurplus,
+  listStations,
   listSurplusGroups,
   orderLineage,
   proposeWorkOrderRevision,
@@ -99,6 +101,90 @@ const refusalOf = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof DomainRefusal ? error.refusal.code : Promise.reject(error)),
   );
 const query = async (statement: string) => (await psql(db, statement)).trim();
+
+describe('stations (Station)', () => {
+  /** A workspace with the plant's locations, and the guillotine's command on them. */
+  async function plantOnly() {
+    const workspace = await scratch.workspace(db);
+    const run = <T>(work: (tx: WorkspaceTx) => Promise<T>) => inUnitOfWork(app, workspace, work);
+    const at: Record<string, string> = {};
+    for (const [code, type] of plant) at[code] = await run((tx) => createLocation(tx, { code, name: code, type }));
+    const guillotine = {
+      code: 'guillotine',
+      name: 'Guillotine',
+      inputLocationId: at['guillotine-in']!,
+      outputLocationId: at['guillotine-out']!,
+      operations: ['cut' as const],
+    };
+    /** A direct insert as the superuser, past the command's checks. */
+    const insert = (code: string, input: string, output: string, operations = '{cut}') =>
+      psql(
+        db,
+        `INSERT INTO production.station (workspace_id, code, name, input_location_id, output_location_id, operations)
+         VALUES ('${workspace}', '${code}', '${code}', '${at[input]}', '${at[output]}', '${operations}')`,
+      );
+    return { run, at, guillotine, insert };
+  }
+
+  it('lists the stations by code, with their locations and operations, and hides them from another workspace', async () => {
+    const { run, at, guillotine } = await plantOnly();
+    const folding = { code: 'folding', name: 'Folding', inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']!, operations: ['fold' as const] };
+    const { stationId } = await run((tx) => createStation(tx, guillotine));
+    const { stationId: foldingId } = await run((tx) => createStation(tx, folding));
+    expect(await run((tx) => listStations(tx))).toEqual([
+      { id: foldingId, ...folding },
+      { id: stationId, ...guillotine },
+    ]);
+
+    const other = await plantOnly();
+    expect(await other.run((tx) => listStations(tx))).toEqual([]);
+    // The same codes are free in another workspace.
+    await other.run((tx) => createStation(tx, other.guillotine));
+    expect(await other.run((tx) => listStations(tx))).toHaveLength(1);
+  });
+
+  it('keeps the operations as a set, in one order, and refuses an empty one', async () => {
+    const { run, guillotine } = await plantOnly();
+    await expect(run((tx) => createStation(tx, { ...guillotine, operations: [] }))).rejects.toMatchObject({ constraint: 'station_operations_check' });
+    await run((tx) => createStation(tx, { ...guillotine, operations: ['fold', 'cut', 'fold'] }));
+    expect((await run((tx) => listStations(tx)))[0]!.operations).toEqual(['cut', 'fold']);
+  });
+
+  it('refuses an unknown location and one of the wrong type', async () => {
+    const { run, at, guillotine } = await plantOnly();
+    const refused = (change: Partial<typeof guillotine>) => refusalOf(run((tx) => createStation(tx, { ...guillotine, ...change })));
+    expect(await refused({ inputLocationId: crypto.randomUUID() })).toBe('location-not-found');
+    expect(await refused({ inputLocationId: at['guillotine-out']! })).toBe('wrong-location-type');
+    expect(await refused({ outputLocationId: at['rack-a1']! })).toBe('wrong-location-type');
+    expect(await run((tx) => listStations(tx))).toEqual([]);
+  });
+
+  it('has the database refuse a code or a location that another station has', async () => {
+    const { run, at, guillotine } = await plantOnly();
+    await run((tx) => createStation(tx, guillotine));
+    const second = { ...guillotine, code: 'second', inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']! };
+    const create = (change: Partial<typeof guillotine>) => run((tx) => createStation(tx, { ...second, ...change }));
+    const unique = (columns: string) => ({ code: '23505', constraint: `station_workspace_id_${columns}_key` });
+    await expect(create({ code: 'guillotine' })).rejects.toMatchObject(unique('code'));
+    await expect(create({ inputLocationId: at['guillotine-in']! })).rejects.toMatchObject(unique('input_location_id'));
+    await expect(create({ outputLocationId: at['guillotine-out']! })).rejects.toMatchObject(unique('output_location_id'));
+    await create({});
+  });
+
+  it('has the database itself refuse a wrong location type, one location as input and output, and a malformed set', async () => {
+    const { run, insert } = await plantOnly();
+    await expect(insert('wrong-input', 'rack-a1', 'guillotine-out')).rejects.toThrow(/violates foreign key constraint/);
+    await expect(insert('wrong-output', 'guillotine-in', 'finished-goods')).rejects.toThrow(/violates foreign key constraint/);
+    await expect(insert('same', 'guillotine-in', 'guillotine-in')).rejects.toThrow(/violates foreign key constraint/);
+    // One station's input can't be another's output either.
+    await insert('guillotine', 'guillotine-in', 'guillotine-out');
+    await expect(insert('crossed', 'folding-in', 'guillotine-in')).rejects.toThrow(/violates foreign key constraint/);
+    for (const operations of ['{}', '{fold,cut}', '{cut,cut}', '{weld}', '{NULL}']) {
+      await expect(insert('folding', 'folding-in', 'folding-out', operations), operations).rejects.toThrow(/station_operations_check/);
+    }
+    expect(await run((tx) => listStations(tx))).toHaveLength(1);
+  });
+});
 
 describe('demo step 5: the cut report', () => {
   it('consumes the 2 sheets once and puts 8 panels, 6 blanks and 1 strip where the balance table says', async () => {

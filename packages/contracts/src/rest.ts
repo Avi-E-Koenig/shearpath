@@ -496,6 +496,19 @@ export const ReleaseWorkOrderRevisionResponse = WorkOrderRevisionProposal.omit({
   surplusTaskId: Id,
 });
 
+/** A station (Station): a machine or work area, with its input and output locations and the operations it performs. */
+export const Station = z.object({
+  id: Id,
+  code: z.string(),
+  name: z.string(),
+  inputLocationId: Id,
+  outputLocationId: Id,
+  operations: z.array(z.enum(['cut', 'fold'])).min(1),
+});
+
+/** GET /production/stations: the workspace's stations, by code. */
+export const StationList = z.array(Station);
+
 /** A surplus part group (Output Variance): parts beyond what their work order needs, with the planner's disposition once decided. */
 export const SurplusGroup = z.object({
   partGroupId: Id,
