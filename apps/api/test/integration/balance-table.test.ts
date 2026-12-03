@@ -266,6 +266,13 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
         .map((task) => `${task.role} ${task.kind} ${task.state}`)
         .sort();
     expect(await openTasks()).toEqual(['operator revision-acknowledgment open', 'planner surplus-decision open']);
+    // The panels are at folding's input, so the acknowledgment is in folding's inbox and not the guillotine's.
+    const operatorTasks = async (code: string) =>
+      ((await agent.get('/api/v1/coordination/inbox').query({ role: 'operator', stationId: station(code) }).expect(200)).body.tasks as { id: string; stationId?: string }[]).map(
+        (task) => [task.id, task.stationId],
+      );
+    expect(await operatorTasks('folding')).toEqual([[revised2.acknowledgmentTaskId, station('folding')]]);
+    expect(await operatorTasks('guillotine')).toEqual([]);
     expect((await post('/production/reports', 'fold-unacknowledged', foldReport)()).body).toMatchObject({ status: 409, code: 'revision-not-acknowledged' });
     const fold = post('/production/reports', 'fold', foldReport);
     const acknowledged = await step<{ state: string; claimedBy: { name: string } }>(
