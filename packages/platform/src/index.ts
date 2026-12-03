@@ -38,6 +38,7 @@ export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from '.
 export { readInWorkspace, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';
 export {
   activeDemoWorkspaces,
+  activeWorkspaceNames,
   createWorkspace,
   currentDemoWorkspace,
   retireWorkspace,

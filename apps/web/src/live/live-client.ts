@@ -77,7 +77,7 @@ export class LiveClient {
     socket.on('connect_error', (error: Error) => {
       this.status('offline');
       // A refusal from the gateway's middleware stops socket.io's own reconnection.
-      if (error.message === 'workspace-required' || error.message === 'workspace-retired' || error.message === 'session-required') {
+      if (['workspace-required', 'workspace-retired', 'session-required', 'password-change-required', 'workspace-choice-required'].includes(error.message)) {
         this.resetCursors();
         this.later(async () => {
           await this.options.rejoinWorkspace();

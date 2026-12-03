@@ -27,13 +27,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Refusals that send the page back through GET /session, which says what comes next (sign in, change the password, pick a workspace). */
+const REJOIN = new Set(['workspace-required', 'workspace-retired', 'session-required', 'password-change-required', 'workspace-choice-required']);
+
 async function parse<T>(response: Response): Promise<T> {
   const body = response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok) {
     const problem = (body ?? {}) as { code?: string; detail?: string; title?: string };
     // The session's own refusals send the page back through GET /session, which answers them itself.
     if (!response.url.endsWith(`${BASE}/session`)) {
-      if (problem.code === 'workspace-required' || problem.code === 'workspace-retired' || problem.code === 'session-required') await rejoinWorkspace();
+      if (REJOIN.has(problem.code ?? '')) await rejoinWorkspace();
     }
     throw new ApiError(response.status, problem.code ?? 'error', problem.detail ?? problem.title ?? `request failed (${response.status})`);
   }
@@ -56,10 +59,15 @@ export async function post<T>(path: string, body: unknown = {}): Promise<T> {
 
 /** The visitor's session (ADR 0022): a demo one has no account and holds the four business roles. */
 export interface Session {
-  workspaceId: string;
+  /** None while a signed-in account in several workspaces picks one. */
+  workspaceId: string | null;
   account: { username: string; displayName: string } | null;
   roles: string[];
   sharedDevice: boolean;
+  /** A temporary password: change it before anything else. */
+  mustChangePassword: boolean;
+  /** The workspaces to pick or switch to; none in a demo session. */
+  workspaces: { id: string; name: string }[];
 }
 
 /** The workspace this page joined at startup. */
@@ -71,13 +79,20 @@ let joined: string | undefined;
  */
 export async function startSession(): Promise<Session> {
   const session = await get<Session>('/session');
-  joined ??= session.workspaceId;
+  joined ??= session.workspaceId ?? undefined;
   return session;
 }
 
 /** Signs in: a new session, in the account's workspace. The page reloads into it. */
 export const signIn = (username: string, password: string, sharedDevice: boolean) =>
   post<Session>('/session/sign-in', { username, password, sharedDevice });
+
+/** Changes the password, a temporary one included. Every session of the account ends; this page gets a new one. */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  post<Session>('/session/password', { currentPassword, newPassword });
+
+/** Picks, or switches to, a workspace: a new session there. The page reloads into it. */
+export const switchWorkspace = (workspaceId: string) => post<Session>('/session/workspace', { workspaceId });
 
 /** Ends the session at once. The page reloads: to the sign-in page, or a new demo session. */
 export const signOut = () => post<void>('/session/sign-out');

@@ -17,7 +17,16 @@ import type { Request } from 'express';
 import { loadConfig } from '../config.ts';
 import { AUTH_DATABASE, DATABASE } from '../database.ts';
 import { ApiProblems } from './dtos.ts';
-import { RoleNotAllowed, RoleNotHeld, RoleRequired, SessionRequired, WorkspaceRequired, WorkspaceRetired } from './errors.ts';
+import {
+  PasswordChangeRequired,
+  RoleNotAllowed,
+  RoleNotHeld,
+  RoleRequired,
+  SessionRequired,
+  WorkspaceChoiceRequired,
+  WorkspaceRequired,
+  WorkspaceRetired,
+} from './errors.ts';
 
 /**
  * The cookie that holds a visitor's session token (ADR 0022): random, opaque, and stored only as
@@ -95,6 +104,9 @@ class WorkspaceGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<WithWorkspace>();
     const session = await cookieSession(this.auth, (request.cookies as Record<string, unknown> | undefined)?.[SESSION_COOKIE]);
     if (!session) throw sessionSettings().demoMode ? new WorkspaceRequired() : new SessionRequired();
+    // A temporary password, then a workspace to pick: until both are done, nothing else (#182).
+    if (session.mustChangePassword) throw new PasswordChangeRequired();
+    if (session.workspaceId === null) throw new WorkspaceChoiceRequired();
     const status = await workspaceStatus(this.db, session.workspaceId);
     if (status === 'unknown') throw session.userId === null ? new WorkspaceRequired() : new SessionRequired();
     if (status === 'retired') throw new WorkspaceRetired();
@@ -113,7 +125,7 @@ class WorkspaceGuard implements CanActivate {
 
 /** Every handler in a workspace: the guard, and the cookie and its problems in OpenAPI. */
 export const InWorkspace = () =>
-  applyDecorators(UseGuards(WorkspaceGuard), ApiCookieAuth(SESSION_COOKIE), ApiProblems(400, 401, 409));
+  applyDecorators(UseGuards(WorkspaceGuard), ApiCookieAuth(SESSION_COOKIE), ApiProblems(400, 401, 403, 409));
 
 /** The role the request acts in, which the guard checked. */
 export const ActingRole = createParamDecorator((_: unknown, ctx: ExecutionContext): Role => {

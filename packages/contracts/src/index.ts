@@ -126,6 +126,8 @@ export {
   RequestTransferResponse,
   Session,
   SignInRequest,
+  SwitchWorkspaceRequest,
+  ChangePasswordRequest,
   SolveJob,
   SolveSettings,
   Transfer,

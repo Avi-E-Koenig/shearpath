@@ -127,7 +127,7 @@ describe('sign-in', () => {
     const { username } = await person(['planner', 'operator']);
     const token = await signedIn(username);
     const session = await http().get('/api/v1/session').set('Cookie', `${SESSION_COOKIE}=${token}`).expect(200);
-    expect(session.body).toEqual({ workspaceId: workspace, account: { username, displayName: 'Pat Person' }, roles: ['planner', 'operator'], sharedDevice: true });
+    expect(session.body).toEqual({ workspaceId: workspace, account: { username, displayName: 'Pat Person' }, roles: ['planner', 'operator'], sharedDevice: true, mustChangePassword: false, workspaces: [{ id: workspace, name: expect.any(String) }] });
     await lots(token, 'planner').expect(200);
     await lots(token, 'operator').expect(200);
     expect((await lots(token, 'warehouse').expect(403)).body.code).toBe('role-not-held');

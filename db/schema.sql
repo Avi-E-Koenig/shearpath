@@ -93,12 +93,13 @@ CREATE TABLE auth.session (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     token_hash bytea NOT NULL,
     user_id uuid,
-    workspace_id uuid NOT NULL,
+    workspace_id uuid,
     shared_device boolean NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     last_used_at timestamp with time zone DEFAULT now() NOT NULL,
     revoked_at timestamp with time zone,
-    CONSTRAINT session_token_hash_check CHECK ((length(token_hash) = 32))
+    CONSTRAINT session_token_hash_check CHECK ((length(token_hash) = 32)),
+    CONSTRAINT session_workspace_or_user CHECK (((workspace_id IS NOT NULL) OR (user_id IS NOT NULL)))
 );
 
 ALTER TABLE ONLY auth.session FORCE ROW LEVEL SECURITY;

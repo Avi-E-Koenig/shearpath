@@ -152,7 +152,15 @@ export type UnsubscribeReply = z.infer<typeof UnsubscribeReply>;
  * Why the gateway refused a connection, as the connect_error's message. `live-unavailable` is
  * passing (the replica isn't listening yet, or is shutting down): the client connects again after
  * a backoff. The workspace refusals need the client to join a workspace first; `session-required`
- * (no live session, out of demo mode) needs the person to sign in.
+ * (no live session, out of demo mode) needs the person to sign in; `password-change-required` and
+ * `workspace-choice-required` need them to change a temporary password or pick a workspace first.
  */
-export const LiveRefusal = z.enum(['session-required', 'workspace-required', 'workspace-retired', 'live-unavailable']);
+export const LiveRefusal = z.enum([
+  'session-required',
+  'password-change-required',
+  'workspace-choice-required',
+  'workspace-required',
+  'workspace-retired',
+  'live-unavailable',
+]);
 export type LiveRefusal = z.infer<typeof LiveRefusal>;

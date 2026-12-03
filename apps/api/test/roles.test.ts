@@ -12,6 +12,9 @@ const TABLE: Record<string, string[] | 'no role'> = {
   // Before a session holds any role.
   'POST /api/v1/session/sign-in': 'no role',
   'POST /api/v1/session/sign-out': 'no role',
+  // The session's own: a temporary password's change, and picking or switching workspace.
+  'POST /api/v1/session/password': 'no role',
+  'POST /api/v1/session/workspace': 'no role',
   // Reads: any business role.
   'GET /api/v1/inventory/lots': ANY,
   'GET /api/v1/inventory/reservations/{id}': ANY,

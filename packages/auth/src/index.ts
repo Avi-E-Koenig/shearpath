@@ -15,5 +15,6 @@ export {
 } from './accounts.ts';
 export { bootstrapWorkspace, type BootstrapResult } from './bootstrap.ts';
 export { checkPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './passwords.ts';
-export { liveSessionIds, moveDemoSession, openSession, resolveSession, revokeSession, type Session, type SessionLimits, SessionToken } from './sessions.ts';
+export { liveSessionIds, moveDemoSession, openSession, resolveSession, revokeAccountSessions, revokeSession, type Session, type SessionLimits, SessionToken } from './sessions.ts';
+export { changePassword, type Replaced, switchWorkspace } from './self-service.ts';
 export { signIn, type SignedIn } from './sign-in.ts';

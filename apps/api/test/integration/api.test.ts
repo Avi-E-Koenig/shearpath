@@ -77,7 +77,7 @@ const intake = (locationId: string, sheets = 10) => ({
 describe('the session cookie (ADR 0022)', () => {
   it('gives a new visitor a session in the demo workspace: an opaque, httpOnly, host-only cookie', async () => {
     const response = await request(app.getHttpServer()).get('/api/v1/session').expect(200);
-    expect(response.body).toEqual({ workspaceId: expect.any(String), account: null, roles: ['planner', 'warehouse', 'operator', 'supervisor'], sharedDevice: false });
+    expect(response.body).toEqual({ workspaceId: expect.any(String), account: null, roles: ['planner', 'warehouse', 'operator', 'supervisor'], sharedDevice: false, mustChangePassword: false, workspaces: [] });
     const cookie = setCookie(response)!;
     // Secure is off in the tests, as in the local stack (SESSION_COOKIE_SECURE).
     expect(cookie).toMatch(/^shearpath_session=[A-Za-z0-9_-]{43}; Max-Age=43200; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Lax$/);

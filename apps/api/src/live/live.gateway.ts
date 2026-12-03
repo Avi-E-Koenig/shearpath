@@ -138,7 +138,9 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, BeforeAp
     // A socket isn't use: connecting doesn't keep a shared device's session alive.
     const session = await cookieSession(this.auth, handshakeToken(socket.handshake.headers.cookie), { touch: false });
     if (!session) return sessionSettings().demoMode ? 'workspace-required' : 'session-required';
+    if (session.mustChangePassword) return 'password-change-required';
     const { workspaceId } = session;
+    if (workspaceId === null) return 'workspace-choice-required';
     const status = await workspaceStatus(this.db, workspaceId);
     if (status === 'unknown') return session.userId === null ? 'workspace-required' : 'session-required';
     if (status === 'retired') return 'workspace-retired';
