@@ -126,7 +126,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -170,7 +170,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -266,7 +266,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -331,7 +331,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -377,7 +377,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -423,7 +423,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -469,7 +469,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -555,7 +555,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -641,7 +641,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -737,7 +737,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -815,7 +815,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -911,7 +911,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1007,7 +1007,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1111,7 +1111,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1215,7 +1215,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1261,7 +1261,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1326,7 +1326,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1391,7 +1391,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1437,7 +1437,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1525,7 +1525,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1569,7 +1569,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1634,7 +1634,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1730,7 +1730,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1826,7 +1826,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1891,7 +1891,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -1958,7 +1958,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2046,7 +2046,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2134,7 +2134,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2211,7 +2211,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2257,7 +2257,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2303,7 +2303,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2399,7 +2399,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2470,7 +2470,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2516,7 +2516,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2612,7 +2612,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2708,7 +2708,7 @@
         },
         "security": [
           {
-            "shearpath_workspace": []
+            "shearpath_session": []
           }
         ],
         "tags": [
@@ -2727,10 +2727,10 @@
   "servers": [],
   "components": {
     "securitySchemes": {
-      "shearpath_workspace": {
+      "shearpath_session": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "shearpath_workspace"
+        "name": "shearpath_session"
       }
     },
     "schemas": {

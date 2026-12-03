@@ -1,3 +1,7 @@
+CREATE SCHEMA auth;
+
+ALTER SCHEMA auth OWNER TO shearpath_migrator;
+
 CREATE SCHEMA coordination;
 
 ALTER SCHEMA coordination OWNER TO shearpath_migrator;
@@ -26,11 +30,33 @@ CREATE SCHEMA production;
 
 ALTER SCHEMA production OWNER TO shearpath_migrator;
 
+CREATE FUNCTION auth.presented_token_hash() RETURNS bytea
+    LANGUAGE sql STABLE
+    RETURN decode(NULLIF(current_setting('app.session_token_hash'::text, true), ''::text), 'hex'::text);
+
+ALTER FUNCTION auth.presented_token_hash() OWNER TO shearpath_migrator;
+
 CREATE FUNCTION platform.current_workspace_id() RETURNS uuid
     LANGUAGE sql STABLE
     RETURN (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid;
 
 ALTER FUNCTION platform.current_workspace_id() OWNER TO shearpath_migrator;
+
+CREATE TABLE auth.session (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    token_hash bytea NOT NULL,
+    user_id uuid,
+    workspace_id uuid NOT NULL,
+    shared_device boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_used_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    CONSTRAINT session_token_hash_check CHECK ((length(token_hash) = 32))
+);
+
+ALTER TABLE ONLY auth.session FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE auth.session OWNER TO shearpath_migrator;
 
 CREATE TABLE coordination.notification (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
@@ -709,6 +735,12 @@ ALTER TABLE public.schema_migrations OWNER TO shearpath_migrator;
 
 ALTER TABLE ONLY platform.socket_io_attachments ALTER COLUMN id SET DEFAULT nextval('platform.socket_io_attachments_id_seq'::regclass);
 
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_token_hash_key UNIQUE (token_hash);
+
 ALTER TABLE ONLY coordination.notification
     ADD CONSTRAINT notification_pkey PRIMARY KEY (workspace_id, id);
 
@@ -903,6 +935,9 @@ CREATE UNIQUE INDEX run_one_fold_per_part_group ON production.run USING btree (w
 
 CREATE UNIQUE INDEX run_one_split_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'split'::text);
 
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
 ALTER TABLE ONLY coordination.notification
     ADD CONSTRAINT notification_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
 
@@ -1068,6 +1103,10 @@ ALTER TABLE ONLY production.station
 ALTER TABLE ONLY production.surplus_disposition
     ADD CONSTRAINT surplus_disposition_workspace_id_part_group_id_fkey FOREIGN KEY (workspace_id, part_group_id) REFERENCES production.part_group(workspace_id, id);
 
+CREATE POLICY presented_token ON auth.session TO shearpath_app USING ((token_hash = auth.presented_token_hash())) WITH CHECK ((token_hash = auth.presented_token_hash()));
+
+ALTER TABLE auth.session ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE coordination.notification ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE coordination.task ENABLE ROW LEVEL SECURITY;
@@ -1204,6 +1243,9 @@ CREATE POLICY workspace_isolation ON production.station USING ((workspace_id = p
 
 CREATE POLICY workspace_isolation ON production.surplus_disposition USING ((workspace_id = platform.current_workspace_id()));
 
+GRANT USAGE ON SCHEMA auth TO shearpath_app;
+GRANT USAGE ON SCHEMA auth TO shearpath_readonly;
+
 GRANT USAGE ON SCHEMA coordination TO shearpath_app;
 GRANT USAGE ON SCHEMA coordination TO shearpath_readonly;
 
@@ -1229,6 +1271,13 @@ GRANT USAGE ON SCHEMA production TO shearpath_app;
 GRANT USAGE ON SCHEMA production TO shearpath_readonly;
 
 GRANT CREATE ON SCHEMA public TO shearpath_migrator;
+
+GRANT SELECT ON TABLE auth.session TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE auth.session TO shearpath_app;
+
+GRANT UPDATE(workspace_id) ON TABLE auth.session TO shearpath_app;
+
+GRANT UPDATE(last_used_at) ON TABLE auth.session TO shearpath_app;
 
 GRANT SELECT ON TABLE coordination.notification TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE coordination.notification TO shearpath_app;

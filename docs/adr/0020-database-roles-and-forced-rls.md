@@ -11,6 +11,8 @@ The schema is owned by `shearpath_migrator`, used only by the person running mig
 
 *Amended 2026-11-19, for the demo reset ([#34](https://github.com/Avi-E-Koenig/shearpath/issues/34), PR 5d): `shearpath_app` may set `retired_at` on its own workspace, and `shearpath_solver` may see which workspaces are retired, so it skips their queued solves ([ADR 0015](0015-workspace-scoped-data.md)).*
 
+*Amended 2026-12-03, for server-side sessions ([#177](https://github.com/Avi-E-Koenig/shearpath/issues/177)): until accounts bring `shearpath_auth` ([#179](https://github.com/Avi-E-Koenig/shearpath/issues/179)), `shearpath_app` reads, opens and moves sessions in `auth.session`, under a policy that shows it only the session whose token hash the transaction presents.*
+
 ## Roles
 
 - **`shearpath_migrator`** owns every schema. Its credentials are used only by whoever runs dbmate ([ADR 0019](0019-manual-reversible-migrations-with-dbmate.md)), and never appear in an app's environment file in staging or prod.

@@ -8,5 +8,7 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 120_000,
     fileParallelism: false,
+    // supertest talks plain http, as the local stack does: a Secure cookie would never be sent back.
+    env: { SESSION_COOKIE_SECURE: 'false' },
   },
 });

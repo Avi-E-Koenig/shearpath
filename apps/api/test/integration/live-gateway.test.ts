@@ -2,8 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { scratchDatabases } from '@shearpath/db';
 import { event, LiveEnvelope, MAX_REPLAY, type SubscribeReply, type SubscribeRequest } from '@shearpath/contracts';
-import { type Database, deliverLive, inUnitOfWork, numberOutbox, recordEvent, retireWorkspace, sql, type WorkspaceId } from '@shearpath/platform';
-import { randomUUID } from 'node:crypto';
+import { type Database, deliverLive, inUnitOfWork, numberOutbox, openSession, recordEvent, retireWorkspace, sql, type WorkspaceId } from '@shearpath/platform';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { io as connectClient, type Socket } from 'socket.io-client';
 import request from 'supertest';
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
 import { DATABASE } from '../../src/database.ts';
 import { LiveLink } from '../../src/live/live-link.ts';
-import { WORKSPACE_COOKIE } from '../../src/http/workspace.ts';
+import { SESSION_COOKIE } from '../../src/http/workspace.ts';
 
 // The live-update gateway (ADR 0013) in the api as served, against a scratch database: the
 // connection middleware's workspace, the role check, join → boundary → replay, and what happens
@@ -27,6 +27,8 @@ let admin: Database;
 let url: string;
 let workspace: WorkspaceId;
 let other: WorkspaceId;
+/** A demo visitor's session token in `workspace`. */
+let visitor: string;
 const sockets: Socket[] = [];
 
 beforeAll(async () => {
@@ -36,6 +38,7 @@ beforeAll(async () => {
   admin = await scratch.pool(db, 'postgres');
   workspace = await scratch.workspace(db);
   other = await scratch.workspace(db);
+  visitor = await sessionIn(workspace);
   const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(appPool).compile();
   app = module.createNestApplication();
   configureApp(app);
@@ -50,13 +53,16 @@ afterAll(async () => {
   await scratch.cleanUp();
 });
 
-/** A browser stand-in with the workspace cookie, collecting live envelopes. */
-function browser(cookieWorkspace: string | null = workspace, origin?: string) {
+/** A demo visitor's session in a workspace: its token. */
+const sessionIn = (inWorkspace: WorkspaceId) => openSession(appPool, { workspaceId: inWorkspace, sharedDevice: false });
+
+/** A browser stand-in with a session cookie (its token), collecting live envelopes. */
+function browser(token: string | null = visitor, origin?: string) {
   const socket = connectClient(url, {
     transports: ['websocket'],
     reconnection: false,
     extraHeaders: {
-      ...(cookieWorkspace !== null && { cookie: `${WORKSPACE_COOKIE}=${cookieWorkspace}` }),
+      ...(token !== null && { cookie: `${SESSION_COOKIE}=${token}` }),
       ...(origin !== undefined && { origin }),
     },
   });
@@ -86,25 +92,35 @@ const highest = async () =>
   Number((await admin.query<{ seq: string }>(sql`select coalesce(max(publication_seq), 0) as seq from platform.outbox_event`))[0]!.seq);
 
 describe('connecting (ADR 0013, ADR 0015)', () => {
-  it('refuses a socket without a workspace cookie, or with an unknown workspace', async () => {
+  it('refuses a socket without a session cookie, or with a forged one', async () => {
     await expect(browser(null).connected).rejects.toThrow('workspace-required');
-    await expect(browser(randomUUID()).connected).rejects.toThrow('workspace-required');
+    await expect(browser('A'.repeat(43)).connected).rejects.toThrow('workspace-required');
+  });
+
+  it('refuses a socket whose session is expired or revoked', async () => {
+    for (const change of ["created_at = now() - interval '12 hours 1 second'", 'revoked_at = now()']) {
+      const token = await sessionIn(workspace);
+      const hash = createHash('sha256').update(token).digest('hex');
+      await admin.query({ text: `update auth.session set ${change} where token_hash = decode($1, 'hex')`, values: [hash] });
+      await expect(browser(token).connected).rejects.toThrow('workspace-required');
+    }
   });
 
   it("refuses a handshake from another site's page, and accepts one from the app's own origin", async () => {
-    await expect(browser(workspace, 'http://other.example').connected).rejects.toThrow();
-    await expect(browser(workspace, 'null').connected).rejects.toThrow();
-    await expect(browser(workspace, new URL(url).origin).connected).resolves.toBeUndefined();
+    await expect(browser(visitor, 'http://other.example').connected).rejects.toThrow();
+    await expect(browser(visitor, 'null').connected).rejects.toThrow();
+    await expect(browser(visitor, new URL(url).origin).connected).resolves.toBeUndefined();
   });
 
-  it('refuses a malformed workspace cookie as missing', async () => {
+  it('refuses a malformed session cookie as missing', async () => {
     await expect(browser('%E0%A4%A').connected).rejects.toThrow('workspace-required');
   });
 
   it('refuses a socket in a retired workspace', async () => {
     const retired = await scratch.workspace(db);
+    const token = await sessionIn(retired);
     await admin.query(sql`update platform.workspace set retired_at = now() where id = ${retired}`);
-    await expect(browser(retired).connected).rejects.toThrow('workspace-retired');
+    await expect(browser(token).connected).rejects.toThrow('workspace-retired');
   });
 
   it("listens on a pool of its own, holding none of the connections REST and replays share", () => {
@@ -232,7 +248,8 @@ describe('a demo reset (ADR 0015)', () => {
 
   it('tells a connected socket its workspace was retired, then drops it and refuses it', async () => {
     const doomed = await scratch.workspace(db);
-    const { connected, subscribe, live, socket } = browser(doomed);
+    const doomedVisitor = await sessionIn(doomed);
+    const { connected, subscribe, live, socket } = browser(doomedVisitor);
     await connected;
     expect(await subscribe({ topic: 'workspace', role: 'operator' })).toMatchObject({ outcome: 'requery' });
 
@@ -244,7 +261,7 @@ describe('a demo reset (ADR 0015)', () => {
     const disconnected = new Promise<string>((resolve) => socket.once('disconnect', (reason) => resolve(reason)));
     void subscribe({ topic: 'stock', role: 'planner' }).catch(() => undefined);
     expect(await disconnected).toBe('io server disconnect');
-    await expect(browser(doomed).connected).rejects.toThrow('workspace-retired');
+    await expect(browser(doomedVisitor).connected).rejects.toThrow('workspace-retired');
   });
 });
 

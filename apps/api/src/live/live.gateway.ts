@@ -1,11 +1,12 @@
 import { type BeforeApplicationShutdown, Inject, Logger } from '@nestjs/common';
 import { ConnectedSocket, MessageBody, type OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import { LiveRefusal, MAX_REPLAY, maySubscribe, type SubscribeReply, SubscribeRequest, type UnsubscribeReply, UnsubscribeRequest } from '@shearpath/contracts';
-import { type Database, liveRoom, readInWorkspace, readReplay, WorkspaceId, workspaceStatus } from '@shearpath/platform';
+import { type Database, liveRoom, readInWorkspace, readReplay, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { DATABASE } from '../database.ts';
-import { WORKSPACE_COOKIE } from '../http/workspace.ts';
+import { sameOrigin } from '../http/origin.ts';
+import { cookieSession, SESSION_COOKIE } from '../http/workspace.ts';
 import { LiveLink } from './live-link.ts';
 
 type LiveSocket = Socket<
@@ -29,44 +30,24 @@ function mark(socket: LiveSocket, room: string): number {
   return next;
 }
 
-/** The workspace cookie from a handshake's Cookie header (ADR 0015: never the handshake's query). */
-export function handshakeWorkspace(cookieHeader: string | undefined): WorkspaceId | undefined {
+/** The session cookie from a handshake's Cookie header (never the handshake's query). */
+export function handshakeToken(cookieHeader: string | undefined): string | undefined {
   for (const part of (cookieHeader ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=');
-    if (name === WORKSPACE_COOKIE) {
-      let decoded: string;
+    if (name === SESSION_COOKIE) {
       try {
-        decoded = decodeURIComponent(value.join('='));
+        return decodeURIComponent(value.join('='));
       } catch {
-        return undefined; // malformed percent-encoding: no workspace, as REST's cookie parser has it
+        return undefined; // malformed percent-encoding: no session, as REST's cookie parser has it
       }
-      const parsed = WorkspaceId.safeParse(decoded);
-      return parsed.success ? parsed.data : undefined;
     }
   }
   return undefined;
 }
 
 /**
- * Whether a handshake comes from the web app's own origin. WebSocket upgrades skip CORS, so without
- * this a page on another site of the same registrable domain could open a socket that carries the
- * SameSite=Lax workspace cookie and read that workspace's live events. The web app and the api share
- * one origin behind the proxy, which forwards the browser's Host, so the Origin's host must equal it.
- * Browsers always send Origin on a WebSocket handshake; a client with none (no page to attack from)
- * is let through.
- */
-export function sameOrigin(origin: string | undefined, host: string | undefined): boolean {
-  if (origin === undefined) return true;
-  try {
-    return host !== undefined && new URL(origin).host === host.toLowerCase();
-  } catch {
-    return false; // "null" or a malformed Origin: not ours
-  }
-}
-
-/**
  * Live updates (ADR 0013): browsers connect over WebSocket, the connection middleware fixes the
- * workspace from the session cookie, and `subscribe` joins a workspace-and-topic room the demo
+ * workspace from the session the cookie names, and `subscribe` joins a workspace-and-topic room the demo
  * role may see, then fixes the boundary and replays the topic from the client's cursor up to it.
  * The order matters: joining first means an event numbered after the boundary arrives live.
  * Events themselves come only from `events`, through the adapter.
@@ -113,8 +94,9 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
   private async admit(socket: LiveSocket): Promise<LiveRefusal | undefined> {
     if (!this.link.listening) return 'live-unavailable';
     const generation = this.link.generation;
-    const workspaceId = handshakeWorkspace(socket.handshake.headers.cookie);
-    if (!workspaceId) return 'workspace-required';
+    const session = await cookieSession(this.db, handshakeToken(socket.handshake.headers.cookie));
+    if (!session) return 'workspace-required';
+    const { workspaceId } = session;
     const status = await workspaceStatus(this.db, workspaceId);
     if (status === 'unknown') return 'workspace-required';
     if (status === 'retired') return 'workspace-retired';
