@@ -1,22 +1,27 @@
 <script setup lang="ts">
-// The operator (demo steps 5 and 6): reports a released job's cut as its layout planned, then folds
-// the part groups whose route folds them. Live on the job's own topic only (an operator's duty).
+// The operator (demo steps 5 and 6) picks the station they work at, which this browser remembers, and
+// sees its operations and inbox. They report a released job's cut as its layout planned, then fold the
+// part groups whose route folds them. Live on the job's own topic only (an operator's duty).
 // Release B: their inbox, where folding acknowledges a revised work order before folding more;
 // surplus parts are held, not folded.
 import type { OrderLineage } from '@shearpath/contracts';
 import type { z } from 'zod';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { get, post } from '../api.ts';
 import { useAction } from '../action.ts';
 import InboxPanel from '../components/InboxPanel.vue';
 import { useLiveResource } from '../live/use-live.ts';
-import { loadJob, loadJobs, loadOrders, locationId, releasedSheets, shortId, stationId, type JobT } from '../plant.ts';
+import { operatorStation, pickStation } from '../operator-station.ts';
+import { loadJob, loadJobs, loadOrders, locationId, releasedSheets, shortId, stations, type JobT } from '../plant.ts';
 
 type LineageT = z.infer<typeof OrderLineage>;
 
 const jobs = useLiveResource(async () => (await loadJobs()).filter((job) => job.status === 'released'), () => ['jobs']);
 const selected = ref<string>();
 const action = useAction();
+
+const stationCode = computed({ get: () => operatorStation.value?.code ?? '', set: pickStation });
+const performs = (operation: 'cut' | 'fold') => operatorStation.value?.operations.includes(operation) ?? false;
 
 /** The selected job, with each of its work orders' part groups (from the orders' lineage). */
 const detail = useLiveResource(
@@ -43,12 +48,13 @@ const releasedLayout = (job: JobT) => job.candidates.find((candidate) => candida
 async function reportCut() {
   const job = detail.data.value?.job;
   const sheets = job && releasedSheets(job);
-  if (!job || !sheets) return;
+  const station = operatorStation.value;
+  if (!job || !sheets || !station) return;
   await action.run(() =>
     post('/production/reports', {
       operation: 'cut',
       cuttingJobId: job.id,
-      stationId: stationId('guillotine'),
+      stationId: station.id,
       scrapLocationId: locationId('scrap'),
       sheetsConsumed: sheets,
       parts: job.workOrders.map((workOrder) => ({ workOrderId: workOrder.workOrderId, quantity: workOrder.quantity })),
@@ -71,11 +77,13 @@ const wasSplit = (group: { partGroupId: string }) =>
   detail.data.value?.groups.some((other) => other.madeFrom === group.partGroupId && other.operation === 'split') ?? false;
 
 async function reportFold(partGroupId: string, quantity: number) {
+  const station = operatorStation.value;
+  if (!station) return;
   await action.run(() =>
     post('/production/reports', {
       operation: 'fold',
       partGroupId,
-      stationId: stationId('folding'),
+      stationId: station.id,
       quantity,
     }),
   );
@@ -84,12 +92,49 @@ async function reportFold(partGroupId: string, quantity: number) {
 </script>
 
 <template>
+  <section aria-label="Your station">
+    <p v-if="stations.length === 0">
+      This plant has no stations, so there is nothing to report at.
+    </p>
+    <template v-else>
+      <label for="operator-station">Station</label>
+      <select
+        id="operator-station"
+        v-model="stationCode"
+      >
+        <option
+          value=""
+          disabled
+        >
+          Pick a station
+        </option>
+        <option
+          v-for="station in stations"
+          :key="station.id"
+          :value="station.code"
+        >
+          {{ station.name }}
+        </option>
+      </select>
+    </template>
+    <p v-if="stations.length > 0 && !operatorStation">
+      Pick the station you're working at to see its work and inbox.
+    </p>
+  </section>
+
+  <!-- Keyed by the station: another station's inbox starts empty and loads its own. -->
   <InboxPanel
+    v-if="operatorStation"
+    :key="operatorStation.id"
     role="operator"
+    :station-id="operatorStation.id"
     @changed="detail.reload()"
   />
 
-  <section aria-labelledby="work-heading">
+  <section
+    v-if="operatorStation"
+    aria-labelledby="work-heading"
+  >
     <h2 id="work-heading">
       Released jobs
     </h2>
@@ -109,7 +154,7 @@ async function reportFold(partGroupId: string, quantity: number) {
   </section>
 
   <section
-    v-if="detail.data.value"
+    v-if="operatorStation && detail.data.value"
     :aria-label="`Job ${shortId(detail.data.value.job.id)} at the machines`"
   >
     <h3>Job {{ shortId(detail.data.value.job.id) }}</h3>
@@ -129,7 +174,7 @@ async function reportFold(partGroupId: string, quantity: number) {
       </tbody>
     </table>
     <button
-      v-if="detail.data.value.groups.length === 0"
+      v-if="performs('cut') && detail.data.value.groups.length === 0"
       :disabled="action.busy.value"
       @click="reportCut"
     >
@@ -149,7 +194,7 @@ async function reportFold(partGroupId: string, quantity: number) {
           · split by a work order revision
         </template>
         <button
-          v-if="toFold(group)"
+          v-if="performs('fold') && toFold(group)"
           :disabled="action.busy.value"
           @click="reportFold(group.partGroupId, group.pieces)"
         >

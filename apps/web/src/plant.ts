@@ -30,9 +30,6 @@ export async function loadStations() {
   stations.value = await get<StationT[]>('/production/stations');
 }
 
-/** A demo station by its code, until the operator picks theirs (#169). */
-export const stationId = (code: string) => stations.value.find((station) => station.code === code)?.id;
-
 export const loadLots = () => get<LotT[]>('/inventory/lots');
 export const loadOrders = () => get<OrderT[]>('/ordering/orders');
 export const loadJobs = () => get<JobSummaryT[]>('/planning/cutting-jobs');
