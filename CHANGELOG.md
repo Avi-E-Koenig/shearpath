@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.0](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.10...v0.2.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* POST /production/reports takes stationId in place of inputLocationId and outputLocationId.
+
+### Features
+
+* report runs by station ([#167](https://github.com/Avi-E-Koenig/shearpath/issues/167)) ([#171](https://github.com/Avi-E-Koenig/shearpath/issues/171)) ([21b06b3](https://github.com/Avi-E-Koenig/shearpath/commit/21b06b3b2b2643c16a0adac16855d8ed0ff0edb5))
+* stations exist and can be listed ([#166](https://github.com/Avi-E-Koenig/shearpath/issues/166)) ([#170](https://github.com/Avi-E-Koenig/shearpath/issues/170)) ([424ff87](https://github.com/Avi-E-Koenig/shearpath/commit/424ff873dd68145b4311dfb6b32c5a21708cc044))
+* the operator picks their station ([#169](https://github.com/Avi-E-Koenig/shearpath/issues/169)) ([#173](https://github.com/Avi-E-Koenig/shearpath/issues/173)) ([0261a78](https://github.com/Avi-E-Koenig/shearpath/commit/0261a78ab3b85e0f56d1d1555fd13a5396430f44))
+
+
+### Bug Fixes
+
+* revision acknowledgments name the right station ([#168](https://github.com/Avi-E-Koenig/shearpath/issues/168)) ([#172](https://github.com/Avi-E-Koenig/shearpath/issues/172)) ([436b86a](https://github.com/Avi-E-Koenig/shearpath/commit/436b86a626eba49110896c8f2dcd5af1d08cbcd2))
+
+
+### Documentation
+
+* decide prod authentication: self-hosted accounts and sessions ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)) ([#162](https://github.com/Avi-E-Koenig/shearpath/issues/162)) ([3935696](https://github.com/Avi-E-Koenig/shearpath/commit/39356963a349e7981fff1efb1b0b973dd98fa8ae))
+
 ## [0.1.10](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.9...v0.1.10) (2026-12-02)
 
 
