@@ -4,7 +4,7 @@ import { itemsForPlanning } from '@shearpath/ordering';
 import { reviseWorkOrder, workOrderOfItem } from '@shearpath/planning';
 import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createStockItem, listLocations, post } from '@shearpath/stock-ledger';
-import { insertLineage, insertPartGroup, insertRun, selectPartGroup, selectUnfoldedGroups } from '../infrastructure/production-sql.ts';
+import { insertLineage, insertPartGroup, insertRun, selectPartGroup, selectStations, selectUnfoldedGroups } from '../infrastructure/production-sql.ts';
 
 // Releasing a work order revision when its order item's approved revision asks for fewer parts than
 // are already cut (Mid-Production Change Story, Work Order Revision). Planning owns work orders and
@@ -97,8 +97,8 @@ export interface WorkOrderRevisionReleased extends Omit<WorkOrderRevisionProposa
 /**
  * The planner releases the proposed work order revision, resolving the order's exception they
  * claimed. In one unit of work: the work order's next revision; the unfolded group divided where it
- * lies by one balanced ledger split (nothing moves); the station holding it told to acknowledge the
- * changed instructions before folding more; and the surplus held for the planner's decision, never
+ * lies by one balanced ledger split (nothing moves); the station with the parts at its input, or every
+ * operator if they lie anywhere else, told to acknowledge the changed instructions before folding more; and the surplus held for the planner's decision, never
  * credited to the order (Revision Floor Notification, Output Variance).
  */
 export async function releaseWorkOrderRevision(tx: WorkspaceTx, command: ReleaseWorkOrderRevision): Promise<WorkOrderRevisionReleased> {
@@ -177,9 +177,12 @@ export async function releaseWorkOrderRevision(tx: WorkspaceTx, command: Release
   );
 
   const continuingText = continuing ? `continue with ${continuing.pieces}` : 'none continue';
+  // Only a station's input says which station will work on the parts; from anywhere else (a station
+  // output, a rack) they may go to any, so the task names none and every operator sees it.
+  const station = (await selectStations(tx)).find((found) => found.inputLocationId === locationId);
   const acknowledgmentTaskId = await createTask(tx, {
     role: 'operator',
-    stationId: locationId,
+    ...(station && { stationId: station.id }),
     kind: 'revision-acknowledgment',
     subject: { type: 'work_order', id: proposal.workOrderId },
     title: `${sourceOrderId}: work order revision ${revision}, ${quantities}. At ${locationCode}, ${continuingText}; hold ${surplus.pieces} as surplus. Acknowledge before folding.`,

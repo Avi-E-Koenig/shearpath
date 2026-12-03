@@ -376,12 +376,14 @@ describe('demo step 6: moving, folding and placing the parts', () => {
   });
 });
 
-/** After the cut, the panels received at folding, and O-101 revision 2 (8 → 6) approved with its exception claimed. */
-async function afterApprovedReduction({ claim = true, receive = true } = {}) {
+/** After the cut, the panels received at folding (or left or put elsewhere), and O-101 revision 2 (8 → 6) approved with its exception claimed. */
+async function afterApprovedReduction({ claim = true, receive = true, partsAt = 'folding-in' } = {}) {
   const context = await afterCut();
   const { run, panels, move } = context;
-  const toFolding = await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8);
-  if (receive) await toFolding.receive();
+  if (partsAt !== 'guillotine-out') {
+    const moved = await move(panels.stockItemId, 'guillotine-out', partsAt, 8);
+    if (receive) await moved.receive();
+  }
   const revision2 = { ...orders[0]!, sourceRevision: '2', items: [{ ...orders[0]!.items[0]!, quantity: 6 }] };
   await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders: [revision2] }, { plannedOrderItems }));
   const orderId = (await run((tx) => listOrders(tx))).find((order) => order.sourceOrderId === 'O-101')!.id;
@@ -392,7 +394,7 @@ async function afterApprovedReduction({ claim = true, receive = true } = {}) {
 
 describe('release B: a work order revision mid-production (Mid-Production Change Story)', () => {
   it('proposes 8 → 6, then splits the 8 at folding into 6 that continue and 2 held as surplus, as the balance table says', async () => {
-    const { workspace, run, at, panels, table, fold, exceptionId } = await afterApprovedReduction();
+    const { workspace, run, at, panels, table, fold, exceptionId, guillotine, folding } = await afterApprovedReduction();
     const proposal = await run((tx) => proposeWorkOrderRevision(tx, panels.orderItemId));
     expect(proposal).toMatchObject({
       workOrderId: panels.workOrderId,
@@ -415,8 +417,10 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     const exception = (await run((tx) => getInbox(tx, { role: 'planner' }))).tasks;
     expect(exception.map((task) => task.kind)).toEqual(['surplus-decision']);
     expect(await query(`SELECT state FROM coordination.task WHERE workspace_id = '${workspace}' AND id = '${exceptionId}'`)).toBe('resolved');
-    const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId: at['folding-in']! }));
-    expect(tasks).toEqual([expect.objectContaining({ id: released.acknowledgmentTaskId, kind: 'revision-acknowledgment' })]);
+    const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId: folding }));
+    expect(tasks).toEqual([expect.objectContaining({ id: released.acknowledgmentTaskId, kind: 'revision-acknowledgment', stationId: folding })]);
+    expect((await run((tx) => getInbox(tx, { role: 'operator', stationId: guillotine }))).tasks).toEqual([]);
+    expect(await query(`SELECT payload->>'stationId' FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskCreated' AND payload->>'kind' = 'revision-acknowledgment'`)).toBe(folding);
     expect(tasks[0]!.title).toContain('8 → 6');
 
     // Folding waits for the acknowledgment, then folds the 6 that continue; never the old group or the surplus.
@@ -438,6 +442,27 @@ describe('release B: a work order revision mid-production (Mid-Production Change
       'split cut 2 surplus',
       'fold folded 6',
     ]);
+  });
+
+  it.each(['guillotine-out', 'rack-a1'])('names no station when the parts lie at %s: every operator sees the task, and folding waits for it', async (partsAt) => {
+    const { workspace, run, panels, move, fold, guillotine, folding } = await afterApprovedReduction({ partsAt });
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    expect(await query(`SELECT count(station_id) FROM coordination.task WHERE workspace_id = '${workspace}'`)).toBe('0');
+    expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskCreated' AND payload ? 'stationId'`)).toBe('0');
+    for (const stationId of [guillotine, folding]) {
+      const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId }));
+      expect(tasks.map((task) => [task.id, task.stationId])).toEqual([[released.acknowledgmentTaskId, undefined]]);
+      expect(tasks[0]!.title).toContain(`At ${partsAt}, continue with 6`);
+    }
+
+    // Blocked where the parts lie, and still once they reach folding, until someone acknowledges.
+    const continuing = released.split.continuing!;
+    const report = { ...fold, partGroupId: continuing.partGroupId, quantity: 6 };
+    expect(await refusalOf(run((tx) => reportFold(tx, report)))).toBe('revision-not-acknowledged');
+    await (await move(continuing.stockItemId, partsAt, 'folding-in', 6)).receive();
+    expect(await refusalOf(run((tx) => reportFold(tx, report)))).toBe('revision-not-acknowledged');
+    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    expect((await run((tx) => reportFold(tx, report))).partGroup.pieces).toBe(6);
   });
 
   it('refuses a revision it cannot take from unfolded work, or before the exception is claimed, and moves nothing', async () => {
