@@ -42,6 +42,8 @@ The gateway's connection middleware resolves the same session cookie and fixes t
 
 Finding a session or an account happens before any workspace is known, which `shearpath_app` can't do under forced row-level security, by design. A sixth role, `shearpath_auth`, reads and writes the account, membership and session tables and no business table, the same pattern as `shearpath_events` and `shearpath_solver` ([ADR 0020](0020-database-roles-and-forced-rls.md)). The api uses it only for sign-in, session lookup and account management.
 
+*Note 2026-12-03, sessions as built before accounts ([#177](https://github.com/Avi-E-Koenig/shearpath/issues/177)): until `shearpath_auth` exists ([#179](https://github.com/Avi-E-Koenig/shearpath/issues/179)), `shearpath_app` looks sessions up itself. `auth.session` has forced row-level security and one policy for `shearpath_app`: a row is visible, insertable and updatable only when its `token_hash` equals the transaction's `app.session_token_hash`, which the api sets from the cookie. The app can reach only the session whose token it holds and can list none, with no SECURITY DEFINER function. #179 moves these grants to `shearpath_auth`.*
+
 ## Demo mode
 
 - **`DEMO_MODE` defaults to off.** Staging and local runs turn it on.

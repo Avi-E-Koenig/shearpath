@@ -479,6 +479,26 @@ describe('sessions (ADR 0022, ADR 0020)', () => {
     await expect(app.query(sql`delete from auth.session`)).rejects.toThrow(/permission denied/);
   });
 
+  it('shows shearpath_app no session when the setting is unset, empty or another hash, in any workspace', async () => {
+    const one = await scratch.workspace(db);
+    const two = await scratch.workspace(db);
+    const tokens = [await openSession(app, { workspaceId: one, sharedDevice: false }), await openSession(app, { workspaceId: two, sharedDevice: true })];
+    expect(await count(`SELECT count(*) FROM auth.session WHERE workspace_id IN ('${one}', '${two}')`)).toBe(2);
+    const seen = (setting: string | undefined, workspace?: WorkspaceId) =>
+      app.transaction('read committed', async (tx) => {
+        if (setting !== undefined) await tx.query(sql`select set_config('app.session_token_hash', ${setting}, true)`);
+        if (workspace) await scopeToWorkspace(tx, workspace);
+        return tx.query(sql`select id from auth.session`);
+      });
+    expect(await seen(undefined)).toEqual([]);
+    expect(await seen('')).toEqual([]);
+    expect(await seen(hashOf('not a session token'))).toEqual([]);
+    // Neither workspace's scope lists its sessions: only the presented token's hash does.
+    expect(await seen(undefined, one)).toEqual([]);
+    expect(await seen(undefined, two)).toEqual([]);
+    for (const token of tokens) expect(await seen(hashOf(token))).toHaveLength(1);
+  });
+
   it('moves a live session to another workspace, and refuses a revoked or expired one', async () => {
     const from = await scratch.workspace(db);
     const to = await scratch.workspace(db);
