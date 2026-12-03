@@ -145,12 +145,14 @@ CREATE TABLE coordination.task (
     claimed_at timestamp with time zone,
     resolved_at timestamp with time zone,
     resolution text,
+    claimed_by_user_id uuid,
     CONSTRAINT task_check CHECK (((state = 'open'::text) = (claimed_at IS NULL))),
     CONSTRAINT task_check1 CHECK ((((claimed_at IS NULL) = (claimed_by_role IS NULL)) AND ((claimed_at IS NULL) = (claimed_by_name IS NULL)))),
     CONSTRAINT task_check2 CHECK (((state = 'resolved'::text) = (resolved_at IS NOT NULL))),
     CONSTRAINT task_check3 CHECK (((resolved_at IS NULL) = (resolution IS NULL))),
     CONSTRAINT task_claimed_by_name_check CHECK (((length(claimed_by_name) >= 1) AND (length(claimed_by_name) <= 100))),
     CONSTRAINT task_claimed_by_role_check CHECK ((claimed_by_role = ANY (ARRAY['planner'::text, 'warehouse'::text, 'operator'::text, 'supervisor'::text]))),
+    CONSTRAINT task_claimed_by_user_check CHECK (((claimed_by_user_id IS NULL) OR (claimed_at IS NOT NULL))),
     CONSTRAINT task_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
     CONSTRAINT task_kind_check CHECK ((kind = ANY (ARRAY['order-revision-exception'::text, 'revision-acknowledgment'::text, 'surplus-decision'::text]))),
     CONSTRAINT task_resolution_check CHECK (((length(resolution) >= 1) AND (length(resolution) <= 500))),
@@ -767,6 +769,9 @@ CREATE TABLE production.surplus_disposition (
     disposition text NOT NULL,
     decided_by_role text NOT NULL,
     decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    decided_by_name text NOT NULL,
+    decided_by_user_id uuid,
+    CONSTRAINT surplus_disposition_decided_by_name_check CHECK (((length(decided_by_name) >= 1) AND (length(decided_by_name) <= 100))),
     CONSTRAINT surplus_disposition_decided_by_role_check CHECK ((decided_by_role = 'planner'::text)),
     CONSTRAINT surplus_disposition_disposition_check CHECK ((disposition = 'general_stock'::text))
 );
@@ -1382,6 +1387,8 @@ GRANT UPDATE(claimed_at) ON TABLE coordination.task TO shearpath_app;
 GRANT UPDATE(resolved_at) ON TABLE coordination.task TO shearpath_app;
 
 GRANT UPDATE(resolution) ON TABLE coordination.task TO shearpath_app;
+
+GRANT UPDATE(claimed_by_user_id) ON TABLE coordination.task TO shearpath_app;
 
 GRANT SELECT ON TABLE inventory.lot TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE inventory.lot TO shearpath_app;

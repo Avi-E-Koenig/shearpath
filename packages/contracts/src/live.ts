@@ -85,6 +85,25 @@ export const DEMO_PEOPLE: Record<DemoRole, string> = {
   supervisor: 'Rina',
 };
 
+/**
+ * Who does a business action, as history records it (#183): the acting role, and the person. A
+ * signed-in person is their account's id and display name; a demo visitor has no user id and is
+ * the role's fictional person.
+ */
+export interface Actor {
+  readonly role: DemoRole;
+  readonly name: string;
+  readonly userId: string | null;
+}
+
+/** A demo visitor acting in a role: no user id, and the role's fictional person. */
+export const demoActor = <R extends DemoRole>(role: R): Actor & { role: R } => ({ role, name: DEMO_PEOPLE[role], userId: null });
+
+/** How an actor goes into an event: the user id left out for a demo visitor. */
+export function actorInEvent<R extends DemoRole>(actor: Actor & { role: R }): { role: R; name: string; userId?: string } {
+  return { role: actor.role, name: actor.name, ...(actor.userId !== null && { userId: actor.userId }) };
+}
+
 /** Which topics each role may subscribe to: by duty. The gateway also refuses a role the session doesn't hold (ADR 0022). */
 const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders: boolean; readonly jobs: boolean }> = {
   planner: { stock: true, orders: true, jobs: true },

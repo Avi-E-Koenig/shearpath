@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiCookieAuth, ApiHeader } from '@nestjs/swagger';
-import { ACTING_ROLE_HEADER, BUSINESS_ROLES, Role } from '@shearpath/contracts';
+import { ACTING_ROLE_HEADER, type Actor, BUSINESS_ROLES, demoActor, Role } from '@shearpath/contracts';
 import { resolveSession, type Session } from '@shearpath/auth';
 import { type Database, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { Request } from 'express';
@@ -36,7 +36,7 @@ export const SESSION_COOKIE = 'shearpath_session';
 /** The unsigned workspace cookie sessions replaced (ADR 0015); GET /session clears it. */
 export const LEGACY_WORKSPACE_COOKIE = 'shearpath_workspace';
 
-type WithWorkspace = Request & { workspaceId?: WorkspaceId; actingRole?: Role };
+type WithWorkspace = Request & { workspaceId?: WorkspaceId; actingRole?: Role; session?: Session };
 
 /** The session's lifetimes, cookie settings and mode, from the environment. */
 export function sessionSettings() {
@@ -119,6 +119,7 @@ class WorkspaceGuard implements CanActivate {
     if (!allowed.includes(acting.data)) throw new RoleNotAllowed(`the ${acting.data} may not do this; only ${allowed.join(' or ')}`);
     request.workspaceId = session.workspaceId;
     request.actingRole = acting.data;
+    request.session = session;
     return true;
   }
 }
@@ -132,6 +133,18 @@ export const ActingRole = createParamDecorator((_: unknown, ctx: ExecutionContex
   const role = ctx.switchToHttp().getRequest<WithWorkspace>().actingRole;
   if (!role) throw new Error('@ActingRole() needs @InWorkspace() on the controller or handler');
   return role;
+});
+
+/**
+ * Who acts (#183): the acting role and the person, as history records them. Signed in, the
+ * account's id and display name; a demo visitor has no user id and is the role's fictional person.
+ * Only business roles act on business records; @Roles() never lets the administrator this far.
+ */
+export const ActingActor = createParamDecorator((_: unknown, ctx: ExecutionContext): Actor => {
+  const { actingRole: role, session } = ctx.switchToHttp().getRequest<WithWorkspace>();
+  if (!role || !session) throw new Error('@ActingActor() needs @InWorkspace() on the controller or handler');
+  if (role === 'administrator') throw new RoleNotAllowed('the administrator acts on no business record');
+  return session.account ? { role, name: session.account.displayName, userId: session.userId } : demoActor(role);
 });
 
 /** The workspace the guard resolved. */

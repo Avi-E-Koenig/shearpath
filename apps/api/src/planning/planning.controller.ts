@@ -32,7 +32,8 @@ import {
   ReserveCuttingJobResponse,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
+import type { Actor } from '@shearpath/contracts';
+import { ActingActor, ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Planning's REST surface: one thin layer over the package's commands and queries (ADR 0017). */
 @ApiTags('planning')
@@ -193,7 +194,8 @@ export class PlanningController {
     @Workspace() workspaceId: WorkspaceId,
     @Idempotency() target: CommandTarget,
     @Body() body: ReleaseWorkOrderRevisionRequest,
+    @ActingActor() actor: Actor,
   ): Promise<ReleaseWorkOrderRevisionResponse> {
-    return runCommand(this.db, workspaceId, target, body, releaseWorkOrderRevision);
+    return runCommand(this.db, workspaceId, target, { ...body, actor }, releaseWorkOrderRevision);
   }
 }

@@ -1,5 +1,5 @@
 import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
-import { Operation } from '@shearpath/contracts';
+import { type Actor, Operation } from '@shearpath/contracts';
 import { z } from 'zod';
 
 // Production's SQL (ADR 0018): stations, runs, reports, part groups, scrap and lineage links. Rows parsed
@@ -240,11 +240,16 @@ const DispositionRow = z.object({
 });
 export type Disposition = z.infer<typeof DispositionRow>;
 
-/** Records a surplus group's disposition, once; false when it already has one. */
-export async function insertDisposition(tx: WorkspaceTx, partGroupId: string, disposition: Disposition['disposition']): Promise<boolean> {
+/** Records a surplus group's disposition and the planner who decided it (#183), once; false when it already has one. */
+export async function insertDisposition(
+  tx: WorkspaceTx,
+  partGroupId: string,
+  disposition: Disposition['disposition'],
+  by: Actor & { role: 'planner' },
+): Promise<boolean> {
   const rows = await tx.query(sql`
-    insert into production.surplus_disposition (part_group_id, disposition, decided_by_role)
-    values (${partGroupId}, ${disposition}, 'planner')
+    insert into production.surplus_disposition (part_group_id, disposition, decided_by_role, decided_by_name, decided_by_user_id)
+    values (${partGroupId}, ${disposition}, ${by.role}, ${by.name}, ${by.userId})
     on conflict do nothing
     returning part_group_id
   `);
