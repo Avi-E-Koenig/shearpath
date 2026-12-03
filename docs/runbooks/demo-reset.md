@@ -17,7 +17,7 @@ SEED_ALLOWED=true pnpm db:reset staging
 
 It prints the new workspace and the ones it retired. In order, it:
 
-1. Seeds a new demo workspace with the plant (locations and the demo cutting profile). New sessions join it from then on.
+1. Seeds a new demo workspace with the plant (locations, stations and the demo cutting profile). New sessions join it from then on.
 2. Retires every earlier demo workspace, each in its own transaction, with a `WorkspaceRetired` event on the `workspace` topic.
 
 ## What visitors see

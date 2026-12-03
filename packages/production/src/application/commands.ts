@@ -43,7 +43,7 @@ export interface CutReported {
 }
 
 
-async function locationOf(tx: WorkspaceTx, id: string, type: LocationType, role: string) {
+export async function locationOf(tx: WorkspaceTx, id: string, type: LocationType, role: string) {
   const location = (await findLocation(tx, id)) ?? refuse(404, 'location-not-found', `no such location for the ${role}`);
   if (location.type !== type) refuse(422, 'wrong-location-type', `the ${role} must be a ${type} location, not ${location.code} (${location.type})`);
   return location;

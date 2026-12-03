@@ -2,10 +2,37 @@ import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
 import { Operation } from '@shearpath/contracts';
 import { z } from 'zod';
 
-// Production's SQL (ADR 0018): runs, reports, part groups, scrap and lineage links. Rows parsed
+// Production's SQL (ADR 0018): stations, runs, reports, part groups, scrap and lineage links. Rows parsed
 // with zod; workspace_id comes from the transaction's workspace.
 
 const IdRow = z.object({ id: z.uuid() });
+
+const StationRow = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  inputLocationId: z.uuid(),
+  outputLocationId: z.uuid(),
+  operations: z.array(Operation).min(1),
+});
+export type Station = z.infer<typeof StationRow>;
+
+export async function insertStation(tx: WorkspaceTx, station: Omit<Station, 'id'>): Promise<string> {
+  const rows = await tx.query(sql`
+    insert into production.station (code, name, input_location_id, output_location_id, operations)
+    values (${station.code}, ${station.name}, ${station.inputLocationId}, ${station.outputLocationId}, ${station.operations})
+    returning id
+  `);
+  return IdRow.parse(rows[0]).id;
+}
+
+export async function selectStations(tx: WorkspaceTx): Promise<Station[]> {
+  const rows = await tx.query(sql`
+    select id, code, name, input_location_id as "inputLocationId", output_location_id as "outputLocationId", operations
+    from production.station order by code
+  `);
+  return z.array(StationRow).parse(rows);
+}
 
 export async function selectCutRun(tx: WorkspaceTx, cuttingJobId: string): Promise<string | undefined> {
   const rows = await tx.query(sql`select id from production.run where operation = 'cut' and cutting_job_id = ${cuttingJobId}`);

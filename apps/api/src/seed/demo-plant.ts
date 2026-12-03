@@ -6,9 +6,11 @@ import {
   type Database,
   retireWorkspace,
   type WorkspaceId,
+  type WorkspaceTx,
 } from '@shearpath/platform';
 import { createCuttingProfile, type CreateCuttingProfile, listCuttingProfiles } from '@shearpath/planning';
-import { createLocation, type LocationType } from '@shearpath/stock-ledger';
+import { createStation, type CreateStation, listStations } from '@shearpath/production';
+import { createLocation, listLocations, type LocationType } from '@shearpath/stock-ledger';
 
 /** The two-order scenario's plant (Two-Order Guillotine Scenario): every location it touches. */
 export const DEMO_LOCATIONS: { code: string; name: string; type: LocationType }[] = [
@@ -20,6 +22,12 @@ export const DEMO_LOCATIONS: { code: string; name: string; type: LocationType }[
   { code: 'folding-out', name: 'Folding output', type: 'station_output' },
   { code: 'finished-goods', name: 'Finished goods', type: 'finished_goods' },
   { code: 'scrap', name: 'Scrap bin', type: 'scrap' },
+];
+
+/** The plant's stations, each on its own pair of those locations, named by code. */
+export const DEMO_STATIONS: (Pick<CreateStation, 'code' | 'name' | 'operations'> & { input: string; output: string })[] = [
+  { code: 'guillotine', name: 'Guillotine', input: 'guillotine-in', output: 'guillotine-out', operations: ['cut'] },
+  { code: 'folding', name: 'Folding', input: 'folding-in', output: 'folding-out', operations: ['fold'] },
 ];
 
 /**
@@ -41,9 +49,10 @@ export const DEMO_CUTTING_PROFILE: CreateCuttingProfile = {
 export async function seedDemoPlant(db: Database): Promise<{ workspaceId: WorkspaceId; created: boolean }> {
   const existing = await currentDemoWorkspace(db);
   if (existing) {
-    // A demo workspace seeded before Planning existed gets the demo profile now.
+    // A demo workspace seeded before Planning or stations existed gets what it lacks now.
     await inUnitOfWork(db, existing, async (tx) => {
       if ((await listCuttingProfiles(tx)).length === 0) await createCuttingProfile(tx, DEMO_CUTTING_PROFILE);
+      await addMissingStations(tx);
     });
     return { workspaceId: existing, created: false };
   }
@@ -55,7 +64,22 @@ function createDemoPlant(db: Database): Promise<WorkspaceId> {
   return createWorkspace(db, { name: 'Demo plant', fictional: true }, async (tx) => {
     for (const location of DEMO_LOCATIONS) await createLocation(tx, location);
     await createCuttingProfile(tx, DEMO_CUTTING_PROFILE);
+    await addMissingStations(tx);
   });
+}
+
+/** Creates each demo station the workspace has no station of that code for, on its existing locations. */
+async function addMissingStations(tx: WorkspaceTx): Promise<void> {
+  const present = new Set((await listStations(tx)).map((station) => station.code));
+  const locations = new Map((await listLocations(tx)).map((location) => [location.code, location.id]));
+  const at = (code: string) => {
+    const id = locations.get(code);
+    if (!id) throw new Error(`the demo workspace has no location ${code} for its station`);
+    return id;
+  };
+  for (const { input, output, ...station } of DEMO_STATIONS) {
+    if (!present.has(station.code)) await createStation(tx, { ...station, inputLocationId: at(input), outputLocationId: at(output) });
+  }
 }
 
 /**

@@ -3,13 +3,15 @@ import { Test } from '@nestjs/testing';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { reserve } from '@shearpath/inventory';
 import { listCuttingProfiles } from '@shearpath/planning';
+import { listStations } from '@shearpath/production';
+import { createLocation, listLocations } from '@shearpath/stock-ledger';
 import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
 import { DATABASE } from '../../src/database.ts';
-import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
+import { DEMO_LOCATIONS, seedDemoPlant } from '../../src/seed/demo-plant.ts';
 
 // The REST API end to end (ADR 0012): cookies, the Idempotency-Key, problem details and the
 // zod contracts, against a migrated scratch database as shearpath_app.
@@ -368,13 +370,30 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
 });
 
 describe('the demo seed', () => {
-  it('gives a demo workspace seeded before Planning its cutting profile, once', async () => {
+  it('gives a demo workspace seeded before Planning and stations its cutting profile and stations, once', async () => {
     const older = await scratch.migrated();
     const olderPool = await scratch.pool(older, 'shearpath_app');
-    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true });
+    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true }, async (tx) => {
+      for (const location of DEMO_LOCATIONS) await createLocation(tx, location);
+    });
     for (let run = 0; run < 2; run++) expect(await seedDemoPlant(olderPool)).toEqual({ workspaceId, created: false });
     const profiles = await inUnitOfWork(olderPool, workspaceId, (tx) => listCuttingProfiles(tx));
     expect(profiles).toEqual([expect.objectContaining({ name: 'Demo: zero trim, zero kerf', stages: 3 })]);
+    const stations = await inUnitOfWork(olderPool, workspaceId, (tx) => listStations(tx));
+    const locations = await inUnitOfWork(olderPool, workspaceId, (tx) => listLocations(tx));
+    const codeOf = (id: string) => locations.find((location) => location.id === id)!.code;
+    expect(stations.map((s) => [s.code, codeOf(s.inputLocationId), codeOf(s.outputLocationId), s.operations])).toEqual([
+      ['folding', 'folding-in', 'folding-out', ['fold']],
+      ['guillotine', 'guillotine-in', 'guillotine-out', ['cut']],
+    ]);
+  });
+
+  it('gives a new demo workspace both stations, listed over REST', async () => {
+    const { agent, at } = await visitor();
+    expect((await agent.get('/api/v1/production/stations').expect(200)).body).toEqual([
+      { id: expect.any(String), code: 'folding', name: 'Folding', inputLocationId: at('folding-in'), outputLocationId: at('folding-out'), operations: ['fold'] },
+      { id: expect.any(String), code: 'guillotine', name: 'Guillotine', inputLocationId: at('guillotine-in'), outputLocationId: at('guillotine-out'), operations: ['cut'] },
+    ]);
   });
 });
 
