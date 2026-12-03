@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { scratchDatabases } from '@shearpath/db';
+import { psql, scratchDatabases } from '@shearpath/db';
 import { ACTING_ROLE_HEADER, type Role } from '@shearpath/contracts';
 import type { Database } from '@shearpath/platform';
 import type request from 'supertest';
@@ -18,9 +18,10 @@ import { actingAgent } from './acting-agent.ts';
 const scratch = scratchDatabases();
 let app: INestApplication;
 let pool: Database;
+let db: string;
 
 beforeAll(async () => {
-  const db = await scratch.migrated();
+  db = await scratch.migrated();
   pool = await scratch.pool(db, 'shearpath_app');
   const authPool = await scratch.pool(db, 'shearpath_auth');
   await seedDemoPlant(pool);
@@ -345,5 +346,25 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     ]);
     const times = timeline.entries.map((entry) => Date.parse(entry.occurredAt));
     expect(times).toEqual([...times].sort((a, b) => a - b));
+
+    // The demo record (#183): no user id, the fictional planner, in the current event versions.
+    expect(
+      await psql(db, `SELECT claimed_by_name || ' ' || coalesce(claimed_by_user_id::text, '-') FROM coordination.task WHERE claimed_by_role = 'planner' ORDER BY claimed_at`),
+    ).toBe('Dana -\nDana -\n');
+    expect(await psql(db, `SELECT decided_by_role || ' ' || decided_by_name || ' ' || coalesce(decided_by_user_id::text, '-') FROM production.surplus_disposition`)).toBe(
+      'planner Dana -\n',
+    );
+    expect(await psql(db, `SELECT (payload->'decidedBy')::text FROM platform.outbox_event WHERE type = 'SurplusDecided' AND schema_version = 2`)).toBe(
+      '{"name": "Dana", "role": "planner"}\n',
+    );
+
+    // Events recorded before #183, in their first versions, still read the same.
+    await psql(
+      db,
+      `UPDATE platform.outbox_event SET schema_version = 1 WHERE type = 'TaskClaimed';
+       UPDATE platform.outbox_event SET schema_version = 1, payload = payload - 'decidedBy' WHERE type = 'SurplusDecided';`,
+    );
+    const old = (await agent.get(`/api/v1/ordering/orders/${orderIds[0]}/timeline`).expect(200)).body as typeof timeline;
+    expect(old.entries.map((entry) => `${entry.role}: ${entry.summary}`)).toEqual(timeline.entries.map((entry) => `${entry.role}: ${entry.summary}`));
   });
 });

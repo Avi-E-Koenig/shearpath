@@ -1,3 +1,4 @@
+import type { Actor } from '@shearpath/contracts';
 import { json, sql, Timestamp, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
 
@@ -138,21 +139,25 @@ export async function selectTasks(
 }
 
 /** Claims an open task for a person of its role. False if it was no longer open, so of two racing claims one wins. */
-export async function markClaimed(tx: WorkspaceTx, taskId: string, claimant: { role: Role; name: string }): Promise<boolean> {
+export async function markClaimed(tx: WorkspaceTx, taskId: string, claimant: Actor): Promise<boolean> {
   const rows = await tx.query(sql`
     update coordination.task set state = 'claimed', claimed_by_role = ${claimant.role}, claimed_by_name = ${claimant.name},
-                                 claimed_at = now()
+                                 claimed_by_user_id = ${claimant.userId}, claimed_at = now()
     where id = ${taskId} and state = 'open' and role = ${claimant.role}
     returning id
   `);
   return rows.length === 1;
 }
 
-/** Resolves a task its claimant's role holds. False if it wasn't claimed by that role. */
-export async function markResolved(tx: WorkspaceTx, taskId: string, by: Role, resolution: string): Promise<boolean> {
+/**
+ * Resolves a task its claimant holds: the same role and, signed in, the same account (#183). A demo
+ * claim has no account, so any visitor in the role may resolve it, as before. False otherwise.
+ */
+export async function markResolved(tx: WorkspaceTx, taskId: string, by: Actor, resolution: string): Promise<boolean> {
   const rows = await tx.query(sql`
     update coordination.task set state = 'resolved', resolved_at = now(), resolution = ${resolution}
-    where id = ${taskId} and state = 'claimed' and claimed_by_role = ${by}
+    where id = ${taskId} and state = 'claimed' and claimed_by_role = ${by.role}
+      and claimed_by_user_id is not distinct from ${by.userId}::uuid
     returning id
   `);
   return rows.length === 1;

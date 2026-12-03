@@ -1,4 +1,4 @@
-import { event } from '@shearpath/contracts';
+import { type Actor, event } from '@shearpath/contracts';
 import { createTask, resolveTask, unresolvedTasksFor } from '@shearpath/coordination';
 import { itemsForPlanning } from '@shearpath/ordering';
 import { reviseWorkOrder, workOrderOfItem } from '@shearpath/planning';
@@ -81,6 +81,8 @@ export interface ReleaseWorkOrderRevision {
   readonly orderItemId: string;
   /** The quantity the planner confirms, as the proposal showed it. */
   readonly quantity: number;
+  /** The planner releasing it, who claimed the exception (#183). */
+  readonly actor: Actor;
 }
 
 export interface WorkOrderRevisionReleased extends Omit<WorkOrderRevisionProposal, 'split'> {
@@ -113,7 +115,7 @@ export async function releaseWorkOrderRevision(tx: WorkspaceTx, command: Release
   const quantities = `${proposal.previousQuantity} → ${proposal.quantity}`;
   await resolveTask(tx, {
     taskId: exception!.id,
-    by: 'planner',
+    by: command.actor,
     resolution: `released work order revision ${proposal.revision}: ${quantities}, ${proposal.split.surplus} held as surplus`,
   });
 

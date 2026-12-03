@@ -3,7 +3,7 @@ import { getLot, issueAgainstReservation, recordIntake } from '@shearpath/invent
 import { acknowledgeTask, claimTask, getInbox, unresolvedTasksFor } from '@shearpath/coordination';
 import { approveOrder, approveRevision, importOrders, listOrders, orderTimeline } from '@shearpath/ordering';
 import { createCuttingJob, createCuttingProfile, getCuttingJob, plannedOrderItems, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
-import { event } from '@shearpath/contracts';
+import { event, demoActor } from '@shearpath/contracts';
 import { type Database, DomainRefusal, inUnitOfWork, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -388,7 +388,7 @@ async function afterApprovedReduction({ claim = true, receive = true, partsAt = 
   await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders: [revision2] }, { plannedOrderItems }));
   const orderId = (await run((tx) => listOrders(tx))).find((order) => order.sourceOrderId === 'O-101')!.id;
   const { taskId } = await run((tx) => approveRevision(tx, { orderId, revision: 2 }, { plannedOrderItems }));
-  if (claim) await run((tx) => claimTask(tx, { taskId: taskId!, role: 'planner' }));
+  if (claim) await run((tx) => claimTask(tx, { taskId: taskId!, actor: demoActor('planner') }));
   return { ...context, orderId, exceptionId: taskId! };
 }
 
@@ -404,7 +404,7 @@ describe('release B: a work order revision mid-production (Mid-Production Change
       split: { sourcePartGroupId: panels.partGroupId, locationId: at['folding-in'], locationCode: 'folding-in', pieces: 8, continuing: 6, surplus: 2 },
     });
 
-    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: demoActor('planner') }));
     expect(released.split).toMatchObject({ continuing: { pieces: 6 }, surplus: { pieces: 2 } });
     // Nothing moved: the 8 at folding are now 6 and 2, each its own group.
     expect(await table()).toEqual(['folding-in: 2 pieces', 'folding-in: 6 pieces', 'guillotine-out: 6 pieces', 'rack-a1: 8 sheets', 'scrap: 1 strips']);
@@ -426,9 +426,9 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     // Folding waits for the acknowledgment, then folds the 6 that continue; never the old group or the surplus.
     const continuing = { ...fold, partGroupId: released.split.continuing!.partGroupId, quantity: 6 };
     expect(await refusalOf(run((tx) => reportFold(tx, continuing)))).toBe('revision-not-acknowledged');
-    const acknowledged = await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    const acknowledged = await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, actor: demoActor('operator') }));
     expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' } });
-    expect(await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }))).toMatchObject({ state: 'resolved' });
+    expect(await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, actor: demoActor('operator') }))).toMatchObject({ state: 'resolved' });
     expect(await refusalOf(run((tx) => reportFold(tx, fold)))).toBe('part-group-split');
     expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: released.split.surplus.partGroupId, quantity: 2 })))).toBe('part-group-is-surplus');
     await run((tx) => reportFold(tx, continuing));
@@ -446,7 +446,7 @@ describe('release B: a work order revision mid-production (Mid-Production Change
 
   it.each(['guillotine-out', 'rack-a1'])('names no station when the parts lie at %s: every operator sees the task, and folding waits for it', async (partsAt) => {
     const { workspace, run, panels, move, fold, guillotine, folding } = await afterApprovedReduction({ partsAt });
-    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: demoActor('planner') }));
     expect(await query(`SELECT count(station_id) FROM coordination.task WHERE workspace_id = '${workspace}'`)).toBe('0');
     expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskCreated' AND payload ? 'stationId'`)).toBe('0');
     for (const stationId of [guillotine, folding]) {
@@ -461,16 +461,16 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     expect(await refusalOf(run((tx) => reportFold(tx, report)))).toBe('revision-not-acknowledged');
     await (await move(continuing.stockItemId, partsAt, 'folding-in', 6)).receive();
     expect(await refusalOf(run((tx) => reportFold(tx, report)))).toBe('revision-not-acknowledged');
-    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, actor: demoActor('operator') }));
     expect((await run((tx) => reportFold(tx, report))).partGroup.pieces).toBe(6);
   });
 
   it('refuses a revision it cannot take from unfolded work, or before the exception is claimed, and moves nothing', async () => {
     const unclaimed = await afterApprovedReduction({ claim: false });
-    expect(await refusalOf(unclaimed.run((tx) => releaseWorkOrderRevision(tx, { orderItemId: unclaimed.panels.orderItemId, quantity: 6 })))).toBe(
+    expect(await refusalOf(unclaimed.run((tx) => releaseWorkOrderRevision(tx, { orderItemId: unclaimed.panels.orderItemId, quantity: 6, actor: demoActor('planner') })))).toBe(
       'task-not-claimed',
     );
-    expect(await refusalOf(unclaimed.run((tx) => releaseWorkOrderRevision(tx, { orderItemId: unclaimed.panels.orderItemId, quantity: 7 })))).toBe(
+    expect(await refusalOf(unclaimed.run((tx) => releaseWorkOrderRevision(tx, { orderItemId: unclaimed.panels.orderItemId, quantity: 7, actor: demoActor('planner') })))).toBe(
       'quantity-not-proposed',
     );
 
@@ -480,21 +480,43 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     const { run, panels, blanks, table } = await afterApprovedReduction();
     expect(await refusalOf(run((tx) => proposeWorkOrderRevision(tx, blanks.orderItemId)))).toBe('work-order-current');
     const before = await table();
-    await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: demoActor('planner') }));
     expect(await refusalOf(run((tx) => proposeWorkOrderRevision(tx, panels.orderItemId)))).toBe('work-order-current');
-    expect(await refusalOf(run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 })))).toBe('work-order-current');
+    expect(await refusalOf(run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: demoActor('planner') })))).toBe('work-order-current');
     expect((await table()).length).toBe(before.length + 1);
+  });
+
+  it('records the signed-in planner on the release and the surplus decision, and refuses another planner (#183)', async () => {
+    const { workspace, run, panels, exceptionId } = await afterApprovedReduction({ claim: false });
+    const ada = { role: 'planner' as const, name: 'Ada Planner', userId: crypto.randomUUID() };
+    const bo = { role: 'planner' as const, name: 'Bo Planner', userId: crypto.randomUUID() };
+    await run((tx) => claimTask(tx, { taskId: exceptionId, actor: ada }));
+    const release = (actor: typeof ada) => run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor }));
+    expect(await refusalOf(release(bo))).toBe('task-claimed-by-another');
+    const released = await release(ada);
+
+    await run((tx) => claimTask(tx, { taskId: released.surplusTaskId, actor: ada }));
+    const decide = (actor: typeof ada) =>
+      run((tx) => decideSurplus(tx, { partGroupId: released.split.surplus.partGroupId, disposition: 'general_stock', actor }));
+    expect(await refusalOf(decide(bo))).toBe('task-claimed-by-another');
+    await decide(ada);
+    expect(await query(`SELECT decided_by_role || ' ' || decided_by_name || ' ' || decided_by_user_id FROM production.surplus_disposition WHERE workspace_id = '${workspace}'`)).toBe(
+      `planner Ada Planner ${ada.userId}`,
+    );
+    expect(
+      await query(`SELECT schema_version || ' ' || (payload->'decidedBy')::text FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'SurplusDecided'`),
+    ).toBe(`2 {"name": "Ada Planner", "role": "planner", "userId": "${ada.userId}"}`);
   });
 
   it('keeps the 2 surplus panels as general stock: out of O-101, nothing moves, lineage intact', async () => {
     const { workspace, run, panels, table } = await afterApprovedReduction();
-    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: demoActor('planner') }));
     const surplus = released.split.surplus.partGroupId;
-    const keep = () => run((tx) => decideSurplus(tx, { partGroupId: surplus, disposition: 'general_stock' }));
+    const keep = () => run((tx) => decideSurplus(tx, { partGroupId: surplus, disposition: 'general_stock', actor: demoActor('planner') }));
     expect(await refusalOf(keep())).toBe('task-not-claimed');
     expect((await run((tx) => listSurplusGroups(tx))).map((group) => group.disposition)).toEqual([undefined]);
 
-    await run((tx) => claimTask(tx, { taskId: released.surplusTaskId, role: 'planner' }));
+    await run((tx) => claimTask(tx, { taskId: released.surplusTaskId, actor: demoActor('planner') }));
     const before = await table();
     const reports = await query(`SELECT count(*) FROM production.production_report WHERE workspace_id = '${workspace}'`);
     const decided = await keep();
@@ -524,8 +546,8 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     expect(lineage.items[0]!.cuts).toHaveLength(1);
 
     const continuing = released.split.continuing!.partGroupId;
-    expect(await refusalOf(run((tx) => decideSurplus(tx, { partGroupId: continuing, disposition: 'general_stock' })))).toBe('part-group-not-surplus');
-    expect(await refusalOf(run((tx) => decideSurplus(tx, { partGroupId: crypto.randomUUID(), disposition: 'general_stock' })))).toBe('part-group-not-found');
+    expect(await refusalOf(run((tx) => decideSurplus(tx, { partGroupId: continuing, disposition: 'general_stock', actor: demoActor('planner') })))).toBe('part-group-not-surplus');
+    expect(await refusalOf(run((tx) => decideSurplus(tx, { partGroupId: crypto.randomUUID(), disposition: 'general_stock', actor: demoActor('planner') })))).toBe('part-group-not-found');
   });
 
   it('refuses once the panels are folded: finished work is not taken back', async () => {
@@ -598,8 +620,8 @@ describe('demo step 7: tracing an order back to its sheets (Lineage)', () => {
 describe('the station of a run (Run)', () => {
   it('is kept on the cut and the fold, with both locations, and in their events; a split has none', async () => {
     const { workspace, run, at, panels, fold, guillotine, folding } = await afterApprovedReduction();
-    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
-    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: demoActor('planner') }));
+    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, actor: demoActor('operator') }));
     await run((tx) => reportFold(tx, { ...fold, partGroupId: released.split.continuing!.partGroupId, quantity: 6 }));
     expect(
       (await query(`SELECT concat_ws(' ', operation, coalesce(station_id::text, 'none'), input_location_id, output_location_id) FROM production.run WHERE workspace_id = '${workspace}'`)).split('\n').sort(),

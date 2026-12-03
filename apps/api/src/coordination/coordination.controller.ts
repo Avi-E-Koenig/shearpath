@@ -2,20 +2,14 @@ import { Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } 
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { acknowledgeTask, claimTask, getInbox, listOpenTasks } from '@shearpath/coordination';
 import type { CommandTarget, Database, WorkspaceId } from '@shearpath/platform';
-import type { DemoRole as BusinessRole, Role } from '@shearpath/contracts';
+import type { Actor, Role } from '@shearpath/contracts';
 import { ZodSerializerDto } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
 import { ApiProblems, Inbox, InboxQuery, OpenTaskList, Task } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
 import { RoleNotAllowed } from '../http/errors.ts';
-import { ActingRole, ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
-
-/** A business role: what tasks are addressed to. @Roles() never lets the administrator this far. */
-function business(role: Role): BusinessRole {
-  if (role === 'administrator') throw new RoleNotAllowed('the administrator has no tasks');
-  return role;
-}
+import { ActingActor, ActingRole, ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Coordination's REST surface: one thin layer over the package (ADR 0017). */
 @ApiTags('coordination')
@@ -48,8 +42,8 @@ export class CoordinationController {
 
   /**
    * The role's person claims a task before acting on it; a task already claimed is refused, so two
-   * people can't act on it twice. It is claimed in the acting role, which must be the task's own; the
-   * claimant is the demo role's fictional person (ADR 0007).
+   * people can't act on it twice. It is claimed in the acting role, which must be the task's own, by
+   * the signed-in account, or in demo mode the role's fictional person (ADR 0007, #183).
    */
   @Post('tasks/:id/claim')
   @Roles('planner', 'warehouse', 'operator')
@@ -62,9 +56,9 @@ export class CoordinationController {
     @Workspace() workspaceId: WorkspaceId,
     @Idempotency() target: CommandTarget,
     @Param('id', ParseUUIDPipe) taskId: string,
-    @ActingRole() role: Role,
+    @ActingActor() actor: Actor,
   ): Promise<Task> {
-    return runCommand(this.db, workspaceId, target, { taskId, role: business(role) }, claimTask);
+    return runCommand(this.db, workspaceId, target, { taskId, actor }, claimTask);
   }
 
   /**
@@ -82,8 +76,8 @@ export class CoordinationController {
     @Workspace() workspaceId: WorkspaceId,
     @Idempotency() target: CommandTarget,
     @Param('id', ParseUUIDPipe) taskId: string,
-    @ActingRole() role: Role,
+    @ActingActor() actor: Actor,
   ): Promise<Task> {
-    return runCommand(this.db, workspaceId, target, { taskId, role: business(role) }, acknowledgeTask);
+    return runCommand(this.db, workspaceId, target, { taskId, actor }, acknowledgeTask);
   }
 }

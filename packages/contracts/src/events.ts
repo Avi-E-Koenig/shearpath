@@ -121,6 +121,15 @@ export const TaskCreatedV1 = z.object({
 /** One person of the role claimed the task before acting (Coordination, Task Claims and Handoff). */
 export const TaskClaimedV1 = z.object({ taskId: Id, kind: TaskKind, claimedBy: z.object({ role: Role, name: z.string().min(1) }) });
 
+/**
+ * Who acted (#183): the role, the person's name, and the account's id when signed in. A demo
+ * visitor has no user id, and its name is the role's fictional person.
+ */
+const ActorV2 = z.object({ role: Role, name: z.string().min(1), userId: Id.optional() });
+
+/** V2 records the claimant's account when signed in (#183). */
+export const TaskClaimedV2 = z.object({ taskId: Id, kind: TaskKind, claimedBy: ActorV2 });
+
 /** The claimant resolved the task by doing it (Coordination, Task). */
 export const TaskResolvedV1 = z.object({ taskId: Id, kind: TaskKind, resolution: z.string().min(1) });
 
@@ -178,6 +187,9 @@ export const SurplusDecidedV1 = z.object({
   pieces: z.number().int().positive(),
   taskId: Id,
 });
+
+/** V2 records who decided: the planner's name and, when signed in, account (#183). */
+export const SurplusDecidedV2 = SurplusDecidedV1.extend({ decidedBy: ActorV2.extend({ role: z.literal('planner') }) });
 
 /** A validated layout became a candidate for a cutting job (Planning, ADR 0005, ADR 0009). */
 export const LayoutCandidateReadyV1 = z.object({
@@ -249,13 +261,13 @@ export const eventSchemas = {
   OrderRevisionApproved: { 1: OrderRevisionApprovedV1 },
   OrderRevisionRejected: { 1: OrderRevisionRejectedV1 },
   TaskCreated: { 1: TaskCreatedV1 },
-  TaskClaimed: { 1: TaskClaimedV1 },
+  TaskClaimed: { 1: TaskClaimedV1, 2: TaskClaimedV2 },
   TaskResolved: { 1: TaskResolvedV1 },
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
   WorkOrderRevisionReleased: { 1: WorkOrderRevisionReleasedV1 },
-  SurplusDecided: { 1: SurplusDecidedV1 },
+  SurplusDecided: { 1: SurplusDecidedV1, 2: SurplusDecidedV2 },
   SolveRequested: { 1: SolveRequestedV1 },
   SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2, 3: ProductionReportedV3 },

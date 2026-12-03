@@ -19,9 +19,11 @@ export {
   OrderRevisionRejectedV1,
   TaskCreatedV1,
   TaskClaimedV1,
+  TaskClaimedV2,
   TaskResolvedV1,
   WorkOrderRevisionReleasedV1,
   SurplusDecidedV1,
+  SurplusDecidedV2,
   ProductionReportedV1,
   ProductionReportedV2,
   ProductionReportedV3,
@@ -34,6 +36,9 @@ export {
   TransferReceivedV1,
 } from './events.ts';
 export {
+  type Actor,
+  actorInEvent,
+  demoActor,
   DEMO_PEOPLE,
   DemoRole,
   LiveEnvelope,

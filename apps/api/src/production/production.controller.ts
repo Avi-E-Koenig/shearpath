@@ -17,7 +17,8 @@ import {
   SurplusGroupList,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
+import type { Actor } from '@shearpath/contracts';
+import { ActingActor, ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Production's REST surface: one thin layer over the package's commands (ADR 0017). */
 @ApiTags('production')
@@ -98,7 +99,8 @@ export class ProductionController {
     @Idempotency() target: CommandTarget,
     @Param('id', ParseUUIDPipe) partGroupId: string,
     @Body() body: DecideSurplusRequest,
+    @ActingActor() actor: Actor,
   ): Promise<SurplusDecision> {
-    return runCommand(this.db, workspaceId, target, { partGroupId, disposition: body.disposition }, decideSurplus);
+    return runCommand(this.db, workspaceId, target, { partGroupId, disposition: body.disposition, actor }, decideSurplus);
   }
 }
