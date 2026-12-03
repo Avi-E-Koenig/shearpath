@@ -13,4 +13,4 @@ Visitors act as any fictional role by switching between them, with no accounts o
 
 - The demo must never hold real data or connect to a real plant.
 - Separating visitors from each other (isolated sessions or periodic reset) is required before the demo goes public, and is still an open decision.
-- Real authentication is modeled for later and would replace role switching, not sit beside it.
+- Real authentication is modeled for later and would replace role switching, not sit beside it. *Amended 2026-12-03 (#37): in prod it replaces role switching; staging keeps role switching as demo mode ([ADR 0022](0022-self-hosted-accounts-and-sessions.md)).*

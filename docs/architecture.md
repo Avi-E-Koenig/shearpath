@@ -216,7 +216,7 @@ CI runs the same Turborepo pipeline as local development, with capped concurrenc
 
 ## 8. Open items
 
-- **Authentication for prod** ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)). Release A's role switching is not security. Prod must have real authentication before it holds real data. That needs an ADR before the first prod deployment.
+- **Authentication for prod** ([#37](https://github.com/Avi-E-Koenig/shearpath/issues/37)). Release A's role switching is not security. Prod must have real authentication before it holds real data. [ADR 0022](adr/0022-self-hosted-accounts-and-sessions.md) records the decision: self-hosted accounts and sessions, with staging keeping the open demo. It is not built yet.
 - Data access, migrations, database roles and the backend framework were settled before the skeleton (ADRs 0017–0020). The reverse proxy is nginx, chosen as the established, explicit option. Its TLS setup waits for a host.
 - **Per-visitor sandboxes:** before release C ([ADR 0015](adr/0015-workspace-scoped-data.md)).
 

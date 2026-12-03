@@ -1,0 +1,67 @@
+---
+status: accepted
+---
+# Prod uses self-hosted accounts and server-side sessions; staging keeps the open demo
+
+People sign in to prod with an account an administrator made for them. Accounts and sessions live in our PostgreSQL, and the browser holds only an opaque session cookie. Staging keeps the public demo with role switching ([ADR 0007](0007-demo-role-switching.md)), behind a demo-mode setting that prod refuses to start with. Both modes produce the same kind of server-side session, so everything after sign-in is one code path. We chose this over an identity provider because the cookie already carries the workspace for REST and WebSockets alike ([ADR 0015](0015-workspace-scoped-data.md)), and the whole stack runs in Docker on a host not yet chosen ([ADR 0008](0008-docker-everywhere-host-deferred.md)).
+
+This settles [#37](https://github.com/Avi-E-Koenig/shearpath/issues/37). It must be built before prod holds real data; nothing in it is built yet.
+
+## What changes from today
+
+Today the cookie holds the workspace id itself, unsigned, and the server takes the role as the browser sends it. That is fine for fictional data and not for real data: whoever knows a workspace id is in that workspace, in any role.
+
+## Sign-in
+
+- **Accounts are made by an administrator.** No public sign-up. The first administrator of an environment is created by a command run on the host, which never has a default password.
+- **Passwords first,** hashed with argon2id. Sign-in attempts are throttled per account and per address, and a failure doesn't say whether the account exists. An administrator resets a forgotten password, so no email service is needed at first.
+- **Passkeys can be added later** as a second way to start the same session.
+- **Shared stations** sign out after a short idle time. Until stations are modeled, the sign-in page asks whether the device is shared, and "shared" is the default. Fast user switching with a PIN waits for the station model ([#114](https://github.com/Avi-E-Koenig/shearpath/issues/114)).
+
+## Sessions
+
+- **The cookie holds a random token** (256 bits), and the database stores only its hash. The cookie is `HttpOnly`, `Secure`, `SameSite=Lax` and host-only.
+- **The session row** holds the user (none in demo mode), one workspace, and when it was created, last used, and revoked. It is replaced by a new one at sign-in.
+- **Expiry:** 15 minutes idle on a shared device, and 12 hours in total on any device. These are starting values, set by configuration.
+- **Sign-out, a password change, a disabled account or a role change** revokes the account's affected sessions at once.
+- **State-changing requests** must come from the app's own origin, the check the WebSocket handshake already makes ([ADR 0013](0013-websocket-live-updates.md)).
+
+## Workspaces and roles
+
+- **A membership joins a user to a workspace** with one or more roles. A user may belong to several workspaces. A session is in exactly one, chosen at sign-in; changing workspace starts a new session.
+- **The session's workspace sets `app.workspace_id`** for each transaction, as the cookie's does today. Row-level security stays as it is.
+- **Roles start as today's four** (planner, warehouse, operator, supervisor), plus an administrator who manages accounts and memberships. The finer functional roles in the vault can split these later.
+- **A request still names the role it acts in,** and the server now refuses a role the session doesn't hold. In demo mode a session holds all four and not administrator, so role switching works as before.
+- **Each action records the user as its actor,** next to the role. In demo mode the actor is the role's fictional person.
+
+## WebSockets
+
+The gateway's connection middleware resolves the same session cookie and fixes the workspace. `subscribe` checks its role against the session. Revoking or expiring a session disconnects its sockets on every `api` replica, and each subscribe checks the session again.
+
+## Database access
+
+Finding a session or an account happens before any workspace is known, which `shearpath_app` can't do under forced row-level security, by design. A sixth role, `shearpath_auth`, reads and writes the account, membership and session tables and no business table, the same pattern as `shearpath_events` and `shearpath_solver` ([ADR 0020](0020-database-roles-and-forced-rls.md)). The api uses it only for sign-in, session lookup and account management.
+
+## Demo mode
+
+- **`DEMO_MODE` defaults to off.** Staging and local runs turn it on.
+- **Prod refuses to start with it on,** rather than ignoring it.
+- **With it on,** `GET /session` gives a visitor a session in the current demo workspace. With it off, a request without a valid session gets `401`.
+
+## Considered options
+
+- **A self-hosted OpenID Connect server** (Keycloak, for example). Single sign-on and multi-factor sign-in ready-made, but a heavy service to run, upgrade and back up for a few accounts.
+- **An external identity provider.** The least security code of our own, but a vendor, a cost, and a shop floor that can't sign in when its internet is down.
+- **Signed tokens (JWT) instead of session rows.** No lookup per request, but revoking one at once needs the lookup anyway.
+- **Passkeys only.** Resistant to phishing, but awkward on shared stations without security keys, and needs a recovery path from day one.
+- **Password plus a station PIN now.** Better for operators, but it needs station enrolment and lockout rules before stations are modeled (#114).
+- **Sign-in on staging too.** One mode only, but it brings back the friction ADR 0007 rejected.
+
+## Consequences
+
+- We own password storage, resets, throttling and their security updates.
+- An OpenID Connect login can be added later in front of the same session, if a customer needs single sign-on.
+- Each request costs one more indexed read.
+- Sessions, accounts and memberships need migrations, a sixth database role in the bootstrap, and its password added everywhere [ADR 0021](0021-secrets-from-the-environment.md) lists.
+- Tests cover: a forged or expired cookie, a role the session doesn't hold (REST and `subscribe`), a revoked session's open socket, another workspace's session, sign-in throttling, and prod refusing to start in demo mode.
+- TLS must be in place before prod, because the cookie is `Secure`.

@@ -10,7 +10,7 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0004](0004-reservations-are-claims.md) | Reservations are claims on stock, owned by Inventory | Accepted |
 | [0005](0005-solver-behind-validated-adapter.md) | The layout solver runs behind an adapter, and its output is validated independently | Accepted |
 | [0006](0006-transactional-outbox.md) | Events are written in the same transaction and processed after commit | Accepted |
-| [0007](0007-demo-role-switching.md) | The demo uses role switching instead of authentication | Accepted |
+| [0007](0007-demo-role-switching.md) | The demo uses role switching instead of authentication | Accepted (amended) |
 | [0008](0008-docker-everywhere-host-deferred.md) | The whole stack runs in Docker, and the hosting choice is deferred | Accepted |
 | [0009](0009-precomputed-demo-layout-with-live-resolve.md) | Release A shows a precomputed, validated layout, with an optional live re-solve | Accepted |
 | [0010](0010-solver-workers-with-postgres-queue.md) | Solves run in solver worker containers fed by a PostgreSQL job queue | Accepted |
@@ -25,5 +25,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0019](0019-manual-reversible-migrations-with-dbmate.md) | Migrations are reversible SQL files applied by a person, one environment at a time | Accepted (amended) |
 | [0020](0020-database-roles-and-forced-rls.md) | Separate database roles, with row-level security forced on every workspace table | Accepted (amended) |
 | [0021](0021-secrets-from-the-environment.md) | Secrets come only from the environment: GitHub secrets for CI and deploys, a generated `.env` locally | Accepted |
+| [0022](0022-self-hosted-accounts-and-sessions.md) | Prod uses self-hosted accounts and server-side sessions; staging keeps the open demo | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
