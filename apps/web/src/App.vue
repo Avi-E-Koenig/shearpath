@@ -5,7 +5,7 @@ import type { DemoRole } from '@shearpath/contracts';
 import { onMounted, ref, watch } from 'vue';
 import { startSession } from './api.ts';
 import { followWorkspace, lastLiveSeq, liveStatus, setLiveRole, startLive } from './live/use-live.ts';
-import { loadLocations } from './plant.ts';
+import { loadLocations, loadStations } from './plant.ts';
 import OperatorView from './views/OperatorView.vue';
 import PlannerView from './views/PlannerView.vue';
 import SupervisorView from './views/SupervisorView.vue';
@@ -24,7 +24,7 @@ async function start(failures = 0): Promise<void> {
     const response = await fetch('/api/v1/health');
     api.value = response.ok ? 'ok' : 'unavailable';
     await startSession();
-    await loadLocations();
+    await Promise.all([loadLocations(), loadStations()]);
     startLive(role.value);
     followWorkspace();
     ready.value = true;

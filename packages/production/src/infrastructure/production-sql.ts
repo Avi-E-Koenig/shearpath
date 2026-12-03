@@ -26,6 +26,14 @@ export async function insertStation(tx: WorkspaceTx, station: Omit<Station, 'id'
   return IdRow.parse(rows[0]).id;
 }
 
+export async function selectStation(tx: WorkspaceTx, id: string): Promise<Station | undefined> {
+  const rows = await tx.query(sql`
+    select id, code, name, input_location_id as "inputLocationId", output_location_id as "outputLocationId", operations
+    from production.station where id = ${id}
+  `);
+  return rows[0] && StationRow.parse(rows[0]);
+}
+
 export async function selectStations(tx: WorkspaceTx): Promise<Station[]> {
   const rows = await tx.query(sql`
     select id, code, name, input_location_id as "inputLocationId", output_location_id as "outputLocationId", operations
@@ -46,11 +54,17 @@ export async function selectFoldRun(tx: WorkspaceTx, partGroupId: string): Promi
 
 export async function insertRun(
   tx: WorkspaceTx,
-  run: { operation: z.infer<typeof Operation> | 'split'; cuttingJobId: string; inputLocationId: string; outputLocationId: string; sourcePartGroupId?: string },
+  run: { cuttingJobId: string; inputLocationId: string; outputLocationId: string; sourcePartGroupId?: string } & (
+    | { operation: z.infer<typeof Operation>; stationId: string }
+    | { operation: 'split' }
+  ),
 ): Promise<string> {
+  // A cut or fold happens at a station; a split, where the parts lie, at none.
+  const stationId = run.operation === 'split' ? null : run.stationId;
   const rows = await tx.query(sql`
-    insert into production.run (operation, cutting_job_id, input_location_id, output_location_id, source_part_group_id)
-    values (${run.operation}, ${run.cuttingJobId}, ${run.inputLocationId}, ${run.outputLocationId}, ${run.sourcePartGroupId ?? null})
+    insert into production.run (operation, cutting_job_id, station_id, input_location_id, output_location_id, source_part_group_id)
+    values (${run.operation}, ${run.cuttingJobId}, ${stationId}, ${run.inputLocationId}, ${run.outputLocationId},
+            ${run.sourcePartGroupId ?? null})
     returning id
   `);
   return IdRow.parse(rows[0]).id;

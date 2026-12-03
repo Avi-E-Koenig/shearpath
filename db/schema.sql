@@ -643,6 +643,7 @@ CREATE TABLE production.run (
     output_location_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     source_part_group_id uuid,
+    station_id uuid,
     CONSTRAINT run_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text, 'split'::text]))),
     CONSTRAINT run_source_part_group_check CHECK (((operation = ANY (ARRAY['fold'::text, 'split'::text])) = (source_part_group_id IS NOT NULL)))
 );
@@ -839,6 +840,9 @@ ALTER TABLE ONLY production.production_report
 
 ALTER TABLE ONLY production.run
     ADD CONSTRAINT run_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE production.run
+    ADD CONSTRAINT run_station_check CHECK (((operation = 'split'::text) = (station_id IS NULL))) NOT VALID;
 
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_pkey PRIMARY KEY (workspace_id, id);
@@ -1042,6 +1046,9 @@ ALTER TABLE ONLY production.run
 
 ALTER TABLE ONLY production.run
     ADD CONSTRAINT run_workspace_id_source_part_group_id_fkey FOREIGN KEY (workspace_id, source_part_group_id) REFERENCES production.part_group(workspace_id, id);
+
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_station_id_fkey FOREIGN KEY (workspace_id, station_id) REFERENCES production.station(workspace_id, id);
 
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_run_id_fkey FOREIGN KEY (workspace_id, run_id) REFERENCES production.run(workspace_id, id);

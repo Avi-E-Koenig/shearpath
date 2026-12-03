@@ -14,6 +14,8 @@ import {
   selectCutRun,
   selectFoldRun,
   selectPartGroup,
+  selectStation,
+  type Station,
 } from '../infrastructure/production-sql.ts';
 
 // Production's commands. Each runs inside the caller's unit of work (ADR 0011). Cutting jobs and
@@ -22,10 +24,8 @@ import {
 
 export interface ReportCut {
   readonly cuttingJobId: string;
-  /** The guillotine's input, where the issued sheets were received. */
-  readonly inputLocationId: string;
-  /** The guillotine's output, where the cut parts are put. */
-  readonly outputLocationId: string;
+  /** The station that cut: the issued sheets were received at its input, and the cut parts are put at its output. */
+  readonly stationId: string;
   /** Where scrap goes straight, with no transfer to confirm; checked only when the layout leaves scrap. */
   readonly scrapLocationId: string;
   readonly sheetsConsumed: number;
@@ -47,6 +47,15 @@ export async function locationOf(tx: WorkspaceTx, id: string, type: LocationType
   const location = (await findLocation(tx, id)) ?? refuse(404, 'location-not-found', `no such location for the ${role}`);
   if (location.type !== type) refuse(422, 'wrong-location-type', `the ${role} must be a ${type} location, not ${location.code} (${location.type})`);
   return location;
+}
+
+/** The station a report names, if it performs the operation. Its locations have the right types: the database sees to it. */
+async function stationFor(tx: WorkspaceTx, id: string, operation: Station['operations'][number]): Promise<Station> {
+  const station = (await selectStation(tx, id)) ?? refuse(404, 'station-not-found', 'no such station');
+  if (!station.operations.includes(operation)) {
+    refuse(422, 'operation-not-at-station', `station ${station.code} doesn't perform ${operation}; it performs ${station.operations.join(', ')}`);
+  }
+  return station;
 }
 
 /**
@@ -73,8 +82,7 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
     refuse(422, 'report-does-not-match-plan', `the report differs from the released layout: ${mismatches.join('; ')}`);
   }
 
-  const input = await locationOf(tx, command.inputLocationId, 'station_input', 'input');
-  const output = await locationOf(tx, command.outputLocationId, 'station_output', 'output');
+  const station = await stationFor(tx, command.stationId, 'cut');
   const scrapBin = plan.scrapStrips.length > 0 ? await locationOf(tx, command.scrapLocationId, 'scrap', 'scrap') : undefined;
 
   // The sheets cut are this job's own: its reservation was issued, and the transfer that took them
@@ -84,18 +92,24 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
     refuse(409, 'sheets-not-issued', `the cutting job's reservation is ${reservation.state}, not issued to the station`);
   }
   const transfer = (await findTransfer(tx, reservation.transferId!))!;
-  if (transfer.toLocationId !== input.id) refuse(422, 'wrong-station', `the job's sheets were sent to another location, not ${input.code}`);
+  if (transfer.toLocationId !== station.inputLocationId) refuse(422, 'wrong-station', `the job's sheets were sent to another location, not ${station.code}'s input`);
   if (transfer.state !== 'arrived') {
-    refuse(409, 'sheets-not-at-station', `the job's sheets have not all arrived at ${input.code}: ${transfer.receivedQuantity} of ${transfer.quantity}`);
+    refuse(409, 'sheets-not-at-station', `the job's sheets have not all arrived at ${station.code}'s input: ${transfer.receivedQuantity} of ${transfer.quantity}`);
   }
   const lot = (await getLot(tx, job.lotId))!;
-  const atStation = (await balances(tx, { itemId: lot.stockItemId })).find((balance) => balance.locationId === input.id)?.quantity ?? 0;
+  const atStation = (await balances(tx, { itemId: lot.stockItemId })).find((balance) => balance.locationId === station.inputLocationId)?.quantity ?? 0;
   if (atStation < plan.sheets) {
-    refuse(409, 'sheets-not-at-station', `${plan.sheets} sheets are to be cut, but ${atStation} have arrived at ${input.code}`);
+    refuse(409, 'sheets-not-at-station', `${plan.sheets} sheets are to be cut, but ${atStation} have arrived at ${station.code}'s input`);
   }
 
-  const runId = await insertRun(tx, { operation: 'cut', cuttingJobId: job.id, inputLocationId: input.id, outputLocationId: output.id });
-  const consumeTxnId = await post(tx, 'consume', [{ itemId: lot.stockItemId, locationId: input.id, quantity: -plan.sheets }]);
+  const runId = await insertRun(tx, {
+    operation: 'cut',
+    cuttingJobId: job.id,
+    stationId: station.id,
+    inputLocationId: station.inputLocationId,
+    outputLocationId: station.outputLocationId,
+  });
+  const consumeTxnId = await post(tx, 'consume', [{ itemId: lot.stockItemId, locationId: station.inputLocationId, quantity: -plan.sheets }]);
 
   const groups = [];
   for (const workOrder of job.workOrders) {
@@ -104,7 +118,7 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
   const produceTxnId = await post(
     tx,
     'produce',
-    groups.map((group) => ({ itemId: group.stockItemId, locationId: output.id, quantity: group.quantity })),
+    groups.map((group) => ({ itemId: group.stockItemId, locationId: station.outputLocationId, quantity: group.quantity })),
   );
   let scrapTxnId: string | undefined;
   if (plan.scrapStrips.length > 0) {
@@ -135,9 +149,10 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
   }
   await recordEvent(
     tx,
-    event('ProductionReported', 2, {
+    event('ProductionReported', 3, {
       runId,
       operation: 'cut',
+      stationId: station.id,
       cuttingJobId: job.id,
       lotId: lot.id,
       sheetsConsumed: plan.sheets,
@@ -151,10 +166,8 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
 export interface ReportFold {
   /** The cut part group to fold. */
   readonly partGroupId: string;
-  /** The folding station's input, where the cut parts were received. */
-  readonly inputLocationId: string;
-  /** The folding station's output, where the folded parts are put. */
-  readonly outputLocationId: string;
+  /** The station that folded: the cut parts were received at its input, and the folded parts are put at its output. */
+  readonly stationId: string;
   readonly quantity: number;
 }
 
@@ -195,23 +208,23 @@ export async function reportFold(tx: WorkspaceTx, command: ReportFold): Promise<
     refuse(422, 'report-does-not-match-plan', `${command.quantity} parts folded, the part group has ${source.pieces}`);
   }
 
-  const input = await locationOf(tx, command.inputLocationId, 'station_input', 'input');
-  const output = await locationOf(tx, command.outputLocationId, 'station_output', 'output');
-  const atStation = (await balances(tx, { itemId: source.stockItemId })).find((balance) => balance.locationId === input.id)?.quantity ?? 0;
+  const station = await stationFor(tx, command.stationId, 'fold');
+  const atStation = (await balances(tx, { itemId: source.stockItemId })).find((balance) => balance.locationId === station.inputLocationId)?.quantity ?? 0;
   if (atStation < source.pieces) {
-    refuse(409, 'parts-not-at-station', `${source.pieces} parts are to be folded, but ${atStation} have arrived at ${input.code}`);
+    refuse(409, 'parts-not-at-station', `${source.pieces} parts are to be folded, but ${atStation} have arrived at ${station.code}'s input`);
   }
 
   const runId = await insertRun(tx, {
     operation: 'fold',
     cuttingJobId: job.id,
-    inputLocationId: input.id,
-    outputLocationId: output.id,
+    stationId: station.id,
+    inputLocationId: station.inputLocationId,
+    outputLocationId: station.outputLocationId,
     sourcePartGroupId: source.id,
   });
-  const consumeTxnId = await post(tx, 'consume', [{ itemId: source.stockItemId, locationId: input.id, quantity: -source.pieces }]);
+  const consumeTxnId = await post(tx, 'consume', [{ itemId: source.stockItemId, locationId: station.inputLocationId, quantity: -source.pieces }]);
   const stockItemId = await createStockItem(tx, 'pieces', 'production');
-  const produceTxnId = await post(tx, 'produce', [{ itemId: stockItemId, locationId: output.id, quantity: source.pieces }]);
+  const produceTxnId = await post(tx, 'produce', [{ itemId: stockItemId, locationId: station.outputLocationId, quantity: source.pieces }]);
   const reportId = await insertReport(tx, { operation: 'fold', runId, consumeTxnId, produceTxnId });
   const partGroupId = await insertPartGroup(tx, {
     runId,
@@ -230,7 +243,14 @@ export async function reportFold(tx: WorkspaceTx, command: ReportFold): Promise<
   const partGroup = { partGroupId, workOrderId: source.workOrderId, orderItemId: source.orderItemId, pieces: source.pieces };
   await recordEvent(
     tx,
-    event('ProductionReported', 2, { runId, operation: 'fold', cuttingJobId: job.id, sourcePartGroupId: source.id, partGroups: [partGroup] }),
+    event('ProductionReported', 3, {
+      runId,
+      operation: 'fold',
+      stationId: station.id,
+      cuttingJobId: job.id,
+      sourcePartGroupId: source.id,
+      partGroups: [partGroup],
+    }),
   );
   return { operation: 'fold', runId, reportId, partGroup: { ...partGroup, stockItemId } };
 }

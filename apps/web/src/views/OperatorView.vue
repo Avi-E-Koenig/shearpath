@@ -10,7 +10,7 @@ import { get, post } from '../api.ts';
 import { useAction } from '../action.ts';
 import InboxPanel from '../components/InboxPanel.vue';
 import { useLiveResource } from '../live/use-live.ts';
-import { loadJob, loadJobs, loadOrders, locationId, releasedSheets, shortId, type JobT } from '../plant.ts';
+import { loadJob, loadJobs, loadOrders, locationId, releasedSheets, shortId, stationId, type JobT } from '../plant.ts';
 
 type LineageT = z.infer<typeof OrderLineage>;
 
@@ -48,8 +48,7 @@ async function reportCut() {
     post('/production/reports', {
       operation: 'cut',
       cuttingJobId: job.id,
-      inputLocationId: locationId('guillotine-in'),
-      outputLocationId: locationId('guillotine-out'),
+      stationId: stationId('guillotine'),
       scrapLocationId: locationId('scrap'),
       sheetsConsumed: sheets,
       parts: job.workOrders.map((workOrder) => ({ workOrderId: workOrder.workOrderId, quantity: workOrder.quantity })),
@@ -76,8 +75,7 @@ async function reportFold(partGroupId: string, quantity: number) {
     post('/production/reports', {
       operation: 'fold',
       partGroupId,
-      inputLocationId: locationId('folding-in'),
-      outputLocationId: locationId('folding-out'),
+      stationId: stationId('folding'),
       quantity,
     }),
   );
