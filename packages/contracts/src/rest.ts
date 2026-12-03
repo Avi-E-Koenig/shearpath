@@ -6,6 +6,15 @@ import { z } from 'zod';
 const Id = z.uuid();
 
 /** The visitor's session: which workspace their cookie pins. */
+/**
+ * The role a request acts in (ADR 0022), named on every request in the Acting-Role header. The
+ * four business roles, and the administrator, who manages accounts (from #184).
+ */
+export const Role = z.enum(['planner', 'warehouse', 'operator', 'supervisor', 'administrator']);
+export type Role = z.infer<typeof Role>;
+export const BUSINESS_ROLES = ['planner', 'warehouse', 'operator', 'supervisor'] as const satisfies readonly Role[];
+export const ACTING_ROLE_HEADER = 'Acting-Role';
+
 export const Session = z.object({ workspaceId: Id });
 
 export const LocationType = z.enum([
@@ -441,9 +450,6 @@ export const Task = z.object({
 
 /** A role's inbox: the tasks still open or claimed, oldest first, and its alerts, newest first. */
 export const Inbox = z.object({ tasks: z.array(Task), alerts: z.array(Alert) });
-
-/** POST /coordination/tasks/{id}/claim: the role's person claims the task before acting. */
-export const ClaimTaskRequest = z.object({ role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']) });
 
 /** POST /ordering/orders/{id}/revisions/{revision}/approve and /reject: the order approver's decision on a revision. */
 export const DecideRevisionResponse = z.object({

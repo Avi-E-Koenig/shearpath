@@ -22,17 +22,18 @@ retry=(--retry 5 --retry-delay 1 --retry-all-errors)
 health=$(curl --fail --silent --show-error "${retry[@]}" "$base/api/v1/health")
 [[ $health == '{"status":"ok"}' ]] || { echo "unexpected /api/v1/health: $health" >&2; exit 1; }
 curl --fail --silent --show-error "${retry[@]}" "$base/" | grep -q '<div id="app">' || { echo "/ is not the web build" >&2; exit 1; }
-# A visitor joins the seeded demo through the session cookie, and sees its plant (ADR 0015, ADR 0022).
+# A visitor joins the seeded demo through the session cookie, and sees its plant as the supervisor
+# (ADR 0015, ADR 0022).
 jar=$(mktemp)
 trap 'rm -f "$jar"' EXIT
 curl --fail --silent --show-error -c "$jar" "$base/api/v1/session" >/dev/null
-curl --fail --silent --show-error -b "$jar" "$base/api/v1/ledger/locations" | grep -q '"code":"rack-a1"' \
+curl --fail --silent --show-error -b "$jar" -H 'Acting-Role: supervisor' "$base/api/v1/ledger/locations" | grep -q '"code":"rack-a1"' \
   || { echo "the session cookie doesn't reach the seeded demo plant" >&2; exit 1; }
 # The proxy forwards the browser's Host, port included, so a command from the app's own origin passes
 # the api's origin check and one from another site doesn't (ADR 0022). Without an Idempotency-Key,
 # the first records nothing: it stops at 400 idempotency-key-required.
 command_code() {
-  curl --silent --show-error -b "$jar" -X POST -H "Origin: $1" -H 'Content-Type: application/json' -d '{}' "$base/api/v1/inventory/lots" \
+  curl --silent --show-error -b "$jar" -X POST -H "Origin: $1" -H 'Acting-Role: warehouse' -H 'Content-Type: application/json' -d '{}' "$base/api/v1/inventory/lots" \
     | grep -o '"code":"[a-z-]*"'
 }
 [[ $(command_code "$base") == '"code":"idempotency-key-required"' ]] || { echo "a command from the app's own origin is refused" >&2; exit 1; }

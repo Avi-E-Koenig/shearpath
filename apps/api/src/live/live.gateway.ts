@@ -1,12 +1,12 @@
 import { type BeforeApplicationShutdown, Inject, Logger } from '@nestjs/common';
 import { ConnectedSocket, MessageBody, type OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
-import { LiveRefusal, MAX_REPLAY, maySubscribe, type SubscribeReply, SubscribeRequest, type UnsubscribeReply, UnsubscribeRequest } from '@shearpath/contracts';
+import { LiveRefusal, MAX_REPLAY, type Role, maySubscribe, type SubscribeReply, SubscribeRequest, type UnsubscribeReply, UnsubscribeRequest } from '@shearpath/contracts';
 import { type Database, liveRoom, readInWorkspace, readReplay, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { DATABASE } from '../database.ts';
 import { sameOrigin } from '../http/origin.ts';
-import { cookieSession, SESSION_COOKIE } from '../http/workspace.ts';
+import { cookieSession, heldRoles, SESSION_COOKIE } from '../http/workspace.ts';
 import { LiveLink } from './live-link.ts';
 
 type LiveSocket = Socket<
@@ -15,6 +15,8 @@ type LiveSocket = Socket<
   Record<string, never>,
   {
     workspaceId: WorkspaceId;
+    /** The roles the session held when the socket connected (ADR 0022). */
+    roles: readonly Role[];
     /** Per room, the latest subscribe or unsubscribe: a failed subscribe leaves only if it is still the latest. */
     rooms?: Map<string, number>;
     /** The workspace status read in flight, shared by the subscribes that arrive while it runs. */
@@ -47,9 +49,9 @@ export function handshakeToken(cookieHeader: string | undefined): string | undef
 
 /**
  * Live updates (ADR 0013): browsers connect over WebSocket, the connection middleware fixes the
- * workspace from the session the cookie names, and `subscribe` joins a workspace-and-topic room the demo
- * role may see, then fixes the boundary and replays the topic from the client's cursor up to it.
- * The order matters: joining first means an event numbered after the boundary arrives live.
+ * workspace from the session the cookie names, and `subscribe` joins a workspace-and-topic room
+ * the acting role may see, if the session holds that role, then fixes the boundary and replays
+ * the topic from the client's cursor up to it. The order matters: joining first means an event numbered after the boundary arrives live.
  * Events themselves come only from `events`, through the adapter.
  */
 @WebSocketGateway({
@@ -104,6 +106,7 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     // one too, or it would stay connected past the gap.
     if (!this.link.listening || this.link.generation !== generation) return 'live-unavailable';
     socket.data.workspaceId = workspaceId;
+    socket.data.roles = heldRoles(session);
     return undefined;
   }
 
@@ -112,7 +115,8 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
     const request = SubscribeRequest.safeParse(body);
     if (!request.success) return { outcome: 'invalid' };
     const { topic, cursor, role } = request.data;
-    if (!maySubscribe(role, topic)) return { outcome: 'forbidden' };
+    // A role the session doesn't hold, or a topic that role may not see (ADR 0022, ADR 0013).
+    if (!socket.data.roles.includes(role) || !maySubscribe(role, topic)) return { outcome: 'forbidden' };
     const { workspaceId } = socket.data;
     // Retired since this socket connected (a demo reset): drop it. It reconnects, is refused with
     // workspace-retired, and rejoins the new workspace (ADR 0015). A role switch resubscribes every
