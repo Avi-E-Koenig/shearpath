@@ -14,6 +14,7 @@
     "env:init": "bash scripts/env-init.sh",
     "stack:smoke": "bash scripts/stack-smoke.sh",
     "test:e2e": "pnpm --filter @shearpath/e2e test:e2e",
+    "test:e2e:prod": "pnpm --filter @shearpath/e2e test:e2e:prod",
     "test:live": "pnpm --filter @shearpath/solver-worker test:live && pnpm --filter @shearpath/e2e test:e2e:live",
     "db:setup": "bash scripts/db-setup.sh",
     "db:reset": "bash scripts/db-reset.sh",

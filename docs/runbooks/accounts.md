@@ -39,7 +39,7 @@ The administrator signs in on the web app's sign-in page, which the app shows ou
 
 ## Managing members (#184)
 
-A workspace's administrator manages its members through the administrator-only endpoints under `/api/v1/admin/members` (the web view comes with #185): list them, create an account with a temporary password, add an existing account by username, change roles, remove a member, and reset a password. They reach only the workspace they are signed in to.
+A workspace's administrator manages its members in the web app's Admin view (choose **administrator** in the role switch), built on the administrator-only endpoints under `/api/v1/admin/members`: list them, create an account with a temporary password, add an existing account by username, change roles, remove a member, and reset a password. They reach only the workspace they are signed in to.
 
 - A temporary password is shown once, in the response that creates the account or resets the password. Hand it to the person; they must choose their own at their next sign-in. Only its hash is kept.
 - A role change or removal ends the member's sessions in that workspace at once. A reset ends every session of the account.

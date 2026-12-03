@@ -57,6 +57,19 @@ export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   return parse<T>(response);
 }
 
+async function send<T>(method: 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    credentials: 'same-origin',
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...roleHeader() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return parse<T>(response);
+}
+
+export const put = <T>(path: string, body: unknown) => send<T>('PUT', path, body);
+export const del = (path: string) => send<void>('DELETE', path);
+
 /** The visitor's session (ADR 0022): a demo one has no account and holds the four business roles. */
 export interface Session {
   /** None while a signed-in account in several workspaces picks one. */
