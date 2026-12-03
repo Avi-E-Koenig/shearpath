@@ -1,4 +1,4 @@
-import type { CuttingJob, CuttingJobSummary, Location, Lot, Order, OrderLineage } from '@shearpath/contracts';
+import type { CuttingJob, CuttingJobSummary, Location, Lot, Order, OrderLineage, Station } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { shallowRef } from 'vue';
 import { get } from './api.ts';
@@ -6,6 +6,7 @@ import { get } from './api.ts';
 // Shared reads and the demo plant's fixed places (the two-order scenario's locations).
 
 export type LocationT = z.infer<typeof Location>;
+export type StationT = z.infer<typeof Station>;
 export type LotT = z.infer<typeof Lot>;
 export type OrderT = z.infer<typeof Order>;
 export type JobT = z.infer<typeof CuttingJob>;
@@ -21,6 +22,13 @@ export async function loadLocations() {
 
 export const locationCode = (id: string) => locations.value.find((location) => location.id === id)?.code ?? id.slice(0, 8);
 export const locationId = (code: string) => locations.value.find((location) => location.code === code)?.id;
+
+/** The plant's stations, loaded once, like its locations. */
+export const stations = shallowRef<StationT[]>([]);
+
+export async function loadStations() {
+  stations.value = await get<StationT[]>('/production/stations');
+}
 
 export const loadLots = () => get<LotT[]>('/inventory/lots');
 export const loadOrders = () => get<OrderT[]>('/ordering/orders');

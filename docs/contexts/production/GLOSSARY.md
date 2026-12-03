@@ -29,7 +29,7 @@ A new record that fixes an earlier wrong one, linked to it and stating old and n
 _Avoid_: Edit, amendment, reversal, fix
 
 **Station**:
-A machine or work area where operations are performed, with its own input and output locations.
+A machine or work area with one input location, one output location and the operations it performs, such as cutting or folding; a location belongs to at most one station.
 _Avoid_: Machine, work center, cell
 
 **Production report**:

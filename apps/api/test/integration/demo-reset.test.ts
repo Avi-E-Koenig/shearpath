@@ -82,6 +82,8 @@ describe('a demo reset during a running solve (ADR 0015)', () => {
     expect(fresh.workspaceId).toBe(next);
     expect((await fresh.agent.get('/api/v1/ledger/locations').expect(200)).body).toHaveLength(8);
     expect((await fresh.agent.get('/api/v1/planning/cutting-profiles').expect(200)).body).toHaveLength(1);
+    const stations = (await fresh.agent.get('/api/v1/production/stations').expect(200)).body as { code: string }[];
+    expect(stations.map((station) => station.code)).toEqual(['folding', 'guillotine']);
 
     // The old workspace learns it was retired, on `workspace`.
     const retiredEvents = await admin.query<{ payload: unknown; topics: string[] }>(

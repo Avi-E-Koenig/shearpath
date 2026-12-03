@@ -643,6 +643,7 @@ CREATE TABLE production.run (
     output_location_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     source_part_group_id uuid,
+    station_id uuid,
     CONSTRAINT run_operation_check CHECK ((operation = ANY (ARRAY['cut'::text, 'fold'::text, 'split'::text]))),
     CONSTRAINT run_source_part_group_check CHECK (((operation = ANY (ARRAY['fold'::text, 'split'::text])) = (source_part_group_id IS NOT NULL)))
 );
@@ -666,6 +667,25 @@ CREATE TABLE production.scrap (
 ALTER TABLE ONLY production.scrap FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE production.scrap OWNER TO shearpath_migrator;
+
+CREATE TABLE production.station (
+    workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    input_location_id uuid NOT NULL,
+    input_location_type text GENERATED ALWAYS AS ('station_input'::text) STORED NOT NULL,
+    output_location_id uuid NOT NULL,
+    output_location_type text GENERATED ALWAYS AS ('station_output'::text) STORED NOT NULL,
+    operations text[] NOT NULL,
+    CONSTRAINT station_code_check CHECK ((code ~ '^[a-z0-9][a-z0-9-]{0,62}$'::text)),
+    CONSTRAINT station_name_check CHECK (((length(name) >= 1) AND (length(name) <= 200))),
+    CONSTRAINT station_operations_check CHECK ((((operations = ARRAY['cut'::text]) OR (operations = ARRAY['fold'::text])) OR (operations = ARRAY['cut'::text, 'fold'::text])))
+);
+
+ALTER TABLE ONLY production.station FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE production.station OWNER TO shearpath_migrator;
 
 CREATE TABLE production.surplus_disposition (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
@@ -712,6 +732,9 @@ ALTER TABLE ONLY ledger.location
 
 ALTER TABLE ONLY ledger.location
     ADD CONSTRAINT location_workspace_id_code_key UNIQUE (workspace_id, code);
+
+ALTER TABLE ONLY ledger.location
+    ADD CONSTRAINT location_workspace_id_id_type_key UNIQUE (workspace_id, id, type);
 
 ALTER TABLE ONLY ledger.stock_item
     ADD CONSTRAINT stock_item_pkey PRIMARY KEY (workspace_id, id);
@@ -818,6 +841,9 @@ ALTER TABLE ONLY production.production_report
 ALTER TABLE ONLY production.run
     ADD CONSTRAINT run_pkey PRIMARY KEY (workspace_id, id);
 
+ALTER TABLE production.run
+    ADD CONSTRAINT run_station_check CHECK (((operation = 'split'::text) = (station_id IS NULL))) NOT VALID;
+
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_pkey PRIMARY KEY (workspace_id, id);
 
@@ -826,6 +852,18 @@ ALTER TABLE ONLY production.scrap
 
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_stock_item_id_key UNIQUE (workspace_id, stock_item_id);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_pkey PRIMARY KEY (workspace_id, id);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_workspace_id_code_key UNIQUE (workspace_id, code);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_workspace_id_input_location_id_key UNIQUE (workspace_id, input_location_id);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_workspace_id_output_location_id_key UNIQUE (workspace_id, output_location_id);
 
 ALTER TABLE ONLY production.surplus_disposition
     ADD CONSTRAINT surplus_disposition_pkey PRIMARY KEY (workspace_id, part_group_id);
@@ -1009,11 +1047,23 @@ ALTER TABLE ONLY production.run
 ALTER TABLE ONLY production.run
     ADD CONSTRAINT run_workspace_id_source_part_group_id_fkey FOREIGN KEY (workspace_id, source_part_group_id) REFERENCES production.part_group(workspace_id, id);
 
+ALTER TABLE ONLY production.run
+    ADD CONSTRAINT run_workspace_id_station_id_fkey FOREIGN KEY (workspace_id, station_id) REFERENCES production.station(workspace_id, id);
+
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_run_id_fkey FOREIGN KEY (workspace_id, run_id) REFERENCES production.run(workspace_id, id);
 
 ALTER TABLE ONLY production.scrap
     ADD CONSTRAINT scrap_workspace_id_stock_item_id_fkey FOREIGN KEY (workspace_id, stock_item_id) REFERENCES ledger.stock_item(workspace_id, id);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_workspace_id_input_location_id_input_location_type_fkey FOREIGN KEY (workspace_id, input_location_id, input_location_type) REFERENCES ledger.location(workspace_id, id, type);
+
+ALTER TABLE ONLY production.station
+    ADD CONSTRAINT station_workspace_id_output_location_id_output_location_ty_fkey FOREIGN KEY (workspace_id, output_location_id, output_location_type) REFERENCES ledger.location(workspace_id, id, type);
 
 ALTER TABLE ONLY production.surplus_disposition
     ADD CONSTRAINT surplus_disposition_workspace_id_part_group_id_fkey FOREIGN KEY (workspace_id, part_group_id) REFERENCES production.part_group(workspace_id, id);
@@ -1136,6 +1186,8 @@ ALTER TABLE production.run ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE production.scrap ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE production.station ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE production.surplus_disposition ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY workspace_isolation ON production.lineage_link USING ((workspace_id = platform.current_workspace_id()));
@@ -1147,6 +1199,8 @@ CREATE POLICY workspace_isolation ON production.production_report USING ((worksp
 CREATE POLICY workspace_isolation ON production.run USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON production.scrap USING ((workspace_id = platform.current_workspace_id()));
+
+CREATE POLICY workspace_isolation ON production.station USING ((workspace_id = platform.current_workspace_id()));
 
 CREATE POLICY workspace_isolation ON production.surplus_disposition USING ((workspace_id = platform.current_workspace_id()));
 
@@ -1361,6 +1415,9 @@ GRANT SELECT,INSERT ON TABLE production.run TO shearpath_app;
 
 GRANT SELECT ON TABLE production.scrap TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE production.scrap TO shearpath_app;
+
+GRANT SELECT ON TABLE production.station TO shearpath_readonly;
+GRANT SELECT,INSERT ON TABLE production.station TO shearpath_app;
 
 GRANT SELECT ON TABLE production.surplus_disposition TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE production.surplus_disposition TO shearpath_app;

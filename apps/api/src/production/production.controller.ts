@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { type CommandTarget, type Database, type WorkspaceId } from '@shearpath/platform';
-import { decideSurplus, listSurplusGroups, orderLineage, reportCut, reportFold } from '@shearpath/production';
+import { decideSurplus, listStations, listSurplusGroups, orderLineage, reportCut, reportFold } from '@shearpath/production';
 import { ZodSerializerDto, ZodValidationPipe } from 'nestjs-zod';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
@@ -12,6 +12,7 @@ import {
   OrderLineage,
   ReportRequest,
   ReportResponse,
+  StationList,
   SurplusDecision,
   SurplusGroupList,
 } from '../http/dtos.ts';
@@ -26,10 +27,10 @@ export class ProductionController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   /**
-   * The operator reports a run. A cut (demo step 5) consumes the job's sheets once at the station's
-   * input, puts one part group per work order at its output and sends scrap straight to the scrap
-   * location. A fold (step 6) turns a whole cut part group at the folding input into a folded one at
-   * its output.
+   * The operator reports a run at their station, which must perform the operation. A cut (demo step 5)
+   * consumes the job's sheets once at the station's input, puts one part group per work order at its
+   * output and sends scrap straight to the scrap location. A fold (step 6) turns a whole cut part
+   * group at the station's input into a folded one at its output.
    */
   @Post('reports')
   @HttpCode(201)
@@ -59,6 +60,14 @@ export class ProductionController {
   @ZodSerializerDto(OrderLineage)
   lineage(@Workspace() workspaceId: WorkspaceId, @Query() query: LineageQuery): Promise<OrderLineage> {
     return runQuery(this.db, workspaceId, (tx) => orderLineage(tx, { sourceOrderId: query.order, sourceSystem: query.sourceSystem }));
+  }
+
+  /** The workspace's stations, by code: each one's input and output locations and the operations it performs. */
+  @Get('stations')
+  @ApiOkResponse({ type: StationList })
+  @ZodSerializerDto(StationList)
+  stations(@Workspace() workspaceId: WorkspaceId): Promise<StationList> {
+    return runQuery(this.db, workspaceId, (tx) => listStations(tx));
   }
 
   /** Every surplus part group, oldest first: where its parts are, and the planner's disposition once decided. */

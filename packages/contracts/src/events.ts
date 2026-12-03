@@ -209,12 +209,22 @@ const CutReported = z.object({
   partGroups: ReportedPartGroups,
   scrapStrips: z.number().int().nonnegative(),
 });
+const FoldReported = z.object({
+  runId: Id,
+  operation: z.literal('fold'),
+  cuttingJobId: Id,
+  sourcePartGroupId: Id,
+  partGroups: ReportedPartGroups,
+});
 export const ProductionReportedV1 = CutReported;
 
 /** V2 adds the fold: it takes one cut part group and makes a folded one from it. A cut is as in V1. */
-export const ProductionReportedV2 = z.discriminatedUnion('operation', [
-  CutReported,
-  z.object({ runId: Id, operation: z.literal('fold'), cuttingJobId: Id, sourcePartGroupId: Id, partGroups: ReportedPartGroups }),
+export const ProductionReportedV2 = z.discriminatedUnion('operation', [CutReported, FoldReported]);
+
+/** V3 adds the station the run happened at, to the cut and the fold. */
+export const ProductionReportedV3 = z.discriminatedUnion('operation', [
+  CutReported.extend({ stationId: Id }),
+  FoldReported.extend({ stationId: Id }),
 ]);
 
 /**
@@ -248,7 +258,7 @@ export const eventSchemas = {
   SurplusDecided: { 1: SurplusDecidedV1 },
   SolveRequested: { 1: SolveRequestedV1 },
   SolveFailed: { 1: SolveFailedV1 },
-  ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2 },
+  ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2, 3: ProductionReportedV3 },
   WorkspaceRetired: { 1: WorkspaceRetiredV1 },
 } as const;
 

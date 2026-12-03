@@ -326,8 +326,7 @@ export const ReserveCuttingJobResponse = z.object({ cuttingJobId: Id, reservatio
 export const ReportCutRequest = z.object({
   operation: z.literal('cut'),
   cuttingJobId: Id,
-  inputLocationId: Id,
-  outputLocationId: Id,
+  stationId: Id,
   scrapLocationId: Id,
   sheetsConsumed: z.number().int().positive().max(10_000),
   parts: z.array(z.object({ workOrderId: Id, quantity: z.number().int().positive().max(1_000_000) })).min(1).max(50),
@@ -348,8 +347,7 @@ export const ReportCutResponse = z.object({
 export const ReportFoldRequest = z.object({
   operation: z.literal('fold'),
   partGroupId: Id,
-  inputLocationId: Id,
-  outputLocationId: Id,
+  stationId: Id,
   quantity: z.number().int().positive().max(1_000_000),
 });
 
@@ -495,6 +493,19 @@ export const ReleaseWorkOrderRevisionResponse = WorkOrderRevisionProposal.omit({
   acknowledgmentTaskId: Id,
   surplusTaskId: Id,
 });
+
+/** A station (Station): a machine or work area, with its input and output locations and the operations it performs. */
+export const Station = z.object({
+  id: Id,
+  code: z.string(),
+  name: z.string(),
+  inputLocationId: Id,
+  outputLocationId: Id,
+  operations: z.array(z.enum(['cut', 'fold'])).min(1),
+});
+
+/** GET /production/stations: the workspace's stations, by code. */
+export const StationList = z.array(Station);
 
 /** A surplus part group (Output Variance): parts beyond what their work order needs, with the planner's disposition once decided. */
 export const SurplusGroup = z.object({

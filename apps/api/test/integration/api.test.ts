@@ -3,13 +3,15 @@ import { Test } from '@nestjs/testing';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { reserve } from '@shearpath/inventory';
 import { listCuttingProfiles } from '@shearpath/planning';
+import { createStation, listStations } from '@shearpath/production';
+import { createLocation, listLocations } from '@shearpath/stock-ledger';
 import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
 import { DATABASE } from '../../src/database.ts';
-import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
+import { DEMO_LOCATIONS, seedDemoPlant } from '../../src/seed/demo-plant.ts';
 
 // The REST API end to end (ADR 0012): cookies, the Idempotency-Key, problem details and the
 // zod contracts, against a migrated scratch database as shearpath_app.
@@ -43,7 +45,9 @@ async function visitor() {
   const session = await agent.get('/api/v1/session').expect(200);
   const locations = await agent.get('/api/v1/ledger/locations').expect(200);
   const at = (code: string) => (locations.body as { id: string; code: string }[]).find((l) => l.code === code)!.id;
-  return { agent, workspaceId: session.body.workspaceId as string, at };
+  const stations = await agent.get('/api/v1/production/stations').expect(200);
+  const station = (code: string) => (stations.body as { id: string; code: string }[]).find((s) => s.code === code)!.id;
+  return { agent, workspaceId: session.body.workspaceId as string, at, station };
 }
 
 const intake = (locationId: string, sheets = 10) => ({
@@ -368,19 +372,56 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
 });
 
 describe('the demo seed', () => {
-  it('gives a demo workspace seeded before Planning its cutting profile, once', async () => {
+  it('gives a demo workspace seeded before Planning and stations its cutting profile and stations, once', async () => {
     const older = await scratch.migrated();
     const olderPool = await scratch.pool(older, 'shearpath_app');
-    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true });
+    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true }, async (tx) => {
+      for (const location of DEMO_LOCATIONS) await createLocation(tx, location);
+    });
     for (let run = 0; run < 2; run++) expect(await seedDemoPlant(olderPool)).toEqual({ workspaceId, created: false });
     const profiles = await inUnitOfWork(olderPool, workspaceId, (tx) => listCuttingProfiles(tx));
     expect(profiles).toEqual([expect.objectContaining({ name: 'Demo: zero trim, zero kerf', stages: 3 })]);
+    const stations = await inUnitOfWork(olderPool, workspaceId, (tx) => listStations(tx));
+    const locations = await inUnitOfWork(olderPool, workspaceId, (tx) => listLocations(tx));
+    const codeOf = (id: string) => locations.find((location) => location.id === id)!.code;
+    expect(stations.map((s) => [s.code, codeOf(s.inputLocationId), codeOf(s.outputLocationId), s.operations])).toEqual([
+      ['folding', 'folding-in', 'folding-out', ['fold']],
+      ['guillotine', 'guillotine-in', 'guillotine-out', ['cut']],
+    ]);
+  });
+
+  it('adds only the station that is missing, and keeps the one that is there', async () => {
+    const older = await scratch.migrated();
+    const olderPool = await scratch.pool(older, 'shearpath_app');
+    const workspaceId = await createWorkspace(olderPool, { name: 'Demo plant', fictional: true }, async (tx) => {
+      const at: Record<string, string> = {};
+      for (const location of DEMO_LOCATIONS) at[location.code] = await createLocation(tx, location);
+      await createStation(tx, {
+        code: 'guillotine',
+        name: 'Renamed guillotine',
+        inputLocationId: at['guillotine-in']!,
+        outputLocationId: at['guillotine-out']!,
+        operations: ['cut'],
+      });
+    });
+    const stations = () => inUnitOfWork(olderPool, workspaceId, (tx) => listStations(tx));
+    const [guillotine] = await stations();
+    for (let run = 0; run < 2; run++) await seedDemoPlant(olderPool);
+    expect(await stations()).toEqual([expect.objectContaining({ code: 'folding', operations: ['fold'] }), guillotine]);
+  });
+
+  it('gives a new demo workspace both stations, listed over REST', async () => {
+    const { agent, at } = await visitor();
+    expect((await agent.get('/api/v1/production/stations').expect(200)).body).toEqual([
+      { id: expect.any(String), code: 'folding', name: 'Folding', inputLocationId: at('folding-in'), outputLocationId: at('folding-out'), operations: ['fold'] },
+      { id: expect.any(String), code: 'guillotine', name: 'Guillotine', inputLocationId: at('guillotine-in'), outputLocationId: at('guillotine-out'), operations: ['cut'] },
+    ]);
   });
 });
 
 describe('demo steps 5 to 7 over REST: the cut, the fold, placing the parts and tracing them (architecture.md §4)', () => {
   it('cuts 2 sheets into 8 panels, 6 blanks and 1 strip once, folds the panels, places both orders and traces O-101 to its lot', async () => {
-    const { agent, at } = await visitor();
+    const { agent, at, station } = await visitor();
     const id = randomUUID();
     const key = (step: string) => `step5-${step}-${id}`;
     const lot = (await agent.post('/api/v1/inventory/lots').set('Idempotency-Key', key('intake')).send(intake(at('rack-a1'))).expect(201)).body as {
@@ -437,8 +478,7 @@ describe('demo steps 5 to 7 over REST: the cut, the fold, placing the parts and 
     const report = {
       operation: 'cut',
       cuttingJobId,
-      inputLocationId: at('guillotine-in'),
-      outputLocationId: at('guillotine-out'),
+      stationId: station('guillotine'),
       scrapLocationId: at('scrap'),
       sheetsConsumed: 2,
       parts: [
@@ -447,6 +487,11 @@ describe('demo steps 5 to 7 over REST: the cut, the fold, placing the parts and 
       ],
       scrapStrips: 1,
     };
+    const reportRefused = async (body: object, name: string, status: number) =>
+      (await agent.post('/api/v1/production/reports').set('Idempotency-Key', key(name)).send(body).expect(status)).body.code as string;
+    expect(await reportRefused({ ...report, stationId: randomUUID() }, 'unknown-station', 404)).toBe('station-not-found');
+    expect(await reportRefused({ ...report, stationId: station('folding') }, 'cut-at-folding', 422)).toBe('operation-not-at-station');
+    expect(await reportRefused({ ...report, stationId: undefined }, 'no-station', 400)).toBe('validation-failed');
     const short = { ...report, parts: [{ ...report.parts[0]!, quantity: 7 }, report.parts[1]!] };
     const refused = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('short')).send(short).expect(422);
     expect(refused.body).toMatchObject({ code: 'report-does-not-match-plan', detail: expect.stringContaining('7 parts reported, 8 planned') });
@@ -486,7 +531,7 @@ describe('demo steps 5 to 7 over REST: the cut, the fold, placing the parts and 
       await agent.post(`/api/v1/ledger/transfers/${transferId}/receive`).set('Idempotency-Key', key(`${name}-receive`)).send({ quantity }).expect(200);
     };
     await move(panelGroup!.stockItemId, 'guillotine-out', 'folding-in', 8, 'to-folding');
-    const fold = { operation: 'fold', partGroupId: reported.body.partGroups[0].partGroupId, inputLocationId: at('folding-in'), outputLocationId: at('folding-out'), quantity: 8 };
+    const fold = { operation: 'fold', partGroupId: reported.body.partGroups[0].partGroupId, stationId: station('folding'), quantity: 8 };
     const malformed = await agent.post('/api/v1/production/reports').set('Idempotency-Key', key('fold-bad')).send({ ...fold, quantity: 0 }).expect(400);
     expect(malformed.body.status).toBe(400);
     const notInRoute = { ...fold, partGroupId: reported.body.partGroups[1].partGroupId, quantity: 6 };

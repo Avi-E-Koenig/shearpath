@@ -1,13 +1,16 @@
-import { psql, scratchDatabases } from '@shearpath/db';
+import { dbmate, psql, reverseMigration, scratchDatabases } from '@shearpath/db';
 import { getLot, issueAgainstReservation, recordIntake } from '@shearpath/inventory';
 import { acknowledgeTask, claimTask, getInbox, unresolvedTasksFor } from '@shearpath/coordination';
-import { approveOrder, approveRevision, importOrders, listOrders } from '@shearpath/ordering';
+import { approveOrder, approveRevision, importOrders, listOrders, orderTimeline } from '@shearpath/ordering';
 import { createCuttingJob, createCuttingProfile, getCuttingJob, plannedOrderItems, releaseCuttingJob, reserveForCuttingJob } from '@shearpath/planning';
-import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
+import { event } from '@shearpath/contracts';
+import { type Database, DomainRefusal, inUnitOfWork, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createLocation, dispatch, drift, type LocationType, post, receive, requestTransfer } from '@shearpath/stock-ledger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  createStation,
   decideSurplus,
+  listStations,
   listSurplusGroups,
   orderLineage,
   proposeWorkOrderRevision,
@@ -48,6 +51,18 @@ async function setUp({ issue = true, arrive = true } = {}) {
   const run = <T>(work: (tx: WorkspaceTx) => Promise<T>) => inUnitOfWork(app, workspace, work);
   const at: Record<string, string> = {};
   for (const [code, type] of plant) at[code] = await run((tx) => createLocation(tx, { code, name: code, type }));
+  const station = async (code: string, operation: 'cut' | 'fold', input: string, output: string) =>
+    (await run((tx) => createStation(tx, { code, name: code, inputLocationId: at[input]!, outputLocationId: at[output]!, operations: [operation] }))).stationId;
+  const guillotine = await station('guillotine', 'cut', 'guillotine-in', 'guillotine-out');
+  const folding = await station('folding', 'fold', 'folding-in', 'folding-out');
+  /** Another station on locations of its own, which nothing was sent to. */
+  const elsewhere = async (operation: 'cut' | 'fold') => {
+    for (const type of ['station_input', 'station_output'] as const) {
+      const code = `other-${operation}-${type.slice('station_'.length)}`;
+      at[code] = await run((tx) => createLocation(tx, { code, name: code, type }));
+    }
+    return station(`other-${operation}`, operation, `other-${operation}-input`, `other-${operation}-output`);
+  };
   const { lotId } = await run((tx) =>
     recordIntake(tx, { locationId: at['rack-a1']!, sheets: 10, material: 'aluminium', thicknessMm: 2, widthMm: 1000, lengthMm: 1500 }),
   );
@@ -80,8 +95,7 @@ async function setUp({ issue = true, arrive = true } = {}) {
   const [panelOrder, blankOrder] = workOrders.map((workOrder) => workOrder.workOrderId) as [string, string];
   const report = {
     cuttingJobId,
-    inputLocationId: at['guillotine-in']!,
-    outputLocationId: at['guillotine-out']!,
+    stationId: guillotine,
     scrapLocationId: at.scrap!,
     sheetsConsumed: 2,
     parts: [
@@ -90,7 +104,7 @@ async function setUp({ issue = true, arrive = true } = {}) {
     ],
     scrapStrips: 1,
   };
-  return { workspace, run, at, lotId, stockItemId, panels, blanks, panelOrder, blankOrder, report };
+  return { workspace, run, at, lotId, stockItemId, panels, blanks, panelOrder, blankOrder, report, guillotine, folding, elsewhere };
 }
 
 const refusalOf = (promise: Promise<unknown>) =>
@@ -99,6 +113,90 @@ const refusalOf = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof DomainRefusal ? error.refusal.code : Promise.reject(error)),
   );
 const query = async (statement: string) => (await psql(db, statement)).trim();
+
+describe('stations (Station)', () => {
+  /** A workspace with the plant's locations, and the guillotine's command on them. */
+  async function plantOnly() {
+    const workspace = await scratch.workspace(db);
+    const run = <T>(work: (tx: WorkspaceTx) => Promise<T>) => inUnitOfWork(app, workspace, work);
+    const at: Record<string, string> = {};
+    for (const [code, type] of plant) at[code] = await run((tx) => createLocation(tx, { code, name: code, type }));
+    const guillotine = {
+      code: 'guillotine',
+      name: 'Guillotine',
+      inputLocationId: at['guillotine-in']!,
+      outputLocationId: at['guillotine-out']!,
+      operations: ['cut' as const],
+    };
+    /** A direct insert as the superuser, past the command's checks. */
+    const insert = (code: string, input: string, output: string, operations = '{cut}') =>
+      psql(
+        db,
+        `INSERT INTO production.station (workspace_id, code, name, input_location_id, output_location_id, operations)
+         VALUES ('${workspace}', '${code}', '${code}', '${at[input]}', '${at[output]}', '${operations}')`,
+      );
+    return { run, at, guillotine, insert };
+  }
+
+  it('lists the stations by code, with their locations and operations, and hides them from another workspace', async () => {
+    const { run, at, guillotine } = await plantOnly();
+    const folding = { code: 'folding', name: 'Folding', inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']!, operations: ['fold' as const] };
+    const { stationId } = await run((tx) => createStation(tx, guillotine));
+    const { stationId: foldingId } = await run((tx) => createStation(tx, folding));
+    expect(await run((tx) => listStations(tx))).toEqual([
+      { id: foldingId, ...folding },
+      { id: stationId, ...guillotine },
+    ]);
+
+    const other = await plantOnly();
+    expect(await other.run((tx) => listStations(tx))).toEqual([]);
+    // The same codes are free in another workspace.
+    await other.run((tx) => createStation(tx, other.guillotine));
+    expect(await other.run((tx) => listStations(tx))).toHaveLength(1);
+  });
+
+  it('keeps the operations as a set, in one order, and refuses an empty one', async () => {
+    const { run, guillotine } = await plantOnly();
+    await expect(run((tx) => createStation(tx, { ...guillotine, operations: [] }))).rejects.toMatchObject({ constraint: 'station_operations_check' });
+    await run((tx) => createStation(tx, { ...guillotine, operations: ['fold', 'cut', 'fold'] }));
+    expect((await run((tx) => listStations(tx)))[0]!.operations).toEqual(['cut', 'fold']);
+  });
+
+  it('refuses an unknown location and one of the wrong type', async () => {
+    const { run, at, guillotine } = await plantOnly();
+    const refused = (change: Partial<typeof guillotine>) => refusalOf(run((tx) => createStation(tx, { ...guillotine, ...change })));
+    expect(await refused({ inputLocationId: crypto.randomUUID() })).toBe('location-not-found');
+    expect(await refused({ inputLocationId: at['guillotine-out']! })).toBe('wrong-location-type');
+    expect(await refused({ outputLocationId: at['rack-a1']! })).toBe('wrong-location-type');
+    expect(await run((tx) => listStations(tx))).toEqual([]);
+  });
+
+  it('has the database refuse a code or a location that another station has', async () => {
+    const { run, at, guillotine } = await plantOnly();
+    await run((tx) => createStation(tx, guillotine));
+    const second = { ...guillotine, code: 'second', inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']! };
+    const create = (change: Partial<typeof guillotine>) => run((tx) => createStation(tx, { ...second, ...change }));
+    const unique = (columns: string) => ({ code: '23505', constraint: `station_workspace_id_${columns}_key` });
+    await expect(create({ code: 'guillotine' })).rejects.toMatchObject(unique('code'));
+    await expect(create({ inputLocationId: at['guillotine-in']! })).rejects.toMatchObject(unique('input_location_id'));
+    await expect(create({ outputLocationId: at['guillotine-out']! })).rejects.toMatchObject(unique('output_location_id'));
+    await create({});
+  });
+
+  it('has the database itself refuse a wrong location type, one location as input and output, and a malformed set', async () => {
+    const { run, insert } = await plantOnly();
+    await expect(insert('wrong-input', 'rack-a1', 'guillotine-out')).rejects.toThrow(/violates foreign key constraint/);
+    await expect(insert('wrong-output', 'guillotine-in', 'finished-goods')).rejects.toThrow(/violates foreign key constraint/);
+    await expect(insert('same', 'guillotine-in', 'guillotine-in')).rejects.toThrow(/violates foreign key constraint/);
+    // One station's input can't be another's output either.
+    await insert('guillotine', 'guillotine-in', 'guillotine-out');
+    await expect(insert('crossed', 'folding-in', 'guillotine-in')).rejects.toThrow(/violates foreign key constraint/);
+    for (const operations of ['{}', '{fold,cut}', '{cut,cut}', '{weld}', '{NULL}']) {
+      await expect(insert('folding', 'folding-in', 'folding-out', operations), operations).rejects.toThrow(/station_operations_check/);
+    }
+    expect(await run((tx) => listStations(tx))).toHaveLength(1);
+  });
+});
 
 describe('demo step 5: the cut report', () => {
   it('consumes the 2 sheets once and puts 8 panels, 6 blanks and 1 strip where the balance table says', async () => {
@@ -172,9 +270,21 @@ describe('demo step 5: the cut report', () => {
     expect(await run((tx) => balances(tx))).toEqual(before);
   });
 
-  it('refuses locations of the wrong kind, and an unknown cutting job', async () => {
+  it("refuses an unknown station, one that doesn't cut and one the sheets weren't sent to, and moves nothing", async () => {
+    const { run, report, folding, elsewhere } = await setUp();
+    const otherGuillotine = await elsewhere('cut');
+    const before = await run((tx) => balances(tx));
+    expect(await refusalOf(run((tx) => reportCut(tx, { ...report, stationId: crypto.randomUUID() })))).toBe('station-not-found');
+    expect(await refusalOf(run((tx) => reportCut(tx, { ...report, stationId: folding })))).toBe('operation-not-at-station');
+    expect(await refusalOf(run((tx) => reportCut(tx, { ...report, stationId: otherGuillotine })))).toBe('wrong-station');
+    expect(await run((tx) => balances(tx))).toEqual(before);
+
+    const other = await setUp();
+    expect(await refusalOf(run((tx) => reportCut(tx, { ...report, stationId: other.guillotine })))).toBe('station-not-found'); // another workspace's
+  });
+
+  it('refuses a scrap location of the wrong kind, and an unknown cutting job', async () => {
     const { run, at, report } = await setUp();
-    expect(await refusalOf(run((tx) => reportCut(tx, { ...report, inputLocationId: at['rack-a1']! })))).toBe('wrong-location-type');
     expect(await refusalOf(run((tx) => reportCut(tx, { ...report, scrapLocationId: at['guillotine-out']! })))).toBe('wrong-location-type');
     expect(await refusalOf(run((tx) => reportCut(tx, { ...report, cuttingJobId: crypto.randomUUID() })))).toBe('cutting-job-not-found');
   });
@@ -183,7 +293,7 @@ describe('demo step 5: the cut report', () => {
 /** The cut reported, plus a move helper: request, dispatch and receive a whole transfer. */
 async function afterCut() {
   const context = await setUp();
-  const { run, at, report } = context;
+  const { run, at, report, folding } = context;
   const { partGroups } = await run((tx) => reportCut(tx, report));
   const [panels, blanks] = partGroups as [(typeof partGroups)[number], (typeof partGroups)[number]];
   const move = async (itemId: string, from: string, to: string, quantity: number) => {
@@ -199,7 +309,7 @@ async function afterCut() {
     const where = Object.fromEntries(Object.entries(at).map(([code, id]) => [id, code]));
     return (await run((tx) => balances(tx))).map((b) => `${where[b.locationId]}: ${b.quantity} ${b.unit}`).sort();
   };
-  const fold = { partGroupId: panels.partGroupId, inputLocationId: at['folding-in']!, outputLocationId: at['folding-out']!, quantity: 8 };
+  const fold = { partGroupId: panels.partGroupId, stationId: folding, quantity: 8 };
   return { ...context, panels, blanks, move, table, fold };
 }
 
@@ -235,17 +345,27 @@ describe('demo step 6: moving, folding and placing the parts', () => {
   });
 
   it("folds only a work order whose route folds, each cut group once, whole, and once it has arrived", async () => {
-    const { run, at, panels, blanks, move, fold } = await afterCut();
+    const { run, panels, blanks, move, fold } = await afterCut();
     expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: blanks.partGroupId, quantity: 6 })))).toBe('fold-not-in-route');
     expect(await refusalOf(run((tx) => reportFold(tx, fold)))).toBe('parts-not-at-station');
     await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
     expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, quantity: 7 })))).toBe('report-does-not-match-plan');
-    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, inputLocationId: at['finished-goods']! })))).toBe('wrong-location-type');
     expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: crypto.randomUUID() })))).toBe('part-group-not-found');
 
     const { partGroup } = await run((tx) => reportFold(tx, fold));
     expect(await refusalOf(run((tx) => reportFold(tx, fold)))).toBe('part-group-already-folded');
     expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, partGroupId: partGroup.partGroupId })))).toBe('part-group-not-cut');
+  });
+
+  it("refuses a fold at an unknown station, at the guillotine and at a station the parts haven't reached, and moves nothing", async () => {
+    const { run, panels, move, fold, table, guillotine, elsewhere } = await afterCut();
+    const otherFolding = await elsewhere('fold');
+    await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
+    const before = await table();
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, stationId: crypto.randomUUID() })))).toBe('station-not-found');
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, stationId: guillotine })))).toBe('operation-not-at-station');
+    expect(await refusalOf(run((tx) => reportFold(tx, { ...fold, stationId: otherFolding })))).toBe('parts-not-at-station');
+    expect(await table()).toEqual(before);
   });
 
   it('folds a part group once when two reports race', async () => {
@@ -256,12 +376,14 @@ describe('demo step 6: moving, folding and placing the parts', () => {
   });
 });
 
-/** After the cut, the panels received at folding, and O-101 revision 2 (8 → 6) approved with its exception claimed. */
-async function afterApprovedReduction({ claim = true, receive = true } = {}) {
+/** After the cut, the panels received at folding (or left or put elsewhere), and O-101 revision 2 (8 → 6) approved with its exception claimed. */
+async function afterApprovedReduction({ claim = true, receive = true, partsAt = 'folding-in' } = {}) {
   const context = await afterCut();
   const { run, panels, move } = context;
-  const toFolding = await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8);
-  if (receive) await toFolding.receive();
+  if (partsAt !== 'guillotine-out') {
+    const moved = await move(panels.stockItemId, 'guillotine-out', partsAt, 8);
+    if (receive) await moved.receive();
+  }
   const revision2 = { ...orders[0]!, sourceRevision: '2', items: [{ ...orders[0]!.items[0]!, quantity: 6 }] };
   await run((tx) => importOrders(tx, { sourceSystem: 'fictional-erp', transport: 'api', orders: [revision2] }, { plannedOrderItems }));
   const orderId = (await run((tx) => listOrders(tx))).find((order) => order.sourceOrderId === 'O-101')!.id;
@@ -272,7 +394,7 @@ async function afterApprovedReduction({ claim = true, receive = true } = {}) {
 
 describe('release B: a work order revision mid-production (Mid-Production Change Story)', () => {
   it('proposes 8 → 6, then splits the 8 at folding into 6 that continue and 2 held as surplus, as the balance table says', async () => {
-    const { workspace, run, at, panels, table, fold, exceptionId } = await afterApprovedReduction();
+    const { workspace, run, at, panels, table, fold, exceptionId, guillotine, folding } = await afterApprovedReduction();
     const proposal = await run((tx) => proposeWorkOrderRevision(tx, panels.orderItemId));
     expect(proposal).toMatchObject({
       workOrderId: panels.workOrderId,
@@ -295,8 +417,10 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     const exception = (await run((tx) => getInbox(tx, { role: 'planner' }))).tasks;
     expect(exception.map((task) => task.kind)).toEqual(['surplus-decision']);
     expect(await query(`SELECT state FROM coordination.task WHERE workspace_id = '${workspace}' AND id = '${exceptionId}'`)).toBe('resolved');
-    const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId: at['folding-in']! }));
-    expect(tasks).toEqual([expect.objectContaining({ id: released.acknowledgmentTaskId, kind: 'revision-acknowledgment' })]);
+    const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId: folding }));
+    expect(tasks).toEqual([expect.objectContaining({ id: released.acknowledgmentTaskId, kind: 'revision-acknowledgment', stationId: folding })]);
+    expect((await run((tx) => getInbox(tx, { role: 'operator', stationId: guillotine }))).tasks).toEqual([]);
+    expect(await query(`SELECT payload->>'stationId' FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskCreated' AND payload->>'kind' = 'revision-acknowledgment'`)).toBe(folding);
     expect(tasks[0]!.title).toContain('8 → 6');
 
     // Folding waits for the acknowledgment, then folds the 6 that continue; never the old group or the surplus.
@@ -318,6 +442,27 @@ describe('release B: a work order revision mid-production (Mid-Production Change
       'split cut 2 surplus',
       'fold folded 6',
     ]);
+  });
+
+  it.each(['guillotine-out', 'rack-a1'])('names no station when the parts lie at %s: every operator sees the task, and folding waits for it', async (partsAt) => {
+    const { workspace, run, panels, move, fold, guillotine, folding } = await afterApprovedReduction({ partsAt });
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    expect(await query(`SELECT count(station_id) FROM coordination.task WHERE workspace_id = '${workspace}'`)).toBe('0');
+    expect(await query(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskCreated' AND payload ? 'stationId'`)).toBe('0');
+    for (const stationId of [guillotine, folding]) {
+      const { tasks } = await run((tx) => getInbox(tx, { role: 'operator', stationId }));
+      expect(tasks.map((task) => [task.id, task.stationId])).toEqual([[released.acknowledgmentTaskId, undefined]]);
+      expect(tasks[0]!.title).toContain(`At ${partsAt}, continue with 6`);
+    }
+
+    // Blocked where the parts lie, and still once they reach folding, until someone acknowledges.
+    const continuing = released.split.continuing!;
+    const report = { ...fold, partGroupId: continuing.partGroupId, quantity: 6 };
+    expect(await refusalOf(run((tx) => reportFold(tx, report)))).toBe('revision-not-acknowledged');
+    await (await move(continuing.stockItemId, partsAt, 'folding-in', 6)).receive();
+    expect(await refusalOf(run((tx) => reportFold(tx, report)))).toBe('revision-not-acknowledged');
+    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    expect((await run((tx) => reportFold(tx, report))).partGroup.pieces).toBe(6);
   });
 
   it('refuses a revision it cannot take from unfolded work, or before the exception is claimed, and moves nothing', async () => {
@@ -447,5 +592,69 @@ describe('demo step 7: tracing an order back to its sheets (Lineage)', () => {
     await run((tx) => importOrders(tx, { sourceSystem: 'other-erp', transport: 'api', orders: [orders[0]!] }, { plannedOrderItems }));
     expect(await refusalOf(run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' })))).toBe('order-ambiguous');
     expect((await run((tx) => orderLineage(tx, { sourceOrderId: 'O-101', sourceSystem: 'other-erp' }))).order.sourceSystem).toBe('other-erp');
+  });
+});
+
+describe('the station of a run (Run)', () => {
+  it('is kept on the cut and the fold, with both locations, and in their events; a split has none', async () => {
+    const { workspace, run, at, panels, fold, guillotine, folding } = await afterApprovedReduction();
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6 }));
+    await run((tx) => acknowledgeTask(tx, { taskId: released.acknowledgmentTaskId, role: 'operator' }));
+    await run((tx) => reportFold(tx, { ...fold, partGroupId: released.split.continuing!.partGroupId, quantity: 6 }));
+    expect(
+      (await query(`SELECT concat_ws(' ', operation, coalesce(station_id::text, 'none'), input_location_id, output_location_id) FROM production.run WHERE workspace_id = '${workspace}'`)).split('\n').sort(),
+    ).toEqual([
+      `cut ${guillotine} ${at['guillotine-in']} ${at['guillotine-out']}`,
+      `fold ${folding} ${at['folding-in']} ${at['folding-out']}`,
+      `split none ${at['folding-in']} ${at['folding-in']}`,
+    ]);
+    expect(
+      (await query(`SELECT concat_ws(' ', schema_version, payload->>'operation', payload->>'stationId') FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'ProductionReported'`)).split('\n').sort(),
+    ).toEqual([`3 cut ${guillotine}`, `3 fold ${folding}`]);
+  });
+
+  it('shows reports of every event version in the order timeline', async () => {
+    const { run, report, panels, blanks } = await afterCut();
+    const orderId = (await run((tx) => listOrders(tx))).find((order) => order.sourceOrderId === 'O-101')!.id;
+    const group = { partGroupId: panels.partGroupId, workOrderId: panels.workOrderId, orderItemId: panels.orderItemId };
+    const { cuttingJobId } = report;
+    const runId = crypto.randomUUID();
+    const lotId = crypto.randomUUID();
+    await run((tx) =>
+      recordEvent(tx, event('ProductionReported', 1, { runId, operation: 'cut', cuttingJobId, lotId, sheetsConsumed: 1, partGroups: [{ ...group, pieces: 3 }], scrapStrips: 0 })),
+    );
+    await run((tx) =>
+      recordEvent(tx, event('ProductionReported', 2, { runId, operation: 'fold', cuttingJobId, sourcePartGroupId: blanks.partGroupId, partGroups: [{ ...group, pieces: 4 }] })),
+    );
+    const { entries } = await run((tx) => orderTimeline(tx, orderId));
+    expect(entries.filter((entry) => entry.type === 'ProductionReported').map((entry) => entry.summary)).toEqual(['Cut 8 parts', 'Cut 3 parts', 'Folded 4 parts']);
+  });
+
+  // Last in the file: it reverses and reapplies a migration of the shared database.
+  it('may be missing only on runs from before stations, which stay traceable', async () => {
+    const { workspace, run, panels, move, fold } = await afterCut();
+    await (await move(panels.stockItemId, 'guillotine-out', 'folding-in', 8)).receive();
+    await run((tx) => reportFold(tx, fold));
+    const trace = () => run((tx) => orderLineage(tx, { sourceOrderId: 'O-101' }));
+    const before = await trace();
+
+    // The runs lose their station, as if reported before the migration, which then applies over them.
+    await reverseMigration(db, '20261203160000');
+    await dbmate(db, ['up']);
+    expect(await query(`SELECT count(*) || ' ' || count(station_id) FROM production.run WHERE workspace_id = '${workspace}'`)).toBe('2 0');
+    expect(await trace()).toEqual(before);
+
+    // New rows are checked, past the commands too.
+    const copy = (operation: string, station: string) =>
+      psql(
+        db,
+        `INSERT INTO production.run (workspace_id, operation, cutting_job_id, station_id, input_location_id, output_location_id, source_part_group_id)
+         SELECT workspace_id, '${operation}', gen_random_uuid(), ${station}, input_location_id, output_location_id,
+                ${operation === 'cut' ? 'NULL' : `'${panels.partGroupId}'`}
+         FROM production.run WHERE workspace_id = '${workspace}' AND operation = 'cut'`,
+      );
+    await expect(copy('cut', 'NULL')).rejects.toThrow(/run_station_check/);
+    await expect(copy('fold', 'NULL')).rejects.toThrow(/run_station_check/);
+    await expect(copy('split', `(SELECT id FROM production.station WHERE workspace_id = '${workspace}' AND code = 'folding')`)).rejects.toThrow(/run_station_check/);
   });
 });

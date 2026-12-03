@@ -58,6 +58,8 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     await agent.get('/api/v1/session').expect(200);
     const locations = (await agent.get('/api/v1/ledger/locations').expect(200)).body as { id: string; code: string }[];
     const at = (code: string) => locations.find((location) => location.code === code)!.id;
+    const stations = (await agent.get('/api/v1/production/stations').expect(200)).body as { id: string; code: string }[];
+    const station = (code: string) => stations.find((found) => found.code === code)!.id;
     const codeOf = new Map(locations.map((location) => [location.id, location.code]));
 
     // Piece items get their letter when the cut, the split and the fold make them (S: surplus); any
@@ -180,8 +182,7 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const cut = post('/production/reports', 'cut', {
       operation: 'cut',
       cuttingJobId,
-      inputLocationId: at('guillotine-in'),
-      outputLocationId: at('guillotine-out'),
+      stationId: station('guillotine'),
       scrapLocationId: at('scrap'),
       sheetsConsumed: 2,
       parts: [
@@ -255,8 +256,7 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const foldReport = {
       operation: 'fold',
       partGroupId: revised2.split.continuing.partGroupId,
-      inputLocationId: at('folding-in'),
-      outputLocationId: at('folding-out'),
+      stationId: station('folding'),
       quantity: 6,
     };
     // The supervisor's open tasks, for every role: the exception is resolved by the release, which
@@ -266,6 +266,13 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
         .map((task) => `${task.role} ${task.kind} ${task.state}`)
         .sort();
     expect(await openTasks()).toEqual(['operator revision-acknowledgment open', 'planner surplus-decision open']);
+    // The panels are at folding's input, so the acknowledgment is in folding's inbox and not the guillotine's.
+    const operatorTasks = async (code: string) =>
+      ((await agent.get('/api/v1/coordination/inbox').query({ role: 'operator', stationId: station(code) }).expect(200)).body.tasks as { id: string; stationId?: string }[]).map(
+        (task) => [task.id, task.stationId],
+      );
+    expect(await operatorTasks('folding')).toEqual([[revised2.acknowledgmentTaskId, station('folding')]]);
+    expect(await operatorTasks('guillotine')).toEqual([]);
     expect((await post('/production/reports', 'fold-unacknowledged', foldReport)()).body).toMatchObject({ status: 409, code: 'revision-not-acknowledged' });
     const fold = post('/production/reports', 'fold', foldReport);
     const acknowledged = await step<{ state: string; claimedBy: { name: string } }>(

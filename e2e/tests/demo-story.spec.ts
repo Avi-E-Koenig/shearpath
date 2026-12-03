@@ -9,6 +9,11 @@ const balancesAt = async (page: Page, locationId: string) =>
   );
 const locationIdOf = async (page: Page, code: string) =>
   ((await (await page.request.get('/api/v1/ledger/locations')).json()) as { id: string; code: string }[]).find((l) => l.code === code)!.id;
+const stationIdOf = async (page: Page, code: string) =>
+  ((await (await page.request.get('/api/v1/production/stations')).json()) as { id: string; code: string }[]).find((s) => s.code === code)!.id;
+/** The next production report the page sends. */
+const nextReport = (page: Page) =>
+  page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/v1/production/reports'));
 const lotsOf = async (page: Page) => (await (await page.request.get('/api/v1/inventory/lots')).json()) as { id: string }[];
 
 test('planner, warehouse, operator and supervisor drive the two-order story, with live updates between tabs', async ({ context }) => {
@@ -54,7 +59,14 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(job).toContainText('Reservation: reserved');
   const jobName = ((await job.getByRole('heading').first().textContent()) ?? '').match(/Job (\w+)/)![1]!;
 
-  // The operator's tab, open since before the job existed, lists it live once released.
+  // The operator's tab, open since before the job existed, asks for a station first, then lists the
+  // job. The browser remembers the station, for every tab.
+  await expect(station.getByText("Pick the station you're working at")).toBeVisible();
+  await expect(station.getByLabel('Station', { exact: true })).toHaveValue('');
+  await expect(station.getByRole('region', { name: 'Released jobs' })).toHaveCount(0);
+  await expect(station.getByRole('region', { name: 'Inbox' })).toHaveCount(0);
+  await expect(station.getByRole('button', { name: /^(Job|Report|Acknowledge)/ })).toHaveCount(0);
+  await station.getByLabel('Station', { exact: true }).selectOption('guillotine');
   await expect(station.getByRole('button', { name: `Job ${jobName}` })).toBeVisible();
   await station.close();
 
@@ -68,15 +80,30 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await transfer.first().getByRole('button', { name: 'Receive' }).click();
   await expect(warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-in"]').first()).toBeVisible();
 
-  // Step 5: the operator reports the cut as planned.
+  // Step 5: the operator, at the guillotine, reports the cut as planned. Folding offers no cut.
   const guillotineOut = await locationIdOf(warehouse, 'guillotine-out');
   const outBefore = new Set((await balancesAt(warehouse, guillotineOut)).map((balance) => balance.itemId));
   await planner.getByLabel('Role').selectOption('operator');
+  const stationPicker = planner.getByLabel('Station', { exact: true });
+  await stationPicker.selectOption('guillotine');
+  await planner.reload();
+  await expect(planner.getByTestId('live-status')).toHaveText('live');
+  await planner.getByLabel('Role').selectOption('operator');
+  await expect(stationPicker).toHaveValue('guillotine');
   await planner.getByRole('button', { name: `Job ${jobName}` }).click();
   const machines = planner.getByRole('region', { name: `Job ${jobName} at the machines` });
+  await expect(machines.getByRole('button', { name: /Report cut/ })).toHaveCount(1);
+  await stationPicker.selectOption('folding');
+  await expect(machines.getByRole('button', { name: /Report cut/ })).toHaveCount(0);
+  await stationPicker.selectOption('guillotine');
+  const cutReport = nextReport(planner);
   await machines.getByRole('button', { name: /Report cut/ }).click();
+  expect((await cutReport).postDataJSON()).toMatchObject({ operation: 'cut', stationId: await stationIdOf(planner, 'guillotine') });
   await expect(machines.locator('li[data-state="cut"]')).toHaveCount(2);
+  await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(0);
+  await stationPicker.selectOption('folding');
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(1);
+  await stationPicker.selectOption('guillotine');
 
   // Release B: after the cut, the upstream system sends O-101 revision 2 (8 → 6). It waits for
   // approval beside the order, and the planner's inbox shows the alert live.
@@ -134,9 +161,17 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await expect(openTasks.locator('tr[data-kind="revision-acknowledgment"]')).toContainText(/operator\s*unclaimed\s*\d+ s/);
   await expect(openTasks.locator('tr[data-kind="surplus-decision"]')).toContainText('planner');
 
-  // Folding sees the changed instructions, and Sam acknowledges them before folding the 6.
+  // The guillotine's inbox doesn't show folding's changed instructions. Folding's does, and Sam
+  // acknowledges them before folding the 6.
+  const guillotineId = await stationIdOf(planner, 'guillotine');
+  const guillotineInbox = planner.waitForResponse((response) => response.url().endsWith(`/coordination/inbox?role=operator&stationId=${guillotineId}`) && response.ok());
   await planner.getByLabel('Role').selectOption('operator');
+  await guillotineInbox;
   const notice = planner.getByRole('region', { name: 'Inbox' }).locator('li[data-kind="revision-acknowledgment"]', { hasText: panels });
+  await expect(stationPicker).toHaveValue('guillotine');
+  await expect(planner.getByRole('region', { name: 'Inbox' }).locator('ul, p').first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await stationPicker.selectOption('folding');
   await expect(notice).toContainText(`${panels}: work order revision 2, 8 → 6. At folding-in, continue with 6; hold 2 as surplus.`);
   await planner.getByRole('button', { name: `Job ${jobName}` }).click();
   await expect(machines).toContainText('2 parts, cut · surplus, held for the planner');
@@ -147,7 +182,9 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await notice.getByRole('button', { name: 'Acknowledge' }).click();
   await expect(notice).toHaveCount(0);
   await expect(openTasks.locator('tr[data-kind="revision-acknowledgment"]')).toHaveCount(0);
+  const foldReport = nextReport(planner);
   await machines.getByRole('button', { name: 'Report fold' }).click();
+  expect((await foldReport).postDataJSON()).toMatchObject({ operation: 'fold', stationId: await stationIdOf(planner, 'folding') });
   await expect(machines.locator('li[data-state="folded"]')).toHaveCount(1);
   await expect(machines).toContainText('6 parts, folded');
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(0);
