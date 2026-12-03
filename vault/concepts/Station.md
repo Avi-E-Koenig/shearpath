@@ -10,7 +10,7 @@ updated: 2026-12-03
 
 A machine or work area capable of an operation (Guillotine 1, Laser 1, Folding 1). Each station has one input and one output [[Location]], and the operations it performs (cut, fold). A location belongs to at most one station.
 
-The demo plant has two: the guillotine (cuts) and folding (folds). Clients can list them; production reports still name locations, not a station ([#164](https://github.com/Avi-E-Koenig/shearpath/issues/164)).
+The demo plant has two: the guillotine (cuts) and folding (folds). Clients can list them. A [[Production Report]] names its station, which must perform the operation; the run records the station and keeps both locations. Runs from before stations have none.
 
 ## Station families
 - **Raw-material transformation:** guillotine, saw, laser. Take sheet, bar or other raw stock and create new intermediate output. Input and output may use different units; yield and scrap are recorded explicitly.

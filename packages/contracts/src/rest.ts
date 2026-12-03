@@ -326,8 +326,7 @@ export const ReserveCuttingJobResponse = z.object({ cuttingJobId: Id, reservatio
 export const ReportCutRequest = z.object({
   operation: z.literal('cut'),
   cuttingJobId: Id,
-  inputLocationId: Id,
-  outputLocationId: Id,
+  stationId: Id,
   scrapLocationId: Id,
   sheetsConsumed: z.number().int().positive().max(10_000),
   parts: z.array(z.object({ workOrderId: Id, quantity: z.number().int().positive().max(1_000_000) })).min(1).max(50),
@@ -348,8 +347,7 @@ export const ReportCutResponse = z.object({
 export const ReportFoldRequest = z.object({
   operation: z.literal('fold'),
   partGroupId: Id,
-  inputLocationId: Id,
-  outputLocationId: Id,
+  stationId: Id,
   quantity: z.number().int().positive().max(1_000_000),
 });
 

@@ -27,10 +27,10 @@ export class ProductionController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   /**
-   * The operator reports a run. A cut (demo step 5) consumes the job's sheets once at the station's
-   * input, puts one part group per work order at its output and sends scrap straight to the scrap
-   * location. A fold (step 6) turns a whole cut part group at the folding input into a folded one at
-   * its output.
+   * The operator reports a run at their station, which must perform the operation. A cut (demo step 5)
+   * consumes the job's sheets once at the station's input, puts one part group per work order at its
+   * output and sends scrap straight to the scrap location. A fold (step 6) turns a whole cut part
+   * group at the station's input into a folded one at its output.
    */
   @Post('reports')
   @HttpCode(201)

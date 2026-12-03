@@ -24,6 +24,7 @@ export {
   SurplusDecidedV1,
   ProductionReportedV1,
   ProductionReportedV2,
+  ProductionReportedV3,
   ReservationCancelledV1,
   SolveFailedV1,
   SolveRequestedV1,

@@ -9,6 +9,11 @@ const balancesAt = async (page: Page, locationId: string) =>
   );
 const locationIdOf = async (page: Page, code: string) =>
   ((await (await page.request.get('/api/v1/ledger/locations')).json()) as { id: string; code: string }[]).find((l) => l.code === code)!.id;
+const stationIdOf = async (page: Page, code: string) =>
+  ((await (await page.request.get('/api/v1/production/stations')).json()) as { id: string; code: string }[]).find((s) => s.code === code)!.id;
+/** The next production report the page sends. */
+const nextReport = (page: Page) =>
+  page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/v1/production/reports'));
 const lotsOf = async (page: Page) => (await (await page.request.get('/api/v1/inventory/lots')).json()) as { id: string }[];
 
 test('planner, warehouse, operator and supervisor drive the two-order story, with live updates between tabs', async ({ context }) => {
@@ -74,7 +79,9 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await planner.getByLabel('Role').selectOption('operator');
   await planner.getByRole('button', { name: `Job ${jobName}` }).click();
   const machines = planner.getByRole('region', { name: `Job ${jobName} at the machines` });
+  const cutReport = nextReport(planner);
   await machines.getByRole('button', { name: /Report cut/ }).click();
+  expect((await cutReport).postDataJSON()).toMatchObject({ operation: 'cut', stationId: await stationIdOf(planner, 'guillotine') });
   await expect(machines.locator('li[data-state="cut"]')).toHaveCount(2);
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(1);
 
@@ -147,7 +154,9 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await notice.getByRole('button', { name: 'Acknowledge' }).click();
   await expect(notice).toHaveCount(0);
   await expect(openTasks.locator('tr[data-kind="revision-acknowledgment"]')).toHaveCount(0);
+  const foldReport = nextReport(planner);
   await machines.getByRole('button', { name: 'Report fold' }).click();
+  expect((await foldReport).postDataJSON()).toMatchObject({ operation: 'fold', stationId: await stationIdOf(planner, 'folding') });
   await expect(machines.locator('li[data-state="folded"]')).toHaveCount(1);
   await expect(machines).toContainText('6 parts, folded');
   await expect(machines.getByRole('button', { name: 'Report fold' })).toHaveCount(0);
