@@ -18,6 +18,8 @@ import {
   signIn,
   usernameTaken,
   verifyPassword,
+  deleteAccount,
+  disableAccount,
 } from '../../src/index.ts';
 
 // The Auth context against PostgreSQL (ADR 0020, ADR 0022): accounts, memberships, sessions and the
@@ -360,13 +362,33 @@ describe('shearpath_auth and shearpath_app (ADR 0020)', () => {
   });
 
   it('lets shearpath_auth reach the auth schema and no business table', async () => {
-    const grants = await psql(db, `SELECT DISTINCT table_schema || '.' || table_name FROM information_schema.role_table_grants WHERE grantee = 'shearpath_auth' ORDER BY 1`);
-    // And which migrations are applied, for the api's startup check (ADR 0019): not a business table.
-    expect(grants.trim().split('\n')).toEqual(['auth.account', 'auth.attempt', 'auth.membership', 'auth.session', 'public.schema_migrations']);
+    const grants = await psql(db, `SELECT DISTINCT table_schema || '.' || table_name || ' ' || privilege_type FROM information_schema.role_table_grants WHERE grantee = 'shearpath_auth' AND table_schema <> 'auth' ORDER BY 1`);
+    // Which migrations are applied, for the api's startup check (ADR 0019), and recording the
+    // administrators' changes in the outbox (#184): no business table, and nothing to read there.
+    expect(grants.trim().split('\n')).toEqual(['platform.outbox_event INSERT', 'public.schema_migrations SELECT']);
     await expect(openDatabase(await databaseConfig(db, 'shearpath_auth')).then((pool) => pool.end())).resolves.toBeUndefined();
     for (const table of ['platform.workspace', 'platform.outbox_event', 'inventory.lot', 'ledger.stock_line', 'ordering."order"', 'production.station']) {
       await expect(auth.query({ text: `select 1 from ${table} limit 1`, values: [] })).rejects.toThrow(/permission denied/);
     }
+  });
+
+  it('records outbox events only in the workspace its transaction is scoped to (#184)', async () => {
+    const [one, two] = [await scratch.workspace(db), await scratch.workspace(db)];
+    const insert = (workspace: string | null) =>
+      auth.transaction('read committed', async (tx) => {
+        await tx.query(sql`select set_config('app.workspace_id', ${one}, true)`);
+        await tx.query(
+          workspace === null
+            ? sql`insert into platform.outbox_event (type, schema_version, payload) values ('MemberRemoved', 1, '{}')`
+            : sql`insert into platform.outbox_event (workspace_id, type, schema_version, payload) values (${workspace}, 'MemberRemoved', 1, '{}')`,
+        );
+      });
+    await insert(null);
+    await insert(one);
+    await expect(insert(two)).rejects.toThrow(/row-level security/);
+    await expect(auth.query(sql`insert into platform.outbox_event (type, schema_version, payload) values ('MemberRemoved', 1, '{}')`)).rejects.toThrow();
+    expect(await count(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${one}'`)).toBe(2);
+    expect(await count(`SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${two}'`)).toBe(0);
   });
 
   it('sees every workspace’s sessions and memberships, which it needs before knowing the workspace', async () => {
@@ -388,5 +410,63 @@ describe('shearpath_auth and shearpath_app (ADR 0020)', () => {
     ).rejects.toThrow(/permission denied/);
     expect(await count(`SELECT count(*) FROM information_schema.role_table_grants WHERE grantee = 'shearpath_app' AND table_schema = 'auth'`)).toBe(0);
     expect(await count(`SELECT count(*) FROM information_schema.column_privileges WHERE grantee = 'shearpath_app' AND table_schema = 'auth'`)).toBe(0);
+  });
+});
+
+describe('host commands on an account (#184)', () => {
+  const events = async (type: string, accountId: string) =>
+    (await psql(db, `SELECT workspace_id FROM platform.outbox_event WHERE type = '${type}' AND payload->>'accountId' = '${accountId}' ORDER BY workspace_id`)).trim().split('\n').filter(Boolean);
+
+  it('disables an account everywhere: no sign-in, every session ended, an event in each workspace; again changes nothing', async () => {
+    const [one, two] = [await scratch.workspace(db), await scratch.workspace(db)];
+    const username = fresh('host-disable');
+    const { accountId } = await account(username);
+    await addMembership(auth, { accountId, workspaceId: one, roles: ['administrator'] });
+    await addMembership(auth, { accountId, workspaceId: two, roles: ['planner'] });
+    const sessions = [await openSession(auth, { workspaceId: one, sharedDevice: false, userId: accountId }), await openSession(auth, { workspaceId: two, sharedDevice: false, userId: accountId })];
+
+    const disabled = await disableAccount(auth, username.toUpperCase());
+    expect(disabled).toMatchObject({ accountId, workspaces: [one, two].sort(), withoutAdministrator: [one] });
+    expect(disabled.revoked).toHaveLength(2);
+    for (const token of sessions) expect(await resolveSession(auth, token, { maxAgeMs: 3_600_000, idleMs: 900_000 })).toBeUndefined();
+    expect(await refusalOf(signIn(auth, { username, password: 'correct horse battery staple', sharedDevice: false }))).toBe('account-disabled');
+    expect(await events('AccountDisabled', accountId)).toEqual([one, two].sort());
+    expect(await count(`SELECT count(*) FROM auth.membership WHERE account_id = '${accountId}'`)).toBe(2);
+
+    expect((await disableAccount(auth, username)).revoked).toEqual([]);
+    expect(await events('AccountDisabled', accountId)).toHaveLength(2);
+    expect(await refusalOf(disableAccount(auth, 'no-such-account'))).toBe('account-not-found');
+  });
+
+  it('deletes an account, its memberships and sessions, with an event in each workspace; history keeps its id', async () => {
+    const [one, two] = [await scratch.workspace(db), await scratch.workspace(db)];
+    const username = fresh('host-delete');
+    const { accountId } = await account(username);
+    await addMembership(auth, { accountId, workspaceId: one, roles: ['planner'] });
+    await addMembership(auth, { accountId, workspaceId: two, roles: ['operator'] });
+    await openSession(auth, { workspaceId: one, sharedDevice: false, userId: accountId });
+
+    const deleted = await deleteAccount(auth, username);
+    expect(deleted).toMatchObject({ accountId, workspaces: [one, two].sort(), withoutAdministrator: [] });
+    expect(deleted.revoked).toHaveLength(1);
+    for (const table of ['auth.account WHERE id', 'auth.membership WHERE account_id', 'auth.session WHERE user_id']) {
+      expect(await count(`SELECT count(*) FROM ${table} = '${accountId}'`)).toBe(0);
+    }
+    expect(await events('AccountDeleted', accountId)).toEqual([one, two].sort());
+    expect(await usernameTaken(auth, username)).toBe(false);
+  });
+
+  it('refuses to delete the last administrator able to sign in, but not one already disabled', async () => {
+    const workspace = await scratch.workspace(db);
+    const username = fresh('host-last');
+    const { accountId } = await account(username);
+    await addMembership(auth, { accountId, workspaceId: workspace, roles: ['administrator'] });
+    expect(await refusalOf(deleteAccount(auth, username))).toBe('last-administrator');
+    expect(await count(`SELECT count(*) FROM auth.account WHERE id = '${accountId}'`)).toBe(1);
+    expect(await events('AccountDeleted', accountId)).toEqual([]);
+
+    await disableAccount(auth, username);
+    await deleteAccount(auth, username);
+    expect(await count(`SELECT count(*) FROM auth.account WHERE id = '${accountId}'`)).toBe(0);
   });
 });

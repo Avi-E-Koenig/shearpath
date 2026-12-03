@@ -1,4 +1,4 @@
-# Accounts: the first administrator
+# Accounts: the first administrator, members, and host commands
 
 Creates a workspace with real data and its first administrator ([ADR 0022](../adr/0022-self-hosted-accounts-and-sessions.md)). An environment never gets an account any other way until an administrator makes more. Works in every environment, prod included; the workspace is not fictional, so `db:reset` never retires it.
 
@@ -36,3 +36,25 @@ Running it again with a new username adds a further workspace with its own admin
 ## Signing in
 
 The administrator signs in on the web app's sign-in page, which the app shows out of demo mode (prod) to anyone without a live session. Staging and local runs are in demo mode, where accounts can still sign in through `POST /api/v1/session/sign-in`. "This is a shared device" is ticked by default: such a session ends after `SESSION_IDLE_MINUTES` (15) unused. Every session ends `SESSION_MAX_AGE_HOURS` (12) after sign-in. An account in several workspaces picks one after the password, and switches between them from the header without typing it again. An account given a temporary password must choose its own before anything else. Changing a password signs the account out everywhere else.
+
+## Managing members (#184)
+
+A workspace's administrator manages its members through the administrator-only endpoints under `/api/v1/admin/members` (the web view comes with #185): list them, create an account with a temporary password, add an existing account by username, change roles, remove a member, and reset a password. They reach only the workspace they are signed in to.
+
+- A temporary password is shown once, in the response that creates the account or resets the password. Hand it to the person; they must choose their own at their next sign-in. Only its hash is kept.
+- A role change or removal ends the member's sessions in that workspace at once. A reset ends every session of the account.
+- A password reset is refused (`403 account-in-other-workspaces`) for an account that also belongs to a workspace the administrator doesn't administer.
+- A workspace always keeps an administrator able to sign in: demoting or removing the last one is refused (`409 last-administrator`). Make someone else administrator first.
+
+## Disabling or deleting an account (host commands)
+
+On the host of the environment:
+
+```bash
+pnpm auth:account staging disable --username ada.admin   # everywhere, at once
+pnpm auth:account staging delete --username ada.admin    # asks for the username again on the terminal
+```
+
+- **Disable** stops the account in every workspace: it can't sign in, and every session ends. Open live connections drop at the api's next live-session check (`LIVE_SESSION_CHECK_SECONDS`, 30). Its memberships stay. It is never refused, so a compromised administrator can always be stopped; it warns when that leaves a workspace with no administrator able to sign in. There is no command to enable it again yet.
+- **Delete** removes the account, its memberships and its sessions. What it did stays in history under its user id. It is refused if the account is a workspace's last administrator able to sign in: disable it instead, or have another administrator first.
+- Each records an event in every workspace the account belonged to.

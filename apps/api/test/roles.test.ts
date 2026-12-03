@@ -56,6 +56,13 @@ const TABLE: Record<string, string[] | 'no role'> = {
   // Operator: production reports and acknowledging changed instructions.
   'POST /api/v1/production/reports': ['operator'],
   'POST /api/v1/coordination/tasks/{id}/acknowledge': ['operator'],
+  // Administrator only: their own workspace's members (#184).
+  'GET /api/v1/admin/members': ['administrator'],
+  'POST /api/v1/admin/members': ['administrator'],
+  'POST /api/v1/admin/members/existing': ['administrator'],
+  'PUT /api/v1/admin/members/{accountId}/roles': ['administrator'],
+  'DELETE /api/v1/admin/members/{accountId}': ['administrator'],
+  'POST /api/v1/admin/members/{accountId}/password-reset': ['administrator'],
   // Claiming: only in the task's own role (checked by Coordination); the supervisor only reads.
   'POST /api/v1/coordination/tasks/{id}/claim': ['planner', 'warehouse', 'operator'],
 };

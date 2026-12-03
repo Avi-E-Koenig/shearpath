@@ -47,6 +47,52 @@ export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
 export const SwitchWorkspaceRequest = z.object({ workspaceId: Id });
 export type SwitchWorkspaceRequest = z.infer<typeof SwitchWorkspaceRequest>;
 
+// The administrator's view of the workspace's members (#184).
+
+/** One or more roles, each once. */
+const MemberRoles = z.array(Role).min(1).max(5);
+
+/** A member of the administrator's workspace: the account, and its roles there. */
+export const Member = z.object({
+  accountId: Id,
+  username: z.string(),
+  displayName: z.string(),
+  roles: z.array(Role),
+  /** Their password is temporary: they must change it at their next sign-in. */
+  mustChangePassword: z.boolean(),
+  /** A host command disabled the account everywhere: it can't sign in. */
+  disabled: z.boolean(),
+  addedAt: z.string(),
+});
+export type Member = z.infer<typeof Member>;
+
+export const MemberList = z.object({ members: z.array(Member) });
+export type MemberList = z.infer<typeof MemberList>;
+
+/** POST /admin/members: a new account, with a temporary password the server chooses. */
+export const CreateMemberRequest = z.object({ username: z.string().max(200), displayName: z.string().max(200), roles: MemberRoles });
+export type CreateMemberRequest = z.infer<typeof CreateMemberRequest>;
+
+/** POST /admin/members/existing: an account that already exists, by username. */
+export const AddMemberRequest = z.object({ username: z.string().max(200), roles: MemberRoles });
+export type AddMemberRequest = z.infer<typeof AddMemberRequest>;
+
+/** PUT /admin/members/{accountId}/roles: the member's roles in the workspace, all of them. */
+export const ChangeRolesRequest = z.object({ roles: MemberRoles });
+export type ChangeRolesRequest = z.infer<typeof ChangeRolesRequest>;
+
+/**
+ * A temporary password, shown this once: the server keeps only its hash. The person must change it
+ * at their next sign-in.
+ */
+const TemporaryPassword = z.string();
+
+export const CreatedMember = z.object({ member: Member, temporaryPassword: TemporaryPassword });
+export type CreatedMember = z.infer<typeof CreatedMember>;
+
+export const PasswordReset = z.object({ temporaryPassword: TemporaryPassword });
+export type PasswordReset = z.infer<typeof PasswordReset>;
+
 export const LocationType = z.enum([
   'warehouse',
   'station_input',

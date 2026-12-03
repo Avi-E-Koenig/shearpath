@@ -245,6 +245,38 @@ export const ProductionReportedV3 = z.discriminatedUnion('operation', [
  */
 export const WorkspaceRetiredV1 = z.object({ replacedBy: Id });
 
+// Members, as the workspace's administrator manages them (#184). Recorded in the workspace, with the
+// administrator as actor. Never a password or its hash.
+
+/** The administrator who made a change: their account's id and display name. */
+const AdministratorV1 = z.object({ role: z.literal('administrator'), name: z.string().min(1), userId: Id });
+const MemberRoles = z.array(z.enum(['planner', 'warehouse', 'operator', 'supervisor', 'administrator'])).min(1);
+
+/** An account became a member: a new one with a temporary password, or an existing one by username. */
+export const MemberAddedV1 = z.object({
+  accountId: Id,
+  username: z.string().min(1),
+  displayName: z.string().min(1),
+  roles: MemberRoles,
+  newAccount: z.boolean(),
+  by: AdministratorV1,
+});
+
+/** A member's roles in the workspace changed. */
+export const MemberRolesChangedV1 = z.object({ accountId: Id, roles: MemberRoles, previousRoles: MemberRoles, by: AdministratorV1 });
+
+/** A member was removed from the workspace; the account itself remains. */
+export const MemberRemovedV1 = z.object({ accountId: Id, by: AdministratorV1 });
+
+/** A member's password was reset to a temporary one, which they must change at their next sign-in. */
+export const MemberPasswordResetV1 = z.object({ accountId: Id, by: AdministratorV1 });
+
+/** A host command disabled the account everywhere: recorded in each workspace it was a member of. */
+export const AccountDisabledV1 = z.object({ accountId: Id });
+
+/** A host command deleted the account: recorded in each workspace it was a member of. */
+export const AccountDeletedV1 = z.object({ accountId: Id });
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -272,6 +304,12 @@ export const eventSchemas = {
   SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2, 3: ProductionReportedV3 },
   WorkspaceRetired: { 1: WorkspaceRetiredV1 },
+  MemberAdded: { 1: MemberAddedV1 },
+  MemberRolesChanged: { 1: MemberRolesChangedV1 },
+  MemberRemoved: { 1: MemberRemovedV1 },
+  MemberPasswordReset: { 1: MemberPasswordResetV1 },
+  AccountDisabled: { 1: AccountDisabledV1 },
+  AccountDeleted: { 1: AccountDeletedV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;

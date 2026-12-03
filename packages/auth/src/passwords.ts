@@ -18,6 +18,12 @@ export function checkPassword(password: string, username: string): void {
   if (password.toLowerCase() === username.toLowerCase()) refuse(422, 'password-is-username', 'a password may not be the username');
 }
 
+/**
+ * A temporary password the server chooses (#184): 20 random URL-safe characters, 120 bits. Shown
+ * once to the administrator, kept only as its hash, and changed by its owner at their next sign-in.
+ */
+export const temporaryPassword = (): string => randomBytes(15).toString('base64url');
+
 // OWASP's argon2id minimum: 19 MiB, 2 passes, 1 lane. Each hash records them, so they can be raised later.
 const PARAMS = { memory: 19_456, passes: 2, parallelism: 1, tagLength: 32 };
 const derive = promisify(argon2);
