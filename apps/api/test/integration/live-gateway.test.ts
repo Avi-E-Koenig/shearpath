@@ -144,6 +144,19 @@ describe('subscribing', () => {
     expect(await subscribe({ topic: 'everything', cursor: 0, role: 'supervisor' } as SubscribeRequest)).toEqual({ outcome: 'invalid' });
   });
 
+  it("refuses a topic in a role the session doesn't hold", async () => {
+    // A signed-in user's session, before memberships exist, holds no role (ADR 0022).
+    const token = await openSession(appPool, { workspaceId: workspace, sharedDevice: false, userId: randomUUID() });
+    const { connected, subscribe } = browser(token);
+    await connected;
+    expect(await subscribe({ topic: 'stock', cursor: 0, role: 'warehouse' })).toEqual({ outcome: 'forbidden' });
+    expect(await subscribe({ topic: 'workspace', role: 'planner' })).toEqual({ outcome: 'forbidden' });
+    // The same subscribes in a demo session, which holds all four.
+    const demo = browser();
+    await demo.connected;
+    expect(await demo.subscribe({ topic: 'workspace', role: 'planner' })).toMatchObject({ outcome: 'requery' });
+  });
+
   it('replays the topic after the cursor up to the boundary, in its workspace only, then delivers live above it', async () => {
     const start = await highest();
     await record(workspace, 2);

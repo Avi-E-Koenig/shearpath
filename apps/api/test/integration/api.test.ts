@@ -5,13 +5,14 @@ import { reserve } from '@shearpath/inventory';
 import { listCuttingProfiles } from '@shearpath/planning';
 import { createStation, listStations } from '@shearpath/production';
 import { createLocation, listLocations } from '@shearpath/stock-ledger';
-import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
+import { createWorkspace, type Database, inUnitOfWork, openSession, WorkspaceId } from '@shearpath/platform';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
 import { DATABASE } from '../../src/database.ts';
 import { DEMO_LOCATIONS, seedDemoPlant } from '../../src/seed/demo-plant.ts';
+import { actingAgent } from './acting-agent.ts';
 
 // The REST API end to end (ADR 0012): sessions, the Idempotency-Key, problem details and the
 // zod contracts, against a migrated scratch database as shearpath_app.
@@ -49,7 +50,7 @@ const tokenOf = (response: request.Response) => setCookie(response)!.split(';')[
 
 /** A visitor: a cookie jar that has joined the demo through GET /session. */
 async function visitor() {
-  const agent = request.agent(app.getHttpServer());
+  const agent = actingAgent(app);
   const session = await agent.get('/api/v1/session').expect(200);
   const locations = await agent.get('/api/v1/ledger/locations').expect(200);
   const at = (code: string) => (locations.body as { id: string; code: string }[]).find((l) => l.code === code)!.id;
@@ -161,6 +162,65 @@ describe("state-changing requests from another site's page", () => {
   it('lets reads through whatever their Origin', async () => {
     const { agent } = await visitor();
     await agent.get('/api/v1/inventory/lots').set('Origin', 'http://other.example').expect(200);
+  });
+});
+
+describe('the acting role (ADR 0022, #176 role table)', () => {
+  const lots = (agent: Awaited<ReturnType<typeof visitor>>['agent'], role?: string) => {
+    const sent = agent.get('/api/v1/inventory/lots');
+    return role === undefined ? sent.unset('Acting-Role') : sent.set('Acting-Role', role);
+  };
+
+  it('refuses a request that names no role, or no known role: 403 role-required', async () => {
+    const { agent } = await visitor();
+    expect((await lots(agent).expect(403)).body).toMatchObject({ status: 403, code: 'role-required', type: '/problems/role-required' });
+    expect((await lots(agent, 'foreman').expect(403)).body.code).toBe('role-required');
+    expect((await lots(agent, 'Planner').expect(403)).body.code).toBe('role-required');
+  });
+
+  it("refuses a role the session doesn't hold: a demo session holds the four business roles, not the administrator", async () => {
+    const { agent } = await visitor();
+    for (const role of ['planner', 'warehouse', 'operator', 'supervisor']) await lots(agent, role).expect(200);
+    expect((await lots(agent, 'administrator').expect(403)).body.code).toBe('role-not-held');
+  });
+
+  it("refuses every role to a session that holds none: a signed-in user's, before memberships exist", async () => {
+    const { workspaceId } = await visitor();
+    const token = await openSession(pool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId: randomUUID() });
+    const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', `shearpath_session=${token}`).set('Acting-Role', 'planner').expect(403);
+    expect(response.body.code).toBe('role-not-held');
+  });
+
+  it("refuses a role the endpoint doesn't allow: 403 role-not-allowed, with nothing recorded", async () => {
+    const { agent, at } = await visitor();
+    const intakeAs = (role: string, key: string) =>
+      agent.post('/api/v1/inventory/lots').set('Acting-Role', role).set('Idempotency-Key', key).send(intake(at('rack-a1')));
+    for (const role of ['planner', 'operator', 'supervisor']) {
+      const refused = await intakeAs(role, `intake-as-${role}`).expect(403);
+      expect(refused.body).toMatchObject({ code: 'role-not-allowed', detail: `the ${role} may not do this; only warehouse` });
+    }
+    expect(await psql(db, "SELECT count(*) FROM platform.idempotency_key WHERE key LIKE 'intake-as-%'")).toMatch(/^0/);
+    const imported = await agent.post('/api/v1/ordering/imports').set('Acting-Role', 'warehouse').set('Idempotency-Key', 'import-as-warehouse').send({ sourceSystem: 'fictional-erp', orders: [] });
+    expect(imported.status).toBe(403);
+    // The supervisor reads everything and changes nothing: not even a claim.
+    const claimed = await agent.post(`/api/v1/coordination/tasks/${randomUUID()}/claim`).set('Acting-Role', 'supervisor').set('Idempotency-Key', 'claim-as-supervisor');
+    expect(claimed.body.code).toBe('role-not-allowed');
+  });
+
+  it("gives a role only its own inbox", async () => {
+    const { agent } = await visitor();
+    await agent.get('/api/v1/coordination/inbox').set('Acting-Role', 'planner').query({ role: 'planner' }).expect(200);
+    const other = await agent.get('/api/v1/coordination/inbox').set('Acting-Role', 'planner').query({ role: 'operator' }).expect(403);
+    expect(other.body).toMatchObject({ code: 'role-not-allowed', detail: "the planner may read only its own inbox, not the operator's" });
+  });
+
+  it('checks the session and workspace before the role, so a visitor is still sent to rejoin', async () => {
+    const { agent } = await visitor();
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Acting-Role', 'administrator').expect(400);
+    const { workspaceId } = await visitor();
+    await psql(db, `UPDATE platform.workspace SET retired_at = now() WHERE id = '${workspaceId}'`);
+    expect((await lots(agent, 'administrator').expect(409)).body.code).toBe('workspace-retired');
+    await seedDemoPlant(pool);
   });
 });
 

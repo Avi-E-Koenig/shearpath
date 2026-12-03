@@ -15,7 +15,7 @@ import {
   Reservation,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { InWorkspace, Workspace } from '../http/workspace.ts';
+import { ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Inventory's REST surface: one thin layer over the package's commands and queries (ADR 0017). */
 @ApiTags('inventory')
@@ -26,6 +26,7 @@ export class InventoryController {
 
   /** Demo step 1: intake of raw sheets as a new lot at a warehouse location. */
   @Post('lots')
+  @Roles('warehouse')
   @HttpCode(201)
   @IdempotentCommand()
   @ApiCreatedResponse({ type: RecordIntakeResponse })
@@ -44,6 +45,7 @@ export class InventoryController {
    * dispatches. The reservation becomes issued; it is issued whole or not at all.
    */
   @Post('reservations/:id/issue')
+  @Roles('warehouse')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: IssueReservationResponse })
@@ -61,6 +63,7 @@ export class InventoryController {
   }
 
   @Get('reservations/:id')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: Reservation })
   @ApiProblems(404)
   @ZodSerializerDto(Reservation)
@@ -73,6 +76,7 @@ export class InventoryController {
   }
 
   @Get('lots')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: LotList })
   @ZodSerializerDto(LotList)
   lots(@Workspace() workspaceId: WorkspaceId): Promise<LotList> {

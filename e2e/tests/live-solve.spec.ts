@@ -9,12 +9,14 @@ import { expect, type APIRequestContext, test } from '@playwright/test';
 test('a live re-solve of the two-order demo job produces a solver candidate', { tag: '@live' }, async ({ request }) => {
   test.setTimeout(120_000);
   const id = randomUUID();
+  // Each request names the role it acts in (ADR 0022): intake is the warehouse's, the rest the planner's.
   const post = async (path: string, data: object, status: number) => {
-    const response = await request.post(`/api/v1${path}`, { data, headers: { 'Idempotency-Key': `${path}-${id}` } });
+    const role = path.startsWith('/inventory/') ? 'warehouse' : 'planner';
+    const response = await request.post(`/api/v1${path}`, { data, headers: { 'Idempotency-Key': `${path}-${id}`, 'Acting-Role': role } });
     expect(response.status(), await response.text()).toBe(status);
     return response.json();
   };
-  const get = async (path: string, api: APIRequestContext = request) => (await api.get(`/api/v1${path}`)).json();
+  const get = async (path: string, api: APIRequestContext = request) => (await api.get(`/api/v1${path}`, { headers: { 'Acting-Role': 'planner' } })).json();
 
   await get('/session');
   const locations = (await get('/ledger/locations')) as { id: string; code: string }[];

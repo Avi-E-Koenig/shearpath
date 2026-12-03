@@ -4,6 +4,18 @@
 
 const BASE = '/api/v1';
 
+/**
+ * The role every request acts in (ADR 0022), sent in the Acting-Role header: the role switch's
+ * choice. A demo session holds all four, so the server refuses only what the role may not do.
+ */
+let actingRole: string | undefined;
+
+export function actAs(role: string) {
+  actingRole = role;
+}
+
+const roleHeader = (): Record<string, string> => (actingRole ? { 'Acting-Role': actingRole } : {});
+
 /** A refusal or failure as problem details: shown to the person as `detail`. */
 export class ApiError extends Error {
   constructor(
@@ -26,14 +38,14 @@ async function parse<T>(response: Response): Promise<T> {
 }
 
 export async function get<T>(path: string): Promise<T> {
-  return parse<T>(await fetch(`${BASE}${path}`, { credentials: 'same-origin' }));
+  return parse<T>(await fetch(`${BASE}${path}`, { credentials: 'same-origin', headers: roleHeader() }));
 }
 
 export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), ...roleHeader() },
     body: JSON.stringify(body),
   });
   return parse<T>(response);

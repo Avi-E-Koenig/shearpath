@@ -17,7 +17,7 @@ import {
   TransferList,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { InWorkspace, Workspace } from '../http/workspace.ts';
+import { ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** The stock ledger: locations, balances, and two-sided transfers (ADR 0003). */
 @ApiTags('ledger')
@@ -27,6 +27,7 @@ export class LedgerController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   @Get('locations')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: LocationList })
   @ZodSerializerDto(LocationList)
   locations(@Workspace() workspaceId: WorkspaceId): Promise<LocationList> {
@@ -34,6 +35,7 @@ export class LedgerController {
   }
 
   @Get('balances')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: BalanceList })
   @ZodSerializerDto(BalanceList)
   balances(@Workspace() workspaceId: WorkspaceId): Promise<BalanceList> {
@@ -41,6 +43,7 @@ export class LedgerController {
   }
 
   @Get('transfers')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: TransferList })
   @ZodSerializerDto(TransferList)
   transfers(@Workspace() workspaceId: WorkspaceId): Promise<TransferList> {
@@ -49,6 +52,7 @@ export class LedgerController {
 
   /** A requested move between two locations; nothing moves until it is dispatched. */
   @Post('transfers')
+  @Roles('warehouse')
   @HttpCode(201)
   @IdempotentCommand()
   @ApiCreatedResponse({ type: RequestTransferResponse })
@@ -64,6 +68,7 @@ export class LedgerController {
 
   /** The dispatcher's confirmation: the whole quantity moves to in transit. Lots go through issue instead. */
   @Post('transfers/:id/dispatch')
+  @Roles('warehouse')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: Transfer })
@@ -79,6 +84,7 @@ export class LedgerController {
 
   /** The receiver's confirmation of what arrived; a short receipt leaves the rest in transit. */
   @Post('transfers/:id/receive')
+  @Roles('warehouse', 'operator')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: ReceiveTransferResponse })

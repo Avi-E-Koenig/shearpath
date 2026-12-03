@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// The demo shell: the role switch picks the view and the live topics (ADR 0007: presentation, not
-// security). The session pins the workspace cookie before anything else, live updates included.
+// The demo shell: the role switch picks the view, the live topics and the role every request acts in
+// (ADR 0007, ADR 0022). The session comes before anything else, live updates included.
 import type { DemoRole } from '@shearpath/contracts';
 import { onMounted, ref, watch } from 'vue';
-import { startSession } from './api.ts';
+import { actAs, startSession } from './api.ts';
 import { followWorkspace, lastLiveSeq, liveStatus, setLiveRole, startLive } from './live/use-live.ts';
 import { loadLocations, loadStations } from './plant.ts';
 import OperatorView from './views/OperatorView.vue';
@@ -16,7 +16,12 @@ const role = ref<DemoRole>('planner');
 const api = ref<'checking' | 'ok' | 'unavailable'>('checking');
 const ready = ref(false);
 
-watch(role, (next) => setLiveRole(next));
+// Before the next view mounts and asks for its data in the new role.
+watch(role, (next) => {
+  actAs(next);
+  setLiveRole(next);
+});
+actAs(role.value);
 
 /** The workspace and the plant first, then the views and live updates; tried again until it works. */
 async function start(failures = 0): Promise<void> {

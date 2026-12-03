@@ -35,3 +35,27 @@ export class CrossOrigin extends Error {
     this.name = 'CrossOrigin';
   }
 }
+
+/** No Acting-Role header, or one that names no role. */
+export class RoleRequired extends Error {
+  constructor() {
+    super('every request names the role it acts in, in the Acting-Role header');
+    this.name = 'RoleRequired';
+  }
+}
+
+/** The acting role isn't one the session holds. */
+export class RoleNotHeld extends Error {
+  constructor(role: string) {
+    super(`this session doesn't hold the ${role} role`);
+    this.name = 'RoleNotHeld';
+  }
+}
+
+/** The acting role may not call this endpoint, or not with what it asked for. */
+export class RoleNotAllowed extends Error {
+  constructor(detail: string) {
+    super(detail);
+    this.name = 'RoleNotAllowed';
+  }
+}

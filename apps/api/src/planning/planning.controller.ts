@@ -32,7 +32,7 @@ import {
   ReserveCuttingJobResponse,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { InWorkspace, Workspace } from '../http/workspace.ts';
+import { ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Planning's REST surface: one thin layer over the package's commands and queries (ADR 0017). */
 @ApiTags('planning')
@@ -44,6 +44,7 @@ export class PlanningController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   @Get('cutting-profiles')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: CuttingProfileList })
   @ZodSerializerDto(CuttingProfileList)
   profiles(@Workspace() workspaceId: WorkspaceId): Promise<CuttingProfileList> {
@@ -55,6 +56,7 @@ export class PlanningController {
    * work order; the precomputed demo layout becomes a candidate when it fits the job.
    */
   @Post('cutting-jobs')
+  @Roles('planner')
   @HttpCode(201)
   @IdempotentCommand()
   @ApiCreatedResponse({ type: CreateCuttingJobResponse })
@@ -69,6 +71,7 @@ export class PlanningController {
   }
 
   @Get('cutting-jobs')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: CuttingJobList })
   @ZodSerializerDto(CuttingJobList)
   jobs(@Workspace() workspaceId: WorkspaceId): Promise<CuttingJobList> {
@@ -76,6 +79,7 @@ export class PlanningController {
   }
 
   @Get('cutting-jobs/:id')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: CuttingJob })
   @ApiProblems(404)
   @ZodSerializerDto(CuttingJob)
@@ -88,6 +92,7 @@ export class PlanningController {
    * ADR 0010). The api never runs the solver; LayoutCandidateReady or SolveFailed follows.
    */
   @Post('cutting-jobs/:id/solve')
+  @Roles('planner')
   @HttpCode(202)
   @IdempotentCommand()
   @ApiAcceptedResponse({ type: RequestSolveResponse })
@@ -109,6 +114,7 @@ export class PlanningController {
    * awaits one, and the response says why. A repeat of the request retries the reservation.
    */
   @Post('cutting-jobs/:id/release')
+  @Roles('planner')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: ReleaseCuttingJobResponse })
@@ -144,6 +150,7 @@ export class PlanningController {
    * job's own state already makes a repeat harmless.
    */
   @Post('cutting-jobs/:id/reserve')
+  @Roles('planner')
   @HttpCode(200)
   @ApiOkResponse({ type: ReserveCuttingJobResponse })
   @ApiProblems(404, 409)
@@ -162,6 +169,7 @@ export class PlanningController {
    * as surplus. For the planner to confirm (Work Order Revision).
    */
   @Get('work-order-revisions/proposal')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: WorkOrderRevisionProposal })
   @ApiProblems(404, 409)
   @ZodSerializerDto(WorkOrderRevisionProposal)
@@ -175,6 +183,7 @@ export class PlanningController {
    * more, and the surplus waits for the planner's decision.
    */
   @Post('work-order-revisions')
+  @Roles('planner')
   @HttpCode(201)
   @IdempotentCommand()
   @ApiCreatedResponse({ type: ReleaseWorkOrderRevisionResponse })
