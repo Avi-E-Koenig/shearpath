@@ -2,8 +2,9 @@
 // The shell: the session first (ADR 0022). Out of demo mode without a live session, the sign-in
 // page and nothing else; after signing in with a temporary password, only its change; with
 // several workspaces, the picker (#182). Then the role switch, over the roles the session holds,
-// picks the view, the live topics and the role every request acts in (ADR 0007, ADR 0022).
-import type { DemoRole } from '@shearpath/contracts';
+// picks the view, the live topics and the role every request acts in (ADR 0007, ADR 0022). The
+// administrator's view (#185) shows only to a session holding that role: never in demo mode.
+import type { DemoRole, Role } from '@shearpath/contracts';
 import { computed, onMounted, ref, watch } from 'vue';
 import { actAs, ApiError, type Session, signOut, startSession, switchWorkspace } from './api.ts';
 import ChangePassword from './components/ChangePassword.vue';
@@ -14,13 +15,18 @@ import { loadLocations, loadStations } from './plant.ts';
 import OperatorView from './views/OperatorView.vue';
 import PlannerView from './views/PlannerView.vue';
 import SupervisorView from './views/SupervisorView.vue';
+import AdminView from './views/AdminView.vue';
 import WarehouseView from './views/WarehouseView.vue';
 
-const views = ['planner', 'warehouse', 'operator', 'supervisor'] as const satisfies readonly DemoRole[];
+const business = ['planner', 'warehouse', 'operator', 'supervisor'] as const satisfies readonly DemoRole[];
+const views = [...business, 'administrator'] as const satisfies readonly Role[];
+const isBusiness = (role: Role): role is DemoRole => (business as readonly Role[]).includes(role);
 const session = ref<Session>();
-/** The roles with a view that the session holds, in the switch's order. The administrator's view comes in #185. */
+/** The roles with a view that the session holds, in the switch's order. */
 const roles = computed(() => views.filter((view) => session.value?.roles.includes(view)));
-const role = ref<DemoRole>('planner');
+const role = ref<Role>('planner');
+/** Live updates serve the business roles' views; the administrator's has none of its own. */
+const live = ref(false);
 const api = ref<'checking' | 'ok' | 'unavailable'>('checking');
 const phase = ref<'starting' | 'sign-in' | 'change-password' | 'pick' | 'ready'>('starting');
 /** The password form, opened from the header. */
@@ -30,7 +36,7 @@ const workspace = ref<string>();
 // Before the next view mounts and asks for its data in the new role.
 watch(role, (next) => {
   actAs(next);
-  setLiveRole(next);
+  if (isBusiness(next)) setLiveRole(next);
 });
 
 /** The session and the plant first, then the views and live updates; tried again until it works. */
@@ -63,9 +69,13 @@ async function start(failures = 0): Promise<void> {
     }
     role.value = first;
     actAs(first);
-    await Promise.all([loadLocations(), loadStations()]);
-    startLive(first);
-    followWorkspace();
+    // The switch lists the business roles first: an administrator only needs neither the plant nor live updates.
+    if (isBusiness(first)) {
+      await Promise.all([loadLocations(), loadStations()]);
+      startLive(first);
+      followWorkspace();
+      live.value = true;
+    }
     phase.value = 'ready';
   } catch {
     api.value = 'unavailable';
@@ -109,7 +119,7 @@ onMounted(() => start());
       </select>
     </label>
     <p>
-      API: {{ api }}<template v-if="phase === 'ready'">
+      API: {{ api }}<template v-if="phase === 'ready' && live">
         · Live: <span data-testid="live-status">{{ liveStatus }}</span>
       </template>
       <template v-if="lastLiveSeq">
@@ -174,7 +184,11 @@ onMounted(() => start());
     <PlannerView v-else-if="role === 'planner'" />
     <WarehouseView v-else-if="role === 'warehouse'" />
     <OperatorView v-else-if="role === 'operator'" />
-    <SupervisorView v-else />
+    <SupervisorView v-else-if="role === 'supervisor'" />
+    <AdminView
+      v-else-if="role === 'administrator' && session?.account"
+      :me="session.account.username"
+    />
   </main>
 </template>
 
