@@ -3,7 +3,8 @@
 // first, each claimed by the role's person before anyone acts (changed instructions are
 // acknowledged in one action instead); and its alerts, newest first. A claimed revision exception
 // shows the work order revision it proposes; a claimed surplus task, the planner's decision. A
-// revision exception also opens its order's timeline, to see what happened before claiming it.
+// revision exception also opens its order's timeline, to see what happened before claiming it. With
+// a station, only that station's entries and those that name none.
 import type { DemoRole, Inbox } from '@shearpath/contracts';
 import type { z } from 'zod';
 import { get, post } from '../api.ts';
@@ -12,10 +13,13 @@ import { useLiveResource } from '../live/use-live.ts';
 import OrderTimeline from './OrderTimeline.vue';
 import WorkOrderRevisionPanel from './WorkOrderRevisionPanel.vue';
 
-const props = defineProps<{ role: DemoRole }>();
+const props = defineProps<{ role: DemoRole; stationId?: string }>();
 const emit = defineEmits<{ changed: [] }>();
 
-const inbox = useLiveResource(() => get<z.infer<typeof Inbox>>(`/coordination/inbox?role=${props.role}`), () => ['coordination']);
+const inbox = useLiveResource(
+  () => get<z.infer<typeof Inbox>>(`/coordination/inbox?role=${props.role}${props.stationId ? `&stationId=${props.stationId}` : ''}`),
+  () => ['coordination'],
+);
 const action = useAction();
 
 async function act(taskId: string, verb: 'claim' | 'acknowledge') {
