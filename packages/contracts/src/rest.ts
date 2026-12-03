@@ -17,13 +17,17 @@ export const ACTING_ROLE_HEADER = 'Acting-Role';
 /**
  * The visitor's session (ADR 0022): the workspace its cookie pins, and who holds it. A demo
  * session has no account and holds the four business roles; a signed-in one holds its account's
- * roles in the workspace.
+ * roles in the workspace. A signed-in session has no workspace until its account, a member of
+ * several, picks one from `workspaces`; with `mustChangePassword`, it may only change the password.
  */
 export const Session = z.object({
-  workspaceId: Id,
+  workspaceId: Id.nullable(),
   account: z.object({ username: z.string(), displayName: z.string() }).nullable(),
   roles: z.array(Role),
   sharedDevice: z.boolean(),
+  mustChangePassword: z.boolean(),
+  /** The workspaces the account may pick or switch to (still serving requests); none for a demo session. */
+  workspaces: z.array(z.object({ id: Id, name: z.string() })),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -34,6 +38,14 @@ export const SignInRequest = z.object({
   sharedDevice: z.boolean().default(true),
 });
 export type SignInRequest = z.infer<typeof SignInRequest>;
+
+/** POST /session/password: the current password (a temporary one included) and the new one. */
+export const ChangePasswordRequest = z.object({ currentPassword: z.string().max(1024), newPassword: z.string().max(1024) });
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
+
+/** POST /session/workspace: pick, or switch to, one of the account's workspaces. */
+export const SwitchWorkspaceRequest = z.object({ workspaceId: Id });
+export type SwitchWorkspaceRequest = z.infer<typeof SwitchWorkspaceRequest>;
 
 export const LocationType = z.enum([
   'warehouse',

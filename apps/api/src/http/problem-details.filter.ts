@@ -11,7 +11,9 @@ import {
   RoleNotAllowed,
   RoleNotHeld,
   RoleRequired,
+  PasswordChangeRequired,
   SessionRequired,
+  WorkspaceChoiceRequired,
   WorkspaceRequired,
   WorkspaceRetired,
 } from './errors.ts';
@@ -32,6 +34,8 @@ const known: [new (...args: never[]) => Error, number, string][] = [
   [RoleRequired, 403, 'role-required'],
   [RoleNotHeld, 403, 'role-not-held'],
   [RoleNotAllowed, 403, 'role-not-allowed'],
+  [PasswordChangeRequired, 403, 'password-change-required'],
+  [WorkspaceChoiceRequired, 403, 'workspace-choice-required'],
   [WorkspaceRetired, 409, 'workspace-retired'],
   [IdempotencyKeyReused, 422, 'idempotency-key-reused'],
   [NoDemoWorkspace, 503, 'no-demo-workspace'],

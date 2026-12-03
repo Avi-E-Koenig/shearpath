@@ -16,6 +16,22 @@ export class SessionRequired extends Error {
   }
 }
 
+/** A temporary password not yet changed: the session may only change it (#182). */
+export class PasswordChangeRequired extends Error {
+  constructor() {
+    super('change the temporary password first, with POST /api/v1/session/password');
+    this.name = 'PasswordChangeRequired';
+  }
+}
+
+/** A signed-in session that hasn't picked its workspace yet (#182). */
+export class WorkspaceChoiceRequired extends Error {
+  constructor() {
+    super('pick a workspace first, with POST /api/v1/session/workspace');
+    this.name = 'WorkspaceChoiceRequired';
+  }
+}
+
 export class WorkspaceRetired extends Error {
   constructor() {
     super('this demo workspace has been replaced: call GET /api/v1/session to join the new one');

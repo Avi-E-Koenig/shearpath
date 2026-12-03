@@ -4,8 +4,7 @@ import { Username } from './accounts.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
 import { openSession, revokeSession, type SessionToken } from './sessions.ts';
 
-// Password sign-in (ADR 0022), as shearpath_auth. Throttling comes in #181, the workspace picker
-// and the temporary-password change in #182.
+// Password sign-in (ADR 0022), as shearpath_auth. Throttling comes in #181.
 
 /**
  * A hash nobody's password matches, verified when the username is unknown, so an unknown username
@@ -18,15 +17,17 @@ const Account = z.object({ id: z.uuid(), password_hash: z.string(), disabled: z.
 
 export interface SignedIn {
   token: SessionToken;
-  workspaceId: WorkspaceId;
+  /** None for an account in several workspaces: its session picks one next (#182). */
+  workspaceId: WorkspaceId | null;
   accountId: string;
 }
 
 /**
- * Checks a username and password, and opens a new session in the account's workspace, revoking
- * the session the browser held before (`replacing`), if any. A wrong username or password is one
- * refusal, 401 sign-in-failed, which doesn't say whether the account exists. Only someone with the
- * right password learns that the account is disabled (403), or has no workspace or several (#182).
+ * Checks a username and password, and opens a new session, revoking the session the browser held
+ * before (`replacing`), if any: in the account's workspace, or, for an account in several, in none
+ * yet, so that it picks one next. A wrong username or password is one refusal, 401 sign-in-failed,
+ * which doesn't say whether the account exists. Only someone with the right password learns that
+ * the account is disabled or has no workspace (403).
  */
 export async function signIn(
   auth: Database,
@@ -46,11 +47,12 @@ export async function signIn(
     select workspace_id from auth.membership where account_id = ${account.id} order by created_at
   `);
   if (memberships.length === 0) refuse(403, 'no-workspace', 'this account belongs to no workspace yet; ask an administrator');
-  if (memberships.length > 1) refuse(409, 'workspace-choice-required', 'this account belongs to several workspaces; choosing one comes with the workspace picker');
-  const workspaceId = WorkspaceId.parse(memberships[0]!.workspace_id);
+  const workspaceId = memberships.length === 1 ? WorkspaceId.parse(memberships[0]!.workspace_id) : null;
 
   // A new session at sign-in, never the old one reused (ADR 0022).
   if (input.replacing !== undefined) await revokeSession(auth, input.replacing);
-  const token = await openSession(auth, { workspaceId, sharedDevice: input.sharedDevice, userId: account.id });
+  const token = await openSession(auth, workspaceId === null
+    ? { workspaceId: null, sharedDevice: input.sharedDevice, userId: account.id }
+    : { workspaceId, sharedDevice: input.sharedDevice, userId: account.id });
   return { token, workspaceId, accountId: account.id };
 }

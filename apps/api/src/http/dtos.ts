@@ -8,6 +8,8 @@ import { z } from 'zod';
 // schema (ADR 0012). OpenAPI names each component after its class, hence no Dto suffix.
 export class Session extends createZodDto(contracts.Session) {}
 export class SignInRequest extends createZodDto(contracts.SignInRequest) {}
+export class ChangePasswordRequest extends createZodDto(contracts.ChangePasswordRequest) {}
+export class SwitchWorkspaceRequest extends createZodDto(contracts.SwitchWorkspaceRequest) {}
 export class Location extends createZodDto(contracts.Location) {}
 export class LocationList extends createZodDto(contracts.LocationList) {}
 export class Balance extends createZodDto(contracts.Balance) {}

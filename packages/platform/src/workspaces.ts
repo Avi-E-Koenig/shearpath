@@ -74,3 +74,19 @@ export async function workspaceStatus(db: Database, id: WorkspaceId): Promise<Wo
   if (rows.length === 0) return 'unknown';
   return z.object({ retired: z.boolean() }).parse(rows[0]).retired ? 'retired' : 'active';
 }
+
+/**
+ * The names of those of these workspaces that still serve requests, in the order given: the
+ * workspace picker's list (#182). Each is read in its own scope, as row-level security allows.
+ */
+export async function activeWorkspaceNames(db: Database, ids: readonly WorkspaceId[]): Promise<{ id: WorkspaceId; name: string }[]> {
+  const found = await Promise.all(
+    ids.map(async (id) => {
+      const rows = await readInWorkspace(db, id, (tx) =>
+        tx.query(sql`select name from platform.workspace where id = ${id} and retired_at is null`),
+      );
+      return rows.length === 0 ? undefined : { id, name: z.object({ name: z.string() }).parse(rows[0]).name };
+    }),
+  );
+  return found.filter((workspace) => workspace !== undefined);
+}

@@ -11,6 +11,8 @@ export const apiProblemCodes = [
   'bad-request',
   'not-found',
   'session-required',
+  'password-change-required',
+  'workspace-choice-required',
   'workspace-required',
   'workspace-retired',
   'no-demo-workspace',
