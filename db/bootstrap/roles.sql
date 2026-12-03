@@ -20,6 +20,10 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_solver') THEN
     CREATE ROLE shearpath_solver LOGIN NOBYPASSRLS;
   END IF;
+  -- api's sign-in, session lookup and account management: the auth schema only (ADR 0022).
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_auth') THEN
+    CREATE ROLE shearpath_auth LOGIN NOBYPASSRLS;
+  END IF;
   -- deploy:check, smoke checks and ad-hoc queries.
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shearpath_readonly') THEN
     CREATE ROLE shearpath_readonly LOGIN NOBYPASSRLS;

@@ -44,6 +44,8 @@ Finding a session or an account happens before any workspace is known, which `sh
 
 *Note 2026-12-03, sessions as built before accounts ([#177](https://github.com/Avi-E-Koenig/shearpath/issues/177)): until `shearpath_auth` exists ([#179](https://github.com/Avi-E-Koenig/shearpath/issues/179)), `shearpath_app` looks sessions up itself. `auth.session` has forced row-level security and one policy for `shearpath_app`: a row is visible, insertable and updatable only when its `token_hash` equals the transaction's `app.session_token_hash`, which the api sets from the cookie. The app can reach only the session whose token it holds and can list none, with no SECURITY DEFINER function. #179 moves these grants to `shearpath_auth`.*
 
+*Note 2026-12-03, accounts as built ([#179](https://github.com/Avi-E-Koenig/shearpath/issues/179)): `shearpath_auth` now holds every grant on `auth.session`, under a policy that shows it every row, and `shearpath_app` has none on the `auth` schema; the token-hash policy is gone. An account (`auth.account`) has a lowercase username unique in the environment, a display name, an argon2id hash (Node's built-in `crypto.argon2`, m=19456 KiB, t=2, p=1), a must-change flag and a disabled time, and no email. A membership gives an account one to five of planner, warehouse, operator, supervisor and administrator in one workspace. `pnpm auth:bootstrap <env>` creates a real workspace and its administrator, reading the password from the terminal only ([runbook](../runbooks/accounts.md)). `GET /session` moves only a demo session after a reset.*
+
 ## Demo mode
 
 - **`DEMO_MODE` defaults to off.** Staging and local runs turn it on.

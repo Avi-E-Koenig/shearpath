@@ -25,7 +25,7 @@ touch .env
 # A file without a final newline would glue the first new line onto its last one.
 if [[ -s .env && $(tail -c1 .env) != '' ]]; then echo >> .env; fi
 added=()
-for name in POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD APP_DB_PASSWORD EVENTS_DB_PASSWORD SOLVER_DB_PASSWORD READONLY_DB_PASSWORD; do
+for name in POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD APP_DB_PASSWORD EVENTS_DB_PASSWORD SOLVER_DB_PASSWORD AUTH_DB_PASSWORD READONLY_DB_PASSWORD; do
   if ! grep -q "^$name=." .env; then
     echo "$name=$(pw)" >> .env
     added+=("$name")

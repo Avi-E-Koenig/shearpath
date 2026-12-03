@@ -15,7 +15,7 @@ docker compose up
 
 ## Once per cluster, and once per environment
 
-Staging's and prod's passwords come from `scripts/github-env-init.sh <env>` ([ADR 0021](../adr/0021-secrets-from-the-environment.md)). It keeps them in `~/.config/shearpath/<env>.env` (mode 600, outside the repo), adding a value for any it lacks. It also sets the four service roles' passwords as secrets of the GitHub environment `<env>`, with `SHEARPATH_ENV`, `SEED_ALLOWED` and `SOLVER_CONCURRENCY` as its variables. The superuser's and the migrator's passwords stay in the file only. Run the bootstrap and the migrations with that file's values in the environment.
+Staging's and prod's passwords come from `scripts/github-env-init.sh <env>` ([ADR 0021](../adr/0021-secrets-from-the-environment.md)). It keeps them in `~/.config/shearpath/<env>.env` (mode 600, outside the repo), adding a value for any it lacks. It also sets the five service roles' passwords as secrets of the GitHub environment `<env>`, with `SHEARPATH_ENV`, `SEED_ALLOWED` and `SOLVER_CONCURRENCY` as its variables. The superuser's and the migrator's passwords stay in the file only. Run the bootstrap and the migrations with that file's values in the environment.
 
 The roles, and the grants that let `shearpath_migrator` create schemas, come from [db/bootstrap/](../../db/bootstrap/), not from a migration ([ADR 0020](../adr/0020-database-roles-and-forced-rls.md)):
 
@@ -23,9 +23,9 @@ The roles, and the grants that let `shearpath_migrator` create schemas, come fro
 pnpm db:bootstrap $ENV
 ```
 
-It creates the five roles and sets their passwords, creates `shearpath_$ENV` if it is missing, and grants the migrator `CREATE` on it. It is safe to run again. Roles belong to the cluster, so all databases on one cluster share their passwords.
+It creates the six roles and sets their passwords, creates `shearpath_$ENV` if it is missing, and grants the migrator `CREATE` on it. It is safe to run again. Roles belong to the cluster, so all databases on one cluster share their passwords.
 
-A new role arrives with a migration that grants it something: run the bootstrap again before that batch, with the new password set. `shearpath_solver` came with `20261117160000_solve_queue`; it needs `SOLVER_DB_PASSWORD`, and `solver-worker` won't start without it.
+A new role arrives with a migration that grants it something: run the bootstrap again before that batch, with the new password set. `shearpath_solver` came with `20261117160000_solve_queue`; it needs `SOLVER_DB_PASSWORD`, and `solver-worker` won't start without it. `shearpath_auth` came with `20261203180000_auth_accounts`; it needs `AUTH_DB_PASSWORD`, and `api` won't start without it.
 
 ## The flow
 

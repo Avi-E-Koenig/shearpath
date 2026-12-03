@@ -5,7 +5,7 @@
 DO $$
 BEGIN
   EXECUTE format('GRANT CONNECT, CREATE ON DATABASE %I TO shearpath_migrator', current_database());
-  EXECUTE format('GRANT CONNECT ON DATABASE %I TO shearpath_app, shearpath_events, shearpath_solver, shearpath_readonly', current_database());
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO shearpath_app, shearpath_events, shearpath_solver, shearpath_auth, shearpath_readonly', current_database());
 END
 $$;
 

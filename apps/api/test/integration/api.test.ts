@@ -5,12 +5,13 @@ import { reserve } from '@shearpath/inventory';
 import { listCuttingProfiles } from '@shearpath/planning';
 import { createStation, listStations } from '@shearpath/production';
 import { createLocation, listLocations } from '@shearpath/stock-ledger';
-import { createWorkspace, type Database, inUnitOfWork, openSession, WorkspaceId } from '@shearpath/platform';
+import { openSession } from '@shearpath/auth';
+import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { DEMO_LOCATIONS, seedDemoPlant } from '../../src/seed/demo-plant.ts';
 import { actingAgent } from './acting-agent.ts';
 
@@ -21,14 +22,19 @@ const scratch = scratchDatabases();
 let db: string;
 let app: INestApplication;
 let pool: Database;
+let authPool: Database;
 
 beforeAll(async () => {
   db = await scratch.migrated();
   pool = await scratch.pool(db, 'shearpath_app');
+
+  authPool = await scratch.pool(db, 'shearpath_auth');
   await seedDemoPlant(pool);
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DATABASE)
     .useValue(pool)
+    .overrideProvider(AUTH_DATABASE)
+    .useValue(authPool)
     .compile();
   app = module.createNestApplication({ logger: false });
   configureApp(app);
@@ -186,7 +192,7 @@ describe('the acting role (ADR 0022, #176 role table)', () => {
 
   it("refuses every role to a session that holds none: a signed-in user's, before memberships exist", async () => {
     const { workspaceId } = await visitor();
-    const token = await openSession(pool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId: randomUUID() });
+    const token = await openSession(authPool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId: randomUUID() });
     const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', `shearpath_session=${token}`).set('Acting-Role', 'planner').expect(403);
     expect(response.body.code).toBe('role-not-held');
   });

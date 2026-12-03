@@ -4,7 +4,7 @@ import { LiveRefusal, MAX_REPLAY, type Role, maySubscribe, type SubscribeReply, 
 import { type Database, liveRoom, readInWorkspace, readReplay, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
-import { DATABASE } from '../database.ts';
+import { AUTH_DATABASE, DATABASE } from '../database.ts';
 import { sameOrigin } from '../http/origin.ts';
 import { cookieSession, heldRoles, SESSION_COOKIE } from '../http/workspace.ts';
 import { LiveLink } from './live-link.ts';
@@ -65,6 +65,7 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(AUTH_DATABASE) private readonly auth: Database,
     @Inject(LiveLink) private readonly link: LiveLink,
   ) {}
 
@@ -96,7 +97,7 @@ export class LiveGateway implements OnGatewayInit, BeforeApplicationShutdown {
   private async admit(socket: LiveSocket): Promise<LiveRefusal | undefined> {
     if (!this.link.listening) return 'live-unavailable';
     const generation = this.link.generation;
-    const session = await cookieSession(this.db, handshakeToken(socket.handshake.headers.cookie));
+    const session = await cookieSession(this.auth, handshakeToken(socket.handshake.headers.cookie));
     if (!session) return 'workspace-required';
     const { workspaceId } = session;
     const status = await workspaceStatus(this.db, workspaceId);

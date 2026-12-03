@@ -11,10 +11,11 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ApiCookieAuth, ApiHeader } from '@nestjs/swagger';
 import { ACTING_ROLE_HEADER, BUSINESS_ROLES, Role } from '@shearpath/contracts';
-import { type Database, resolveSession, type Session, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
+import { resolveSession, type Session } from '@shearpath/auth';
+import { type Database, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { Request } from 'express';
 import { loadConfig } from '../config.ts';
-import { DATABASE } from '../database.ts';
+import { AUTH_DATABASE, DATABASE } from '../database.ts';
 import { ApiProblems } from './dtos.ts';
 import { RoleNotAllowed, RoleNotHeld, RoleRequired, WorkspaceRequired, WorkspaceRetired } from './errors.ts';
 
@@ -34,9 +35,9 @@ export function sessionSettings() {
   return { maxAgeMs: config.SESSION_MAX_AGE_HOURS * 3_600_000, secure: config.SESSION_COOKIE_SECURE };
 }
 
-/** The live session a cookie names, if any: missing, malformed, unknown, revoked and expired are none. */
-export function cookieSession(db: Database, token: unknown): Promise<Session | undefined> {
-  return resolveSession(db, token, { maxAgeMs: sessionSettings().maxAgeMs });
+/** The live session a cookie names, if any: missing, malformed, unknown, revoked and expired are none. `auth` is the shearpath_auth pool. */
+export function cookieSession(auth: Database, token: unknown): Promise<Session | undefined> {
+  return resolveSession(auth, token, { maxAgeMs: sessionSettings().maxAgeMs });
 }
 
 /**
@@ -73,12 +74,13 @@ export const ANY_BUSINESS_ROLE = BUSINESS_ROLES;
 class WorkspaceGuard implements CanActivate {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(AUTH_DATABASE) private readonly auth: Database,
     @Inject(Reflector) private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<WithWorkspace>();
-    const session = await cookieSession(this.db, (request.cookies as Record<string, unknown> | undefined)?.[SESSION_COOKIE]);
+    const session = await cookieSession(this.auth, (request.cookies as Record<string, unknown> | undefined)?.[SESSION_COOKIE]);
     if (!session) throw new WorkspaceRequired();
     const status = await workspaceStatus(this.db, session.workspaceId);
     if (status === 'unknown') throw new WorkspaceRequired();

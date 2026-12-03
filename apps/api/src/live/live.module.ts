@@ -2,13 +2,13 @@ import { type INestApplication, Module } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import type { Database } from '@shearpath/platform';
 import type { Server, ServerOptions } from 'socket.io';
-import { DATABASE, DatabaseModule } from '../database.ts';
+import { AuthDatabaseModule, DATABASE, DatabaseModule } from '../database.ts';
 import { LiveLink } from './live-link.ts';
 import { LiveGateway } from './live.gateway.ts';
 
 /** The live-update gateway and its link to the other replicas (ADR 0013). */
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, AuthDatabaseModule],
   providers: [{ provide: LiveLink, inject: [DATABASE], useFactory: (db: Database) => new LiveLink(db) }, LiveGateway],
   exports: [LiveLink],
 })

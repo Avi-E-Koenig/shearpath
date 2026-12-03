@@ -6,7 +6,7 @@ import type { Database } from '@shearpath/platform';
 import type request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
 import { actingAgent } from './acting-agent.ts';
 
@@ -20,9 +20,11 @@ let app: INestApplication;
 let pool: Database;
 
 beforeAll(async () => {
-  pool = await scratch.pool(await scratch.migrated(), 'shearpath_app');
+  const db = await scratch.migrated();
+  pool = await scratch.pool(db, 'shearpath_app');
+  const authPool = await scratch.pool(db, 'shearpath_auth');
   await seedDemoPlant(pool);
-  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).compile();
+  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).overrideProvider(AUTH_DATABASE).useValue(authPool).compile();
   app = module.createNestApplication({ logger: false });
   configureApp(app);
   await app.init();

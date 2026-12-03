@@ -18,6 +18,7 @@
     "db:setup": "bash scripts/db-setup.sh",
     "db:reset": "bash scripts/db-reset.sh",
     "db:seed": "bash scripts/db-seed.sh",
+    "auth:bootstrap": "bash scripts/auth-bootstrap.sh",
     "db:bootstrap": "bash scripts/db-bootstrap.sh",
     "dbmate": "bash scripts/dbmate.sh",
     "db:round-trip": "node db/src/cli.ts round-trip",
