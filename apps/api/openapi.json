@@ -30,6 +30,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -39,6 +49,91 @@
                 }
               }
             }
+          }
+        },
+        "tags": [
+          "session"
+        ]
+      }
+    },
+    "/api/v1/session/sign-in": {
+      "post": {
+        "operationId": "SessionController_signIn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "session"
+        ]
+      }
+    },
+    "/api/v1/session/sign-out": {
+      "post": {
+        "operationId": "SessionController_signOut",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
           }
         },
         "tags": [
@@ -96,6 +191,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -195,6 +300,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -284,6 +399,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -393,6 +518,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -475,6 +610,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -547,6 +692,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -610,6 +765,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -698,6 +863,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -806,6 +981,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -934,6 +1119,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -1044,6 +1239,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -1143,6 +1348,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -1261,6 +1476,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -1396,6 +1621,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -1522,6 +1757,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -1614,6 +1859,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -1685,6 +1940,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -1784,6 +2049,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -1857,6 +2132,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -1956,6 +2241,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -2046,6 +2341,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -2117,6 +2422,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -2225,6 +2540,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -2352,6 +2677,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -2440,6 +2775,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -2541,6 +2886,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -2632,6 +2987,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -2742,6 +3107,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -2863,6 +3238,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -2945,6 +3330,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -3008,6 +3403,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -3106,6 +3511,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -3231,6 +3646,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -3294,6 +3719,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -3384,6 +3819,16 @@
             }
           },
           "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -3501,6 +3946,16 @@
               }
             }
           },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -3577,10 +4032,66 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "account": {
+            "type": "object",
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "username",
+              "displayName"
+            ],
+            "nullable": true
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "planner",
+                "warehouse",
+                "operator",
+                "supervisor",
+                "administrator"
+              ]
+            }
+          },
+          "sharedDevice": {
+            "type": "boolean"
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "account",
+          "roles",
+          "sharedDevice"
+        ]
+      },
+      "SignInRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "sharedDevice": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username",
+          "password"
         ]
       },
       "RecordIntakeRequest": {

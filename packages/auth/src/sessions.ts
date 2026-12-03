@@ -1,3 +1,4 @@
+import { Role } from '@shearpath/contracts';
 import { type Database, sql, WorkspaceId } from '@shearpath/platform';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -15,12 +16,21 @@ export interface Session {
   /** None for a demo visitor. */
   userId: string | null;
   sharedDevice: boolean;
+  /** The signed-in account; none for a demo visitor. */
+  account: { username: string; displayName: string } | null;
+  /** The account's roles in the session's workspace (none if it has no membership there); null for a demo visitor. */
+  roles: Role[] | null;
 }
 
 export interface SessionLimits {
   /** How long a session lasts from its creation, whatever its use. */
   maxAgeMs: number;
-  /** How stale last_used_at may get before a request writes it again. */
+  /** How long a shared device's session lasts unused. A personal device's has no idle limit. */
+  idleMs: number;
+  /**
+   * How stale last_used_at may get before a request writes it again. A shared device's session may
+   * therefore end up to this much before `idleMs` of real idleness.
+   */
   touchAfterMs?: number;
 }
 
@@ -47,27 +57,80 @@ const Row = z.object({
   user_id: z.uuid().nullable(),
   shared_device: z.boolean(),
   stale: z.boolean(),
+  username: z.string().nullable(),
+  display_name: z.string().nullable(),
+  roles: z.array(Role),
 });
+
+const seconds = (ms: number) => ms / 1000;
 
 /**
  * The live session a token names: undefined if the token is malformed or unknown, or its session
- * is revoked or older than `maxAgeMs`. Marks it used, at most once per `touchAfterMs`.
+ * is revoked, older than `maxAgeMs`, idle past `idleMs` on a shared device, or its account is
+ * disabled. A request marks it used, at most once per `touchAfterMs`; `touch: false` (a socket's
+ * check, which isn't use) leaves it.
  */
-export async function resolveSession(db: Database, token: unknown, limits: SessionLimits): Promise<Session | undefined> {
+export async function resolveSession(
+  db: Database,
+  token: unknown,
+  limits: SessionLimits,
+  { touch = true }: { touch?: boolean } = {},
+): Promise<Session | undefined> {
   const parsed = SessionToken.safeParse(token);
   if (!parsed.success) return undefined;
   const touchAfterMs = limits.touchAfterMs ?? DEFAULT_TOUCH_AFTER_MS;
   const rows = await db.query(sql`
-    select id, workspace_id, user_id, shared_device,
-           last_used_at < now() - make_interval(secs => ${touchAfterMs / 1000}) as stale
-    from auth.session
-    where token_hash = decode(${hashOf(parsed.data)}, 'hex')
-      and revoked_at is null and created_at > now() - make_interval(secs => ${limits.maxAgeMs / 1000})
+    select s.id, s.workspace_id, s.user_id, s.shared_device,
+           s.last_used_at < now() - make_interval(secs => ${seconds(touchAfterMs)}) as stale,
+           a.username, a.display_name, coalesce(m.roles, '{}') as roles
+    from auth.session s
+    left join auth.account a on a.id = s.user_id
+    left join auth.membership m on m.account_id = s.user_id and m.workspace_id = s.workspace_id
+    -- Live: not revoked, within its total age, within its idle limit if shared, its account enabled.
+    where s.token_hash = decode(${hashOf(parsed.data)}, 'hex')
+      and s.revoked_at is null
+      and s.created_at > now() - make_interval(secs => ${seconds(limits.maxAgeMs)})
+      and (not s.shared_device or s.last_used_at > now() - make_interval(secs => ${seconds(limits.idleMs)}))
+      and (s.user_id is null or a.disabled_at is null)
   `);
   if (rows.length === 0) return undefined;
   const row = Row.parse(rows[0]);
-  if (row.stale) await db.query(sql`update auth.session set last_used_at = now() where id = ${row.id}`);
-  return { id: row.id, workspaceId: row.workspace_id, userId: row.user_id, sharedDevice: row.shared_device };
+  if (touch && row.stale) await db.query(sql`update auth.session set last_used_at = now() where id = ${row.id}`);
+  const signedIn = row.user_id !== null;
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    userId: row.user_id,
+    sharedDevice: row.shared_device,
+    account: signedIn ? { username: row.username!, displayName: row.display_name! } : null,
+    roles: signedIn ? row.roles : null,
+  };
+}
+
+/** Which of these sessions are still live, without marking any used: open sockets' periodic check. */
+export async function liveSessionIds(db: Database, ids: readonly string[], limits: SessionLimits): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db.query<{ id: string }>(sql`
+    select s.id from auth.session s left join auth.account a on a.id = s.user_id
+    where s.id = any(${[...ids]}::uuid[])
+      and s.revoked_at is null
+      and s.created_at > now() - make_interval(secs => ${seconds(limits.maxAgeMs)})
+      and (not s.shared_device or s.last_used_at > now() - make_interval(secs => ${seconds(limits.idleMs)}))
+      and (s.user_id is null or a.disabled_at is null)
+  `);
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Revokes the session a token names, at once. Returns its id, or undefined if there was none live. */
+export async function revokeSession(db: Database, token: unknown): Promise<string | undefined> {
+  const parsed = SessionToken.safeParse(token);
+  if (!parsed.success) return undefined;
+  const rows = await db.query<{ id: string }>(sql`
+    update auth.session set revoked_at = now()
+    where token_hash = decode(${hashOf(parsed.data)}, 'hex') and revoked_at is null
+    returning id
+  `);
+  return rows[0]?.id;
 }
 
 /**

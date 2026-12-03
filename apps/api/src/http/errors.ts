@@ -8,6 +8,14 @@ export class WorkspaceRequired extends Error {
   }
 }
 
+/** No live session out of demo mode, or a signed-in session whose workspace is gone: sign in. */
+export class SessionRequired extends Error {
+  constructor() {
+    super('no live session: sign in with POST /api/v1/session/sign-in');
+    this.name = 'SessionRequired';
+  }
+}
+
 export class WorkspaceRetired extends Error {
   constructor() {
     super('this demo workspace has been replaced: call GET /api/v1/session to join the new one');

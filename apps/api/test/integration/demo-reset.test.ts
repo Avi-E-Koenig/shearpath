@@ -66,7 +66,7 @@ describe('a demo reset during a running solve (ADR 0015)', () => {
 
     // The old visitor is refused, and their session rejoins the new workspace.
     expect((await old.agent.get('/api/v1/ordering/orders').expect(409)).body.code).toBe('workspace-retired');
-    expect((await old.agent.get('/api/v1/session').expect(200)).body).toEqual({ workspaceId: next });
+    expect((await old.agent.get('/api/v1/session').expect(200)).body).toMatchObject({ workspaceId: next });
 
     // The running solve finishes into the old workspace only; the queued one is no longer claimed.
     const outcome = await completeSolveJob(solver, { ...claimed, certificateCsv: certificate, solverCommit, stopReason: 'finished' });

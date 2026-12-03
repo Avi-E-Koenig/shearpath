@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { scratchDatabases } from '@shearpath/db';
 import { event, LiveEnvelope, MAX_REPLAY, type SubscribeReply, type SubscribeRequest } from '@shearpath/contracts';
-import { openSession } from '@shearpath/auth';
+import { createAccount, openSession } from '@shearpath/auth';
 import { type Database, deliverLive, inUnitOfWork, numberOutbox, recordEvent, retireWorkspace, sql, type WorkspaceId } from '@shearpath/platform';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -149,8 +149,9 @@ describe('subscribing', () => {
   });
 
   it("refuses a topic in a role the session doesn't hold", async () => {
-    // A signed-in user's session, before memberships exist, holds no role (ADR 0022).
-    const token = await openSession(authPool, { workspaceId: workspace, sharedDevice: false, userId: randomUUID() });
+    // A signed-in account's session in a workspace it isn't a member of holds no role (ADR 0022).
+    const userId = (await createAccount(authPool, { username: `nobody-${randomUUID().slice(0, 8)}`, displayName: 'No Roles', password: 'correct horse battery', mustChangePassword: false })).accountId;
+    const token = await openSession(authPool, { workspaceId: workspace, sharedDevice: false, userId });
     const { connected, subscribe } = browser(token);
     await connected;
     expect(await subscribe({ topic: 'stock', cursor: 0, role: 'warehouse' })).toEqual({ outcome: 'forbidden' });

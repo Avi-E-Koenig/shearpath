@@ -15,7 +15,7 @@ docker compose up
 
 ## Once per cluster, and once per environment
 
-Staging's and prod's passwords come from `scripts/github-env-init.sh <env>` ([ADR 0021](../adr/0021-secrets-from-the-environment.md)). It keeps them in `~/.config/shearpath/<env>.env` (mode 600, outside the repo), adding a value for any it lacks. It also sets the five service roles' passwords as secrets of the GitHub environment `<env>`, with `SHEARPATH_ENV`, `SEED_ALLOWED` and `SOLVER_CONCURRENCY` as its variables. The superuser's and the migrator's passwords stay in the file only. Run the bootstrap and the migrations with that file's values in the environment.
+Staging's and prod's passwords come from `scripts/github-env-init.sh <env>` ([ADR 0021](../adr/0021-secrets-from-the-environment.md)). It keeps them in `~/.config/shearpath/<env>.env` (mode 600, outside the repo), adding a value for any it lacks. It also sets the five service roles' passwords as secrets of the GitHub environment `<env>`, with `SHEARPATH_ENV`, `SEED_ALLOWED`, `DEMO_MODE` (true for staging, false for prod) and `SOLVER_CONCURRENCY` as its variables. The superuser's and the migrator's passwords stay in the file only. Run the bootstrap and the migrations with that file's values in the environment.
 
 The roles, and the grants that let `shearpath_migrator` create schemas, come from [db/bootstrap/](../../db/bootstrap/), not from a migration ([ADR 0020](../adr/0020-database-roles-and-forced-rls.md)):
 

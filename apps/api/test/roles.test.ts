@@ -9,6 +9,9 @@ const ANY = ['planner', 'warehouse', 'operator', 'supervisor'];
 const TABLE: Record<string, string[] | 'no role'> = {
   'GET /api/v1/health': 'no role',
   'GET /api/v1/session': 'no role',
+  // Before a session holds any role.
+  'POST /api/v1/session/sign-in': 'no role',
+  'POST /api/v1/session/sign-out': 'no role',
   // Reads: any business role.
   'GET /api/v1/inventory/lots': ANY,
   'GET /api/v1/inventory/reservations/{id}': ANY,

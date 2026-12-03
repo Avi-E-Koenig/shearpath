@@ -10,7 +10,7 @@ import { LiveGateway } from './live.gateway.ts';
 @Module({
   imports: [DatabaseModule, AuthDatabaseModule],
   providers: [{ provide: LiveLink, inject: [DATABASE], useFactory: (db: Database) => new LiveLink(db) }, LiveGateway],
-  exports: [LiveLink],
+  exports: [LiveLink, LiveGateway],
 })
 export class LiveModule {}
 

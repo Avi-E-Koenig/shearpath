@@ -968,6 +968,8 @@ CREATE INDEX attempt_username_attempted_at_idx ON auth.attempt USING btree (user
 
 CREATE INDEX membership_workspace_id_idx ON auth.membership USING btree (workspace_id);
 
+CREATE INDEX session_user_id_idx ON auth.session USING btree (user_id) WHERE (user_id IS NOT NULL);
+
 CREATE INDEX notification_inbox ON coordination.notification USING btree (workspace_id, role, raised_at);
 
 CREATE INDEX task_inbox ON coordination.task USING btree (workspace_id, role, created_at);
@@ -1005,6 +1007,9 @@ ALTER TABLE ONLY auth.membership
 
 ALTER TABLE ONLY auth.membership
     ADD CONSTRAINT membership_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.account(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY auth.session
     ADD CONSTRAINT session_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);

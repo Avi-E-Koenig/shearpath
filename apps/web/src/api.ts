@@ -31,7 +31,10 @@ async function parse<T>(response: Response): Promise<T> {
   const body = response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok) {
     const problem = (body ?? {}) as { code?: string; detail?: string; title?: string };
-    if (problem.code === 'workspace-required' || problem.code === 'workspace-retired') await rejoinWorkspace();
+    // The session's own refusals send the page back through GET /session, which answers them itself.
+    if (!response.url.endsWith(`${BASE}/session`)) {
+      if (problem.code === 'workspace-required' || problem.code === 'workspace-retired' || problem.code === 'session-required') await rejoinWorkspace();
+    }
     throw new ApiError(response.status, problem.code ?? 'error', problem.detail ?? problem.title ?? `request failed (${response.status})`);
   }
   return body as T;
@@ -51,32 +54,59 @@ export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   return parse<T>(response);
 }
 
-/** Gets the visitor a session (ADR 0022): joins the current demo workspace if needed. */
+/** The visitor's session (ADR 0022): a demo one has no account and holds the four business roles. */
+export interface Session {
+  workspaceId: string;
+  account: { username: string; displayName: string } | null;
+  roles: string[];
+  sharedDevice: boolean;
+}
+
 /** The workspace this page joined at startup. */
 let joined: string | undefined;
 
-export async function startSession(): Promise<string> {
-  const { workspaceId } = await get<{ workspaceId: string }>('/session');
-  joined ??= workspaceId;
-  return workspaceId;
+/**
+ * Gets the visitor's session: in demo mode, joins the current demo workspace if needed. Out of
+ * demo mode, without a live session, it fails with 401 session-required: the page signs in.
+ */
+export async function startSession(): Promise<Session> {
+  const session = await get<Session>('/session');
+  joined ??= session.workspaceId;
+  return session;
 }
+
+/** Signs in: a new session, in the account's workspace. The page reloads into it. */
+export const signIn = (username: string, password: string, sharedDevice: boolean) =>
+  post<Session>('/session/sign-in', { username, password, sharedDevice });
+
+/** Ends the session at once. The page reloads: to the sign-in page, or a new demo session. */
+export const signOut = () => post<void>('/session/sign-out');
 
 /** Whether the session still pins the workspace this page joined; a demo reset moves it. */
 export async function stillJoined(): Promise<boolean> {
-  return (await startSession()) === joined;
+  try {
+    return (await startSession()).workspaceId === joined;
+  } catch (error) {
+    // The session ended: not joined any more, and the reload signs in.
+    if (error instanceof ApiError && error.status === 401) return false;
+    throw error;
+  }
 }
 
 let rejoining = false;
 
 /**
- * The workspace is gone (a demo reset retired it) or was never pinned: join the current one and
- * reload, so every view, the plant's locations and live updates start over in it (ADR 0015).
+ * The workspace is gone (a demo reset retired it), was never pinned, or the session ended: join the
+ * current one and reload, so every view, the plant's locations and live updates start over in it
+ * (ADR 0015). Without a session to join, the reload shows the sign-in page.
  */
 export async function rejoinWorkspace(): Promise<void> {
   if (rejoining) return;
   rejoining = true;
   try {
     await startSession();
+  } catch {
+    // Signed out or expired: the reload asks for a sign-in.
   } finally {
     rejoining = false;
   }
