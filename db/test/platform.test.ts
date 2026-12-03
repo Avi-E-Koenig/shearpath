@@ -7,9 +7,12 @@ import {
   idempotent,
   IdempotencyKeyReused,
   inUnitOfWork,
+  moveSession,
   numberOutbox,
+  openSession,
   OUTBOX_PUBLISHER_LOCK,
   recordEvent,
+  resolveSession,
   scopeToWorkspace,
   SerializationRetriesExhausted,
   TransactionClosed,
@@ -20,6 +23,7 @@ import {
   type WorkspaceTx,
 } from '@shearpath/platform';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -440,5 +444,51 @@ describe('the demo reset’s grants (ADR 0015, ADR 0020)', () => {
     await expect(solver.query(sql`select name from platform.workspace`)).rejects.toThrow(/permission denied/);
     await expect(solver.query(sql`select fictional from platform.workspace`)).rejects.toThrow(/permission denied/);
     await expect(solver.query(sql`update platform.workspace set retired_at = now()`)).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('sessions (ADR 0022, ADR 0020)', () => {
+  const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
+  const limits = { maxAgeMs: 12 * 3_600_000 };
+
+  it('stores only the token’s hash, and finds the session again by its token', async () => {
+    const workspace = await scratch.workspace(db);
+    const token = await openSession(app, { workspaceId: workspace, sharedDevice: true });
+    expect(await count(`SELECT count(*) FROM auth.session WHERE token_hash = decode('${hashOf(token)}', 'hex') AND workspace_id = '${workspace}' AND shared_device AND user_id IS NULL`)).toBe(1);
+    expect(await resolveSession(app, token, limits)).toEqual({ id: expect.any(String), workspaceId: workspace, userId: null, sharedDevice: true });
+    expect(await resolveSession(app, 'B'.repeat(43), limits)).toBeUndefined();
+    expect(await resolveSession(app, undefined, limits)).toBeUndefined();
+  });
+
+  it('lets shearpath_app reach only the session whose token it presents', async () => {
+    const workspace = await scratch.workspace(db);
+    const mine = await openSession(app, { workspaceId: workspace, sharedDevice: false });
+    await openSession(app, { workspaceId: workspace, sharedDevice: false });
+    expect(await app.query(sql`select id from auth.session`)).toEqual([]);
+    expect(await app.query(sql`update auth.session set last_used_at = now() returning id`)).toEqual([]);
+    const presented = await app.transaction('read committed', async (tx) => {
+      await tx.query(sql`select set_config('app.session_token_hash', ${hashOf(mine)}, true)`);
+      return tx.query(sql`select workspace_id from auth.session`);
+    });
+    expect(presented).toEqual([{ workspace_id: workspace }]);
+    // It can't write a session under a hash it didn't present, or revoke or delete one.
+    await expect(app.query(sql`insert into auth.session (token_hash, workspace_id, shared_device) values (decode(${hashOf('x')}, 'hex'), ${workspace}, false)`)).rejects.toThrow(
+      /row-level security/,
+    );
+    await expect(app.query(sql`update auth.session set revoked_at = now()`)).rejects.toThrow(/permission denied/);
+    await expect(app.query(sql`delete from auth.session`)).rejects.toThrow(/permission denied/);
+  });
+
+  it('moves a live session to another workspace, and refuses a revoked or expired one', async () => {
+    const from = await scratch.workspace(db);
+    const to = await scratch.workspace(db);
+    const token = await openSession(app, { workspaceId: from, sharedDevice: false });
+    await moveSession(app, token, to);
+    expect((await resolveSession(app, token, limits))?.workspaceId).toBe(to);
+    await psql(db, `UPDATE auth.session SET created_at = now() - interval '2 hours' WHERE token_hash = decode('${hashOf(token)}', 'hex')`);
+    expect(await resolveSession(app, token, { maxAgeMs: 3 * 3_600_000 })).toBeDefined();
+    expect(await resolveSession(app, token, { maxAgeMs: 3_600_000 })).toBeUndefined();
+    await psql(db, `UPDATE auth.session SET revoked_at = now() WHERE token_hash = decode('${hashOf(token)}', 'hex')`);
+    expect(await resolveSession(app, token, limits)).toBeUndefined();
   });
 });

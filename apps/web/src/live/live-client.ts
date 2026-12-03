@@ -40,7 +40,7 @@ interface Topic {
 }
 
 export interface LiveClientOptions {
-  /** Re-establishes the workspace cookie (GET /api/v1/session) after a workspace refusal. */
+  /** Re-establishes the session (GET /api/v1/session) after a workspace refusal. */
   rejoinWorkspace(): Promise<void>;
   /** Delay before trying again, by consecutive failures. */
   backoffMs?: (failures: number) => number;

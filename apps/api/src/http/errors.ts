@@ -28,3 +28,10 @@ export class IdempotencyKeyRequired extends Error {
     this.name = 'IdempotencyKeyRequired';
   }
 }
+
+export class CrossOrigin extends Error {
+  constructor() {
+    super("a state-changing request must come from the app's own origin");
+    this.name = 'CrossOrigin';
+  }
+}

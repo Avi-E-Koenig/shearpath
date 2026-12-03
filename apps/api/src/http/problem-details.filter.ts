@@ -4,7 +4,7 @@ import { DomainRefusal, IdempotencyKeyReused, SerializationRetriesExhausted } fr
 import type { Response } from 'express';
 import { ZodValidationException } from 'nestjs-zod';
 import type { ZodError } from 'zod';
-import { IdempotencyKeyRequired, NoDemoWorkspace, WorkspaceRequired, WorkspaceRetired } from './errors.ts';
+import { CrossOrigin, IdempotencyKeyRequired, NoDemoWorkspace, WorkspaceRequired, WorkspaceRetired } from './errors.ts';
 
 const problem = (status: number, code: string, detail?: string): Problem => ({
   type: `/problems/${code}`,
@@ -17,6 +17,7 @@ const problem = (status: number, code: string, detail?: string): Problem => ({
 const known: [new (...args: never[]) => Error, number, string][] = [
   [WorkspaceRequired, 400, 'workspace-required'],
   [IdempotencyKeyRequired, 400, 'idempotency-key-required'],
+  [CrossOrigin, 403, 'cross-origin'],
   [WorkspaceRetired, 409, 'workspace-retired'],
   [IdempotencyKeyReused, 422, 'idempotency-key-reused'],
   [NoDemoWorkspace, 503, 'no-demo-workspace'],

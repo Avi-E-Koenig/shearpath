@@ -13,6 +13,7 @@ export const apiProblemCodes = [
   'workspace-required',
   'workspace-retired',
   'no-demo-workspace',
+  'cross-origin',
   'idempotency-key-required',
   'idempotency-key-reused',
   'serialization-retries-exhausted',

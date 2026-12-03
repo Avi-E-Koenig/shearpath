@@ -6,14 +6,14 @@ import { listCuttingProfiles } from '@shearpath/planning';
 import { createStation, listStations } from '@shearpath/production';
 import { createLocation, listLocations } from '@shearpath/stock-ledger';
 import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
 import { DATABASE } from '../../src/database.ts';
 import { DEMO_LOCATIONS, seedDemoPlant } from '../../src/seed/demo-plant.ts';
 
-// The REST API end to end (ADR 0012): cookies, the Idempotency-Key, problem details and the
+// The REST API end to end (ADR 0012): sessions, the Idempotency-Key, problem details and the
 // zod contracts, against a migrated scratch database as shearpath_app.
 
 const scratch = scratchDatabases();
@@ -39,6 +39,14 @@ afterAll(async () => {
   await scratch.cleanUp();
 });
 
+/** The cookie a response set by name, with its attributes. */
+const setCookie = (response: request.Response, name = 'shearpath_session') =>
+  ([] as string[]).concat(response.headers['set-cookie'] ?? []).find((cookie) => cookie.startsWith(`${name}=`));
+const sha256 = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** The session token in a response's cookie. */
+const tokenOf = (response: request.Response) => setCookie(response)!.split(';')[0]!.slice('shearpath_session='.length);
+
 /** A visitor: a cookie jar that has joined the demo through GET /session. */
 async function visitor() {
   const agent = request.agent(app.getHttpServer());
@@ -47,7 +55,7 @@ async function visitor() {
   const at = (code: string) => (locations.body as { id: string; code: string }[]).find((l) => l.code === code)!.id;
   const stations = await agent.get('/api/v1/production/stations').expect(200);
   const station = (code: string) => (stations.body as { id: string; code: string }[]).find((s) => s.code === code)!.id;
-  return { agent, workspaceId: session.body.workspaceId as string, at, station };
+  return { agent, workspaceId: session.body.workspaceId as string, token: tokenOf(session), at, station };
 }
 
 const intake = (locationId: string, sheets = 10) => ({
@@ -59,29 +67,100 @@ const intake = (locationId: string, sheets = 10) => ({
   lengthMm: 1500,
 });
 
-describe('the session cookie (ADR 0015)', () => {
-  it('pins a new visitor to the demo workspace with an httpOnly cookie', async () => {
+describe('the session cookie (ADR 0022)', () => {
+  it('gives a new visitor a session in the demo workspace: an opaque, httpOnly, host-only cookie', async () => {
     const response = await request(app.getHttpServer()).get('/api/v1/session').expect(200);
     expect(response.body).toEqual({ workspaceId: expect.any(String) });
-    expect(response.headers['set-cookie']?.[0]).toMatch(/^shearpath_workspace=[0-9a-f-]{36}; Path=\/; HttpOnly; SameSite=Lax$/);
+    const cookie = setCookie(response)!;
+    // Secure is off in the tests, as in the local stack (SESSION_COOKIE_SECURE).
+    expect(cookie).toMatch(/^shearpath_session=[A-Za-z0-9_-]{43}; Max-Age=43200; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Lax$/);
+    const token = cookie.slice('shearpath_session='.length, cookie.indexOf(';'));
+    // Only the token's hash is stored, in the visitor's workspace, for a personal device.
+    const stored = await psql(db, `SELECT encode(token_hash, 'hex'), workspace_id, user_id IS NULL, shared_device FROM auth.session WHERE token_hash = decode('${sha256(token)}', 'hex')`);
+    expect(stored.trim()).toBe(`${sha256(token)}|${response.body.workspaceId}|t|f`);
   });
 
-  it('refuses a request with no workspace as problem details', async () => {
+  it('keeps a live session: the same workspace and no new cookie', async () => {
+    const { agent, workspaceId } = await visitor();
+    const again = await agent.get('/api/v1/session').expect(200);
+    expect(again.body).toEqual({ workspaceId });
+    expect(setCookie(again)).toBeUndefined();
+  });
+
+  it('refuses a request with no session as problem details', async () => {
     const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').expect(400);
     expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(response.body).toMatchObject({ status: 400, code: 'workspace-required', type: '/problems/workspace-required' });
   });
 
-  it('ignores a workspace header: only the cookie counts', async () => {
+  it('ignores a workspace header and the old workspace cookie: only the session counts', async () => {
     const { workspaceId } = await visitor();
     await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('x-workspace-id', workspaceId).expect(400);
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', `shearpath_workspace=${workspaceId}`).expect(400);
   });
 
-  it('refuses a cookie for a workspace that does not exist', async () => {
-    await request(app.getHttpServer())
-      .get('/api/v1/inventory/lots')
-      .set('Cookie', 'shearpath_workspace=00000000-0000-4000-8000-000000000000')
-      .expect(400);
+  it('gives a visitor with the old workspace cookie a session silently, and clears that cookie', async () => {
+    const { workspaceId } = await visitor();
+    const response = await request(app.getHttpServer()).get('/api/v1/session').set('Cookie', `shearpath_workspace=${workspaceId}`).expect(200);
+    expect(setCookie(response)).toBeDefined();
+    expect(setCookie(response, 'shearpath_workspace')).toMatch(/^shearpath_workspace=; Path=\/; Expires=Thu, 01 Jan 1970/);
+  });
+
+  it.each([
+    ['forged', 'A'.repeat(43)],
+    ['malformed', 'not%20a%20token'],
+  ])('refuses a %s cookie, and GET /session replaces it silently', async (_, value) => {
+    const forged = `shearpath_session=${value}`;
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', forged).expect(400);
+    const replaced = await request(app.getHttpServer()).get('/api/v1/session').set('Cookie', forged).expect(200);
+    expect(setCookie(replaced)).toMatch(/^shearpath_session=[A-Za-z0-9_-]{43};/);
+  });
+
+  it.each([
+    ['expired', "created_at = now() - interval '12 hours 1 second'"],
+    ['revoked', 'revoked_at = now()'],
+  ])('refuses an %s session, and GET /session replaces it silently', async (_, change) => {
+    const { agent, workspaceId, token: old } = await visitor();
+    await psql(db, `UPDATE auth.session SET ${change} WHERE token_hash = decode('${sha256(old)}', 'hex')`);
+    expect((await agent.get('/api/v1/inventory/lots').expect(400)).body.code).toBe('workspace-required');
+    const replaced = await agent.get('/api/v1/session').expect(200);
+    expect(replaced.body).toEqual({ workspaceId });
+    expect(tokenOf(replaced)).not.toBe(old);
+    await agent.get('/api/v1/inventory/lots').expect(200);
+  });
+
+  it('marks a session used at most once a minute', async () => {
+    const { agent, token } = await visitor();
+    const hash = sha256(token);
+    const lastUsed = () => psql(db, `SELECT last_used_at FROM auth.session WHERE token_hash = decode('${hash}', 'hex')`);
+    await psql(db, `UPDATE auth.session SET last_used_at = now() - interval '30 seconds' WHERE token_hash = decode('${hash}', 'hex')`);
+    const recent = await lastUsed();
+    await agent.get('/api/v1/inventory/lots').expect(200);
+    expect(await lastUsed()).toBe(recent);
+    await psql(db, `UPDATE auth.session SET last_used_at = now() - interval '2 minutes' WHERE token_hash = decode('${hash}', 'hex')`);
+    const stale = await lastUsed();
+    await agent.get('/api/v1/inventory/lots').expect(200);
+    expect(await lastUsed()).not.toBe(stale);
+  });
+});
+
+describe("state-changing requests from another site's page", () => {
+  it("refuses a command whose Origin is not the app's own: 403 cross-origin", async () => {
+    const { agent, at } = await visitor();
+    // As behind the proxy, which forwards the browser's Host.
+    // A body the schema refuses, so the request that gets past the origin check records nothing in
+    // the demo workspace the other tests share.
+    const send = (origin: string) =>
+      agent.post('/api/v1/inventory/lots').set('Host', 'shearpath.test').set('Origin', origin).set('Idempotency-Key', `origin-${origin}`).send({ ...intake(at('rack-a1')), sheets: 0 });
+    expect((await send('http://other.example').expect(403)).body).toMatchObject({ status: 403, code: 'cross-origin' });
+    expect((await send('http://shearpath.test.other.example').expect(403)).body.code).toBe('cross-origin');
+    expect((await send('null').expect(403)).body.code).toBe('cross-origin');
+    expect((await send('http://shearpath.test').expect(400)).body.code).toBe('validation-failed');
+  });
+
+  it('lets reads through whatever their Origin', async () => {
+    const { agent } = await visitor();
+    await agent.get('/api/v1/inventory/lots').set('Origin', 'http://other.example').expect(200);
   });
 });
 

@@ -39,7 +39,7 @@ export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   return parse<T>(response);
 }
 
-/** Pins the visitor's workspace cookie (ADR 0015): joins the current demo workspace if needed. */
+/** Gets the visitor a session (ADR 0022): joins the current demo workspace if needed. */
 /** The workspace this page joined at startup. */
 let joined: string | undefined;
 
