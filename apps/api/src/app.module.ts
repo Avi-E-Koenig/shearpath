@@ -3,7 +3,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { CoordinationController } from './coordination/coordination.controller.ts';
-import { DatabaseModule } from './database.ts';
+import { AuthDatabaseModule, DatabaseModule } from './database.ts';
 import { HealthController } from './health.controller.ts';
 import { SameOriginGuard } from './http/origin.ts';
 import { ProblemDetailsFilter } from './http/problem-details.filter.ts';
@@ -21,7 +21,7 @@ import { SessionController } from './session/session.controller.ts';
  * problem details.
  */
 @Module({
-  imports: [DatabaseModule, LiveModule],
+  imports: [DatabaseModule, AuthDatabaseModule, LiveModule],
   controllers: [
     HealthController,
     SessionController,

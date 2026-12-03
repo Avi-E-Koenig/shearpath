@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The per-cluster bootstrap (ADR 0020), run by the person who owns the cluster:
-#   scripts/db-bootstrap.sh         the five roles and their passwords
+#   scripts/db-bootstrap.sh         the six roles and their passwords
 #   scripts/db-bootstrap.sh <env>   the same, then the environment's database and its grants
 # Safe to run again. Roles are cluster-wide, so every database on a cluster shares their
 # passwords; staging and prod each have their own cluster (ADR 0014).
@@ -19,8 +19,8 @@ psql_admin -d postgres -f /bootstrap/roles.sql
 # Each statement is built with format(), so no quoted word follows the keyword for a secret
 # scanner to misread. The values reach psql through its stdin, not its command line.
 {
-  printf '\\set migrator %s\n\\set app %s\n\\set events %s\n\\set solver %s\n\\set readonly %s\n' \
-    "$MIGRATOR_DB_PASSWORD" "$APP_DB_PASSWORD" "$EVENTS_DB_PASSWORD" "$SOLVER_DB_PASSWORD" "$READONLY_DB_PASSWORD"
+  printf '\\set migrator %s\n\\set app %s\n\\set events %s\n\\set solver %s\n\\set auth %s\n\\set readonly %s\n' \
+    "$MIGRATOR_DB_PASSWORD" "$APP_DB_PASSWORD" "$EVENTS_DB_PASSWORD" "$SOLVER_DB_PASSWORD" "$AUTH_DB_PASSWORD" "$READONLY_DB_PASSWORD"
   cat <<'SQL'
 SELECT format('ALTER ROLE %I PASSWORD %L', role_name, secret)
 FROM (VALUES
@@ -28,6 +28,7 @@ FROM (VALUES
   ('shearpath_app', :'app'),
   ('shearpath_events', :'events'),
   ('shearpath_solver', :'solver'),
+  ('shearpath_auth', :'auth'),
   ('shearpath_readonly', :'readonly')
 ) AS logins (role_name, secret)
 \gexec

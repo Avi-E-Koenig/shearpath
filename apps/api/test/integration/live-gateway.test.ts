@@ -2,14 +2,15 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { scratchDatabases } from '@shearpath/db';
 import { event, LiveEnvelope, MAX_REPLAY, type SubscribeReply, type SubscribeRequest } from '@shearpath/contracts';
-import { type Database, deliverLive, inUnitOfWork, numberOutbox, openSession, recordEvent, retireWorkspace, sql, type WorkspaceId } from '@shearpath/platform';
+import { openSession } from '@shearpath/auth';
+import { type Database, deliverLive, inUnitOfWork, numberOutbox, recordEvent, retireWorkspace, sql, type WorkspaceId } from '@shearpath/platform';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { io as connectClient, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { LiveLink } from '../../src/live/live-link.ts';
 import { SESSION_COOKIE } from '../../src/http/workspace.ts';
 
@@ -22,6 +23,7 @@ const scratch = scratchDatabases();
 let db: string;
 let app: INestApplication;
 let appPool: Database;
+let authPool: Database;
 let events: Database;
 let admin: Database;
 let url: string;
@@ -34,12 +36,14 @@ const sockets: Socket[] = [];
 beforeAll(async () => {
   db = await scratch.migrated();
   appPool = await scratch.pool(db, 'shearpath_app');
+
+  authPool = await scratch.pool(db, 'shearpath_auth');
   events = await scratch.pool(db, 'shearpath_events');
   admin = await scratch.pool(db, 'postgres');
   workspace = await scratch.workspace(db);
   other = await scratch.workspace(db);
   visitor = await sessionIn(workspace);
-  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(appPool).compile();
+  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(appPool).overrideProvider(AUTH_DATABASE).useValue(authPool).compile();
   app = module.createNestApplication();
   configureApp(app);
   await app.listen(0);
@@ -54,7 +58,7 @@ afterAll(async () => {
 });
 
 /** A demo visitor's session in a workspace: its token. */
-const sessionIn = (inWorkspace: WorkspaceId) => openSession(appPool, { workspaceId: inWorkspace, sharedDevice: false });
+const sessionIn = (inWorkspace: WorkspaceId) => openSession(authPool, { workspaceId: inWorkspace, sharedDevice: false });
 
 /** A browser stand-in with a session cookie (its token), collecting live envelopes. */
 function browser(token: string | null = visitor, origin?: string) {
@@ -146,7 +150,7 @@ describe('subscribing', () => {
 
   it("refuses a topic in a role the session doesn't hold", async () => {
     // A signed-in user's session, before memberships exist, holds no role (ADR 0022).
-    const token = await openSession(appPool, { workspaceId: workspace, sharedDevice: false, userId: randomUUID() });
+    const token = await openSession(authPool, { workspaceId: workspace, sharedDevice: false, userId: randomUUID() });
     const { connected, subscribe } = browser(token);
     await connected;
     expect(await subscribe({ topic: 'stock', cursor: 0, role: 'warehouse' })).toEqual({ outcome: 'forbidden' });

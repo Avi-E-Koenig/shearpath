@@ -20,6 +20,7 @@ export const SECRET_NAMES = [
   'APP_DB_PASSWORD',
   'EVENTS_DB_PASSWORD',
   'SOLVER_DB_PASSWORD',
+  'AUTH_DB_PASSWORD',
   'READONLY_DB_PASSWORD',
 ] as const;
 
@@ -34,6 +35,7 @@ const PASSWORD_OF = {
   shearpath_app: 'APP_DB_PASSWORD',
   shearpath_events: 'EVENTS_DB_PASSWORD',
   shearpath_solver: 'SOLVER_DB_PASSWORD',
+  shearpath_auth: 'AUTH_DB_PASSWORD',
   shearpath_readonly: 'READONLY_DB_PASSWORD',
   // Tests only: to arrange rows and locks that no service role may touch.
   postgres: 'POSTGRES_PASSWORD',

@@ -34,7 +34,6 @@ export {
 } from './live-delivery.ts';
 export { DomainRefusal, refuse, type Refusal } from './refusal.ts';
 export { Timestamp } from './rows.ts';
-export { moveSession, openSession, resolveSession, type Session, type SessionLimits, SessionToken } from './sessions.ts';
 export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';
 export { readInWorkspace, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';
 export {

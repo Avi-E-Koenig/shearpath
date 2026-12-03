@@ -4,7 +4,7 @@ import type { Database } from '@shearpath/platform';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppModule, configureApp } from '../src/app.module.ts';
-import { DATABASE } from '../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../src/database.ts';
 import { EventsHealth, EventsModule } from '../src/events/events.module.ts';
 import { DELIVER_LIVE } from '../src/events/live-delivery.ts';
 import { NUMBER_OUTBOX } from '../src/events/outbox-publisher.ts';
@@ -27,6 +27,8 @@ describe('health', () => {
   async function startApi(db: Database) {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DATABASE)
+      .useValue(db)
+      .overrideProvider(AUTH_DATABASE)
       .useValue(db)
       .compile();
     const http = module.createNestApplication();
