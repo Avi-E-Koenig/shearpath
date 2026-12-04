@@ -2,7 +2,7 @@ import { type BeforeApplicationShutdown, Inject, Logger } from '@nestjs/common';
 import { ConnectedSocket, MessageBody, type OnGatewayConnection, type OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import { liveSessionIds } from '@shearpath/auth';
 import { LiveRefusal, MAX_REPLAY, type Role, maySubscribe, type SubscribeReply, SubscribeRequest, type UnsubscribeReply, UnsubscribeRequest } from '@shearpath/contracts';
-import { type Database, liveRoom, readInWorkspace, readReplay, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
+import { type Database, liveRoom, readInWorkspace, readReplay, sessionRoom, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { AUTH_DATABASE, DATABASE } from '../database.ts';
@@ -30,9 +30,6 @@ type LiveSocket = Socket<
 
 /** Whether a socket may go on: its workspace's status, or `ended` if its session no longer is live. */
 type Standing = Awaited<ReturnType<typeof workspaceStatus>> | 'ended';
-
-/** The room of every socket on one session, on any replica: revoking the session empties it. */
-const sessionRoom = (sessionId: string) => `session:${sessionId}`;
 
 /** Marks a subscribe or unsubscribe as the latest on its room, and returns its mark. */
 function mark(socket: LiveSocket, room: string): number {

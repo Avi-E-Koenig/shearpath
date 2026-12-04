@@ -1,5 +1,5 @@
 import { event } from '@shearpath/contracts';
-import { type Database, inSerializableRetrying, type NewEvent, recordEvent, refuse, scopeToWorkspace, sql, type Transaction, WorkspaceId } from '@shearpath/platform';
+import { adapterDisconnect, type Database, inSerializableRetrying, type NewEvent, recordEvent, refuse, scopeToWorkspace, sessionRoom, sql, type Transaction, WorkspaceId } from '@shearpath/platform';
 import { z } from 'zod';
 import { Username } from './accounts.ts';
 import { idsOf } from './rows.ts';
@@ -11,7 +11,7 @@ import { idsOf } from './rows.ts';
 
 export interface HostResult {
   readonly accountId: string;
-  /** The sessions that ended; their sockets drop at the api's next live-session check. */
+  /** The sessions that ended; their open sockets are disconnected on every api replica when the change commits. */
   readonly revoked: string[];
   /** The workspaces the account was a member of. */
   readonly workspaces: WorkspaceId[];
@@ -24,6 +24,23 @@ async function accountOrRefuse(tx: Transaction, username: string): Promise<{ id:
   const rows = parsed.success ? await tx.query(sql`select id, disabled_at is not null as disabled from auth.account where username = ${parsed.data} for update`) : [];
   if (!rows[0]) return refuse(404, 'account-not-found', 'no account has that username');
   return z.object({ id: z.uuid(), disabled: z.boolean() }).parse(rows[0]);
+}
+
+/**
+ * Ends the revoked sessions and drops their sockets on every api replica at once, through the
+ * per-session rooms (#197): the NOTIFYs go out when the transaction commits, and not at all if it
+ * rolls back. A replica not listening then has already disconnected all its sockets, and its
+ * live-session check stays the backstop.
+ */
+async function revokeSessions(tx: Transaction, accountId: string): Promise<string[]> {
+  const revoked = idsOf(await tx.query(sql`
+    update auth.session set revoked_at = now() where user_id = ${accountId} and revoked_at is null returning id
+  `));
+  for (const id of revoked) {
+    const { channel, payload } = adapterDisconnect(sessionRoom(id));
+    await tx.query(sql`select pg_notify(${channel}, ${payload})`);
+  }
+  return revoked;
 }
 
 const workspacesOf = async (tx: Transaction, accountId: string) =>
@@ -61,9 +78,7 @@ export async function disableAccount(auth: Database, username: string): Promise<
     if (account.disabled) return { accountId: account.id, revoked: [], workspaces, withoutAdministrator: [] };
     const before = await withoutAdministrator(tx, workspaces);
     await tx.query(sql`update auth.account set disabled_at = now() where id = ${account.id}`);
-    const revoked = idsOf(await tx.query(sql`
-      update auth.session set revoked_at = now() where user_id = ${account.id} and revoked_at is null returning id
-    `));
+    const revoked = await revokeSessions(tx, account.id);
     await recordInEach(tx, workspaces, event('AccountDisabled', 1, { accountId: account.id }));
     const after = await withoutAdministrator(tx, workspaces);
     return { accountId: account.id, revoked, workspaces, withoutAdministrator: after.filter((id) => !before.includes(id)) };
@@ -81,9 +96,7 @@ export async function deleteAccount(auth: Database, username: string): Promise<H
     const workspaces = await workspacesOf(tx, account.id);
     // A workspace already without an enabled administrator (this one disabled, say) has none to lose.
     const before = await withoutAdministrator(tx, workspaces);
-    const revoked = idsOf(await tx.query(sql`
-      update auth.session set revoked_at = now() where user_id = ${account.id} and revoked_at is null returning id
-    `));
+    const revoked = await revokeSessions(tx, account.id);
     await tx.query(sql`delete from auth.membership where account_id = ${account.id}`);
     if ((await withoutAdministrator(tx, workspaces)).some((id) => !before.includes(id))) {
       refuse(409, 'last-administrator', 'the account is the last administrator of a workspace; make someone else administrator first');
