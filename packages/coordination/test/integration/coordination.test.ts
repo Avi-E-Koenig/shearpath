@@ -117,7 +117,7 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
     );
   });
 
-  it('records a signed-in claimant’s account and name, and lets only that account resolve the task (#183)', async () => {
+  it('records a signed-in claimant’s account and name, and lets another member with the role resolve the task (#183, #199)', async () => {
     const { workspace, run } = await setUp();
     const taskId = await run((tx) => createTask(tx, task()));
     const ada = { role: 'planner' as const, name: 'Ada Planner', userId: crypto.randomUUID() };
@@ -128,12 +128,12 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
     expect(await psql(db, `SELECT (payload->'claimedBy')::text FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskClaimed'`)).toBe(
       `{"name": "Ada Planner", "role": "planner", "userId": "${ada.userId}"}\n`,
     );
-    // Another planner, or a demo visitor, holds the role but not the claim.
+    // Another planner can't claim it again, nor can another role resolve it...
     expect(await refusalOf(run((tx) => claimTask(tx, { taskId, actor: bo })))).toBe('task-already-claimed');
-    expect(await refusalOf(run((tx) => resolveTask(tx, { taskId, by: bo, resolution: 'done' })))).toBe('task-claimed-by-another');
-    expect(await refusalOf(run((tx) => resolveTask(tx, { taskId, by: demoActor('planner'), resolution: 'done' })))).toBe('task-claimed-by-another');
-    await run((tx) => resolveTask(tx, { taskId, by: ada, resolution: 'done' }));
-    expect(await psql(db, `SELECT state FROM coordination.task WHERE id = '${taskId}'`)).toBe('resolved\n');
+    expect(await refusalOf(run((tx) => resolveTask(tx, { taskId, by: { ...bo, role: 'supervisor' }, resolution: 'done' })))).toBe('task-claimed-by-another');
+    // ...but another planner can finish it: the claim records Ada, and doesn't lock the task to her.
+    await run((tx) => resolveTask(tx, { taskId, by: bo, resolution: 'done' }));
+    expect(await psql(db, `SELECT state || ' ' || claimed_by_name FROM coordination.task WHERE id = '${taskId}'`)).toBe('resolved Ada Planner\n');
   });
 
   it('lets exactly one of two racing claims win', async () => {

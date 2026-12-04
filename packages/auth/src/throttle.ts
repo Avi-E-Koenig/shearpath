@@ -103,21 +103,22 @@ export async function beginAttempt(auth: Database, username: unknown, { address,
         and id > coalesce((select max(id) from auth.attempt where username = ${key} and succeeded), 0)
     `);
     const account = Counts.parse(counts);
-    const ages = await tx.query<{ age_ms: string }>(sql`
+    const ages = z.array(z.object({ age_ms: z.coerce.number() })).parse(await tx.query(sql`
       select (extract(epoch from now() - attempted_at) * 1000)::bigint as age_ms
       from auth.attempt
       where address = ${address}::inet and not succeeded and attempted_at > now() - make_interval(secs => ${window})
       order by attempted_at desc
       limit ${limits.addressFailures}
-    `);
+    `));
     const delayMs = Math.max(
       accountDelayMs(limits, account.failures, account.since_latest_ms ?? 0),
-      addressDelayMs(limits, ages.map((row) => Number(row.age_ms))),
+      addressDelayMs(limits, ages.map((row) => row.age_ms)),
     );
     if (delayMs > 0) return { delayMs };
-    const [row] = await tx.query<{ id: string }>(sql`
+    // An identity column: a bigint, which the driver returns as a string.
+    const [row] = z.array(z.object({ id: z.string() })).length(1).parse(await tx.query(sql`
       insert into auth.attempt (username, address, succeeded) values (${key}, ${address}::inet, false) returning id
-    `);
+    `));
     return { id: row!.id };
   });
   if ('delayMs' in outcome) throw new SignInThrottled(Math.ceil(outcome.delayMs / 1000));

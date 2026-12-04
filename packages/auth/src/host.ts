@@ -1,11 +1,13 @@
 import { event } from '@shearpath/contracts';
-import { type Database, type NewEvent, recordEvent, refuse, scopeToWorkspace, sql, type Transaction, WorkspaceId } from '@shearpath/platform';
+import { type Database, inSerializableRetrying, type NewEvent, recordEvent, refuse, scopeToWorkspace, sql, type Transaction, WorkspaceId } from '@shearpath/platform';
 import { z } from 'zod';
 import { Username } from './accounts.ts';
+import { idsOf } from './rows.ts';
 
 // Host commands on accounts (#184, ADR 0022): run by whoever operates the environment, not by any
 // workspace's administrator, so they reach every workspace the account belongs to. Each records
-// its event in every one of them, in the same transaction.
+// its event in every one of them, in the same transaction, retried when it conflicts with a
+// concurrent one (40001), as a unit of work is.
 
 export interface HostResult {
   readonly accountId: string;
@@ -53,15 +55,15 @@ async function recordInEach(tx: Transaction, workspaces: WorkspaceId[], recorded
  * Disabling a disabled account changes nothing.
  */
 export async function disableAccount(auth: Database, username: string): Promise<HostResult> {
-  return auth.transaction('serializable', async (tx) => {
+  return inSerializableRetrying(auth, async (tx) => {
     const account = await accountOrRefuse(tx, username);
     const workspaces = await workspacesOf(tx, account.id);
     if (account.disabled) return { accountId: account.id, revoked: [], workspaces, withoutAdministrator: [] };
     const before = await withoutAdministrator(tx, workspaces);
     await tx.query(sql`update auth.account set disabled_at = now() where id = ${account.id}`);
-    const revoked = (await tx.query<{ id: string }>(sql`
+    const revoked = idsOf(await tx.query(sql`
       update auth.session set revoked_at = now() where user_id = ${account.id} and revoked_at is null returning id
-    `)).map((row) => row.id);
+    `));
     await recordInEach(tx, workspaces, event('AccountDisabled', 1, { accountId: account.id }));
     const after = await withoutAdministrator(tx, workspaces);
     return { accountId: account.id, revoked, workspaces, withoutAdministrator: after.filter((id) => !before.includes(id)) };
@@ -74,14 +76,14 @@ export async function disableAccount(auth: Database, username: string): Promise<
  * administrator able to sign in: disable it instead, or make someone else administrator first.
  */
 export async function deleteAccount(auth: Database, username: string): Promise<HostResult> {
-  return auth.transaction('serializable', async (tx) => {
+  return inSerializableRetrying(auth, async (tx) => {
     const account = await accountOrRefuse(tx, username);
     const workspaces = await workspacesOf(tx, account.id);
     // A workspace already without an enabled administrator (this one disabled, say) has none to lose.
     const before = await withoutAdministrator(tx, workspaces);
-    const revoked = (await tx.query<{ id: string }>(sql`
+    const revoked = idsOf(await tx.query(sql`
       update auth.session set revoked_at = now() where user_id = ${account.id} and revoked_at is null returning id
-    `)).map((row) => row.id);
+    `));
     await tx.query(sql`delete from auth.membership where account_id = ${account.id}`);
     if ((await withoutAdministrator(tx, workspaces)).some((id) => !before.includes(id))) {
       refuse(409, 'last-administrator', 'the account is the last administrator of a workspace; make someone else administrator first');

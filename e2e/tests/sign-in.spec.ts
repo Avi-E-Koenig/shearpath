@@ -18,13 +18,14 @@ async function adminApi(baseURL: string, admin: { username: string; password: st
   return api;
 }
 
-/** A new account in the first administrator's workspace (and the second's, if given): its username and temporary password. */
+/** A new account in the first administrator's workspace (and the second's, if given): its id, username and temporary password. */
 async function member(first: APIRequestContext, second?: APIRequestContext) {
   const username = `e2e.member.${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const created = await first.post('/api/v1/admin/members', { data: { username, displayName: 'E2E Member', roles: ['planner'] } });
   expect(created.status()).toBe(201);
   if (second) expect((await second.post('/api/v1/admin/members/existing', { data: { username, roles: ['supervisor'] } })).status()).toBe(201);
-  return { username, temporary: ((await created.json()) as { temporaryPassword: string }).temporaryPassword };
+  const body = (await created.json()) as { member: { accountId: string }; temporaryPassword: string };
+  return { accountId: body.member.accountId, username, temporary: body.temporaryPassword };
 }
 
 /** Signs in on the sign-in page, leaving "This is a shared device" as given. */
@@ -46,6 +47,12 @@ async function choosePassword(page: Page, temporary: string) {
   await page.getByLabel('New password (12 to 128 characters)').fill(PASSWORD);
   await page.getByLabel('New password again').fill(PASSWORD);
   await page.getByRole('button', { name: 'Change password' }).click();
+}
+
+/** The name of the workspace an administrator's session is in. */
+async function workspaceName(api: APIRequestContext): Promise<string> {
+  const session = (await (await api.get('/api/v1/session')).json()) as { workspaceId: string; workspaces: { id: string; name: string }[] };
+  return session.workspaces.find((w) => w.id === session.workspaceId)!.name;
 }
 
 const sessionCookie = async (context: BrowserContext) => (await context.cookies()).find((cookie) => cookie.name === 'shearpath_session');
@@ -131,5 +138,25 @@ test.describe('prod-mode sign-in @prod', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await signIn(page, username, PASSWORD);
     await expect(picker).toBeVisible();
+  });
+
+  test('a refused workspace switch says why, and leaves the member where they were (#199)', async ({ page }) => {
+    const { accountId, username, temporary } = await member(northApi, southApi);
+    const northName = await workspaceName(northApi);
+    const southName = await workspaceName(southApi);
+
+    await signIn(page, username, temporary);
+    await choosePassword(page, temporary);
+    await page.getByRole('region', { name: 'Choose a workspace' }).getByRole('button', { name: northName, exact: true }).click();
+    const workspace = page.getByRole('combobox', { name: 'Workspace' });
+    await expect(workspace.locator('option:checked')).toHaveText(northName);
+
+    // South's administrator removes the member there while their page still offers South.
+    expect((await southApi.delete(`/api/v1/admin/members/${accountId}`)).status()).toBe(204);
+    await workspace.selectOption({ label: southName });
+    await expect(page.getByTestId('switch-error')).toHaveText('this account is not a member of that workspace');
+    await expect(workspace.locator('option:checked')).toHaveText(northName);
+    await expect(page.getByTestId('account')).toHaveText('E2E Member');
+    await expect(page.getByRole('combobox', { name: 'Role' })).toHaveValue('planner');
   });
 });

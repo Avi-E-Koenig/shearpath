@@ -38,3 +38,10 @@ if ! grep -q '^DEMO_MODE=' .env; then
   echo 'DEMO_MODE=true' >> .env
   echo "turned on DEMO_MODE in .env"
 fi
+# The local stack serves plain http, where a Secure cookie isn't kept everywhere; the session cookie
+# is Secure unless this says otherwise (docker-compose.yml), as staging and prod need. Same rule:
+# a line already there is left as it is.
+if ! grep -q '^SESSION_COOKIE_SECURE=' .env; then
+  echo 'SESSION_COOKIE_SECURE=false' >> .env
+  echo "turned off SESSION_COOKIE_SECURE in .env (local http)"
+fi

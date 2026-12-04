@@ -486,26 +486,26 @@ describe('release B: a work order revision mid-production (Mid-Production Change
     expect((await table()).length).toBe(before.length + 1);
   });
 
-  it('records the signed-in planner on the release and the surplus decision, and refuses another planner (#183)', async () => {
+  it('records the signed-in planner on the surplus decision, and lets another planner act on a task one claimed (#183, #199)', async () => {
     const { workspace, run, panels, exceptionId } = await afterApprovedReduction({ claim: false });
     const ada = { role: 'planner' as const, name: 'Ada Planner', userId: crypto.randomUUID() };
     const bo = { role: 'planner' as const, name: 'Bo Planner', userId: crypto.randomUUID() };
+    // Ada claims; Bo, another planner, finishes: the claim records Ada and doesn't lock the task to her.
     await run((tx) => claimTask(tx, { taskId: exceptionId, actor: ada }));
-    const release = (actor: typeof ada) => run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor }));
-    expect(await refusalOf(release(bo))).toBe('task-claimed-by-another');
-    const released = await release(ada);
+    const released = await run((tx) => releaseWorkOrderRevision(tx, { orderItemId: panels.orderItemId, quantity: 6, actor: bo }));
 
     await run((tx) => claimTask(tx, { taskId: released.surplusTaskId, actor: ada }));
-    const decide = (actor: typeof ada) =>
-      run((tx) => decideSurplus(tx, { partGroupId: released.split.surplus.partGroupId, disposition: 'general_stock', actor }));
-    expect(await refusalOf(decide(bo))).toBe('task-claimed-by-another');
-    await decide(ada);
+    await run((tx) => decideSurplus(tx, { partGroupId: released.split.surplus.partGroupId, disposition: 'general_stock', actor: bo }));
+    // The decision names who decided.
     expect(await query(`SELECT decided_by_role || ' ' || decided_by_name || ' ' || decided_by_user_id FROM production.surplus_disposition WHERE workspace_id = '${workspace}'`)).toBe(
-      `planner Ada Planner ${ada.userId}`,
+      `planner Bo Planner ${bo.userId}`,
     );
     expect(
       await query(`SELECT schema_version || ' ' || (payload->'decidedBy')::text FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'SurplusDecided'`),
-    ).toBe(`2 {"name": "Ada Planner", "role": "planner", "userId": "${ada.userId}"}`);
+    ).toBe(`2 {"name": "Bo Planner", "role": "planner", "userId": "${bo.userId}"}`);
+    expect(await query(`SELECT string_agg(claimed_by_name || ' ' || state, ', ' ORDER BY created_at) FROM coordination.task WHERE workspace_id = '${workspace}' AND claimed_by_user_id IS NOT NULL`)).toBe(
+      'Ada Planner resolved, Ada Planner resolved',
+    );
   });
 
   it('keeps the 2 surplus panels as general stock: out of O-101, nothing moves, lineage intact', async () => {

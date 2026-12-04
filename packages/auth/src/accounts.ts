@@ -2,6 +2,7 @@ import { Role } from '@shearpath/contracts';
 import { type Database, refuse, sql, WorkspaceId } from '@shearpath/platform';
 import { z } from 'zod';
 import { checkPassword, hashPassword } from './passwords.ts';
+import { idOf } from './rows.ts';
 
 // Accounts and memberships (ADR 0022), as shearpath_auth: the environment's people and their roles
 // in each workspace. Nothing here touches a business table.
@@ -16,7 +17,9 @@ export const Username = z
   .toLowerCase()
   .regex(/^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$/, 'a username is 3 to 64 of a–z, 0–9, ".", "_" and "-", starting and ending with a letter or digit');
 
-export const DisplayName = z.string().trim().min(1).max(200);
+// 100, the longest name an actor column records beside a claim or a decision (coordination.task,
+// production.surplus_disposition): a longer one could sign in but not act.
+export const DisplayName = z.string().trim().min(1).max(100);
 
 /** One or more of the five roles, each once, in the order Role lists them. */
 export const MembershipRoles = z
@@ -50,16 +53,16 @@ export async function createAccount(db: Database, account: NewAccount): Promise<
   const username = Username.safeParse(account.username);
   if (!username.success) return refuse(422, 'invalid-account', username.error.issues[0]!.message);
   const displayName = DisplayName.safeParse(account.displayName);
-  if (!displayName.success) return refuse(422, 'invalid-account', 'a display name is 1 to 200 characters');
+  if (!displayName.success) return refuse(422, 'invalid-account', 'a display name is 1 to 100 characters');
   checkPassword(account.password, username.data);
   const passwordHash = await hashPassword(account.password);
   try {
-    const rows = await db.query<{ id: string }>(sql`
+    const rows = await db.query(sql`
       insert into auth.account (username, display_name, password_hash, must_change_password)
       values (${username.data}, ${displayName.data}, ${passwordHash}, ${account.mustChangePassword})
       returning id
     `);
-    return { accountId: rows[0]!.id, username: username.data };
+    return { accountId: idOf(rows)!, username: username.data };
   } catch (error) {
     if (code(error) === '23505') refuse(409, 'username-taken', `the username ${username.data} is taken`);
     throw error;

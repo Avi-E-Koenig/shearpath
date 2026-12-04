@@ -26,7 +26,7 @@ export async function bootstrapWorkspace(
   if (workspaceName.length < 1 || workspaceName.length > 200) refuse(422, 'invalid-workspace', 'a workspace name is 1 to 200 characters');
   const username = Username.safeParse(input.username);
   if (!username.success) return refuse(422, 'invalid-account', username.error.issues[0]!.message);
-  if (!DisplayName.safeParse(input.displayName).success) refuse(422, 'invalid-account', 'a display name is 1 to 200 characters');
+  if (!DisplayName.safeParse(input.displayName).success) refuse(422, 'invalid-account', 'a display name is 1 to 100 characters');
   checkPassword(input.password, username.data);
   if (await usernameTaken(auth, username.data)) refuse(409, 'username-taken', `the username ${username.data} is taken`);
 

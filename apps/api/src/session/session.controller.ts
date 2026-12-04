@@ -110,8 +110,10 @@ export class SessionController {
   @ApiProblems(400, 401, 403, 429)
   @ZodSerializerDto(Session)
   async signIn(@Body() body: SignInRequest, @Req() request: Request, @Res({ passthrough: true }) response: Response): Promise<Session> {
-    const signedIn = await signIn(this.auth, { ...body, replacing: tokenOf(request) }, throttleOf(request));
-    return this.replaced({ token: signedIn.token, revoked: [] }, response);
+    const active = async (ids: WorkspaceId[]) => (await activeWorkspaceNames(this.db, ids)).map((workspace) => workspace.id);
+    const signedIn = await signIn(this.auth, { ...body, replacing: tokenOf(request) }, throttleOf(request), active);
+    // The session it replaced ends at once, its sockets on every replica included, as at sign-out.
+    return this.replaced({ token: signedIn.token, revoked: signedIn.revoked === undefined ? [] : [signedIn.revoked] }, response);
   }
 
   /**

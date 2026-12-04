@@ -27,6 +27,8 @@ import {
 // bootstrap, as shearpath_auth, and what that role and shearpath_app can and can't reach.
 
 const scratch = scratchDatabases();
+/** Every workspace serves requests: sign-in's own tests retire none. */
+const everyActive = async <T>(ids: T[]) => ids;
 let db: string;
 let auth: Database;
 let app: Database;
@@ -87,6 +89,11 @@ describe('accounts', () => {
     expect(await refusalOf(createAccount(auth, { username: fresh(), displayName: ' ', password: 'correct horse battery', mustChangePassword: false }))).toBe(
       'invalid-account',
     );
+    // 100 characters at most, what a claim or a decision records beside its role (#199).
+    expect(await refusalOf(createAccount(auth, { username: fresh(), displayName: 'N'.repeat(101), password: 'correct horse battery', mustChangePassword: false }))).toBe(
+      'invalid-account',
+    );
+    await createAccount(auth, { username: fresh(), displayName: 'N'.repeat(100), password: 'correct horse battery', mustChangePassword: false });
     expect(await refusalOf(account(fresh(), 'short'))).toBe('password-too-short');
     const username = fresh('longenough');
     expect(await refusalOf(account(username, username.toUpperCase()))).toBe('password-is-username');
@@ -242,7 +249,7 @@ describe('sign-in (ADR 0022)', () => {
   it("opens a new session in the account's workspace, on a shared device unless told otherwise, revoking the one it replaces", async () => {
     const { username, accountId, workspaceId } = await member();
     const before = await openSession(auth, { workspaceId: await scratch.workspace(db), sharedDevice: false });
-    const signedIn = await signIn(auth, { username: username.toUpperCase(), password: 'correct horse battery staple', sharedDevice: true, replacing: before }, throttle);
+    const signedIn = await signIn(auth, { username: username.toUpperCase(), password: 'correct horse battery staple', sharedDevice: true, replacing: before }, throttle, everyActive);
     expect(signedIn).toMatchObject({ workspaceId, accountId });
     expect(await resolveSession(auth, signedIn.token, limits)).toMatchObject({ userId: accountId, sharedDevice: true, roles: ['operator'] });
     expect(await resolveSession(auth, before, limits)).toBeUndefined();
@@ -250,27 +257,27 @@ describe('sign-in (ADR 0022)', () => {
 
   it("refuses a wrong password and an unknown username alike, without saying which", async () => {
     const { username } = await member();
-    expect(await refusalOf(signIn(auth, { username, password: 'wrong horse battery staple', sharedDevice: true }, throttle))).toBe('sign-in-failed');
-    expect(await refusalOf(signIn(auth, { username: fresh('ghost'), password: 'correct horse battery staple', sharedDevice: true }, throttle))).toBe('sign-in-failed');
-    expect(await refusalOf(signIn(auth, { username: 'not a username!', password: 'x', sharedDevice: true }, throttle))).toBe('sign-in-failed');
-    expect(await refusalOf(signIn(auth, { username, password: undefined, sharedDevice: true }, throttle))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username, password: 'wrong horse battery staple', sharedDevice: true }, throttle, everyActive))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username: fresh('ghost'), password: 'correct horse battery staple', sharedDevice: true }, throttle, everyActive))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username: 'not a username!', password: 'x', sharedDevice: true }, throttle, everyActive))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username, password: undefined, sharedDevice: true }, throttle, everyActive))).toBe('sign-in-failed');
   });
 
   it('refuses a disabled account, and one with no workspace, only to the right password', async () => {
     const disabled = await member();
     await auth.query(sql`update auth.account set disabled_at = now() where id = ${disabled.accountId}`);
-    expect(await refusalOf(signIn(auth, { username: disabled.username, password: 'wrong horse battery staple', sharedDevice: true }, throttle))).toBe('sign-in-failed');
-    expect(await refusalOf(signIn(auth, { username: disabled.username, password: 'correct horse battery staple', sharedDevice: true }, throttle))).toBe('account-disabled');
+    expect(await refusalOf(signIn(auth, { username: disabled.username, password: 'wrong horse battery staple', sharedDevice: true }, throttle, everyActive))).toBe('sign-in-failed');
+    expect(await refusalOf(signIn(auth, { username: disabled.username, password: 'correct horse battery staple', sharedDevice: true }, throttle, everyActive))).toBe('account-disabled');
     const loner = fresh('loner');
     await account(loner);
-    expect(await refusalOf(signIn(auth, { username: loner, password: 'correct horse battery staple', sharedDevice: true }, throttle))).toBe('no-workspace');
+    expect(await refusalOf(signIn(auth, { username: loner, password: 'correct horse battery staple', sharedDevice: true }, throttle, everyActive))).toBe('no-workspace');
     expect(await count(`SELECT count(*) FROM auth.session WHERE user_id = '${disabled.accountId}'`)).toBe(0);
   });
 
   it('opens a session with no workspace for an account in several, to pick one next (#182)', async () => {
     const busy = await member();
     await addMembership(auth, { accountId: busy.accountId, workspaceId: await scratch.workspace(db), roles: ['planner'] });
-    const signedIn = await signIn(auth, { username: busy.username, password: 'correct horse battery staple', sharedDevice: false }, throttle);
+    const signedIn = await signIn(auth, { username: busy.username, password: 'correct horse battery staple', sharedDevice: false }, throttle, everyActive);
     expect(signedIn.workspaceId).toBeNull();
     expect(await resolveSession(auth, signedIn.token, limits)).toMatchObject({ workspaceId: null, userId: busy.accountId, roles: [] });
     // A demo session always has a workspace: the database holds that line.
@@ -286,21 +293,21 @@ describe('a password change and switching workspace (#182)', () => {
     const { accountId } = await createAccount(auth, { username, displayName: 'Sam Self', password: 'correct horse battery staple', mustChangePassword });
     const workspaceId = await scratch.workspace(db);
     await addMembership(auth, { accountId, workspaceId, roles });
-    const { token } = await signIn(auth, { username, password: 'correct horse battery staple', sharedDevice: false }, throttle);
+    const { token } = await signIn(auth, { username, password: 'correct horse battery staple', sharedDevice: false }, throttle, everyActive);
     return { username, accountId, workspaceId, token, session: (await resolveSession(auth, token, limits))! };
   }
 
   it('clears a temporary password, ends every session of the account and opens a new one in the same workspace', async () => {
     const me = await signedInAs(['planner'], true);
     expect(me.session.mustChangePassword).toBe(true);
-    const elsewhere = (await signIn(auth, { username: me.username, password: 'correct horse battery staple', sharedDevice: true }, throttle)).token;
+    const elsewhere = (await signIn(auth, { username: me.username, password: 'correct horse battery staple', sharedDevice: true }, throttle, everyActive)).token;
     const changed = await changePassword(auth, me.session, { currentPassword: 'correct horse battery staple', newPassword: NEW }, throttle);
     expect(new Set(changed.revoked)).toEqual(new Set([me.session.id, (await auth.query<{ id: string }>(sql`select id from auth.session where token_hash = decode(${createHash('sha256').update(elsewhere).digest('hex')}, 'hex')`))[0]!.id]));
     expect(await resolveSession(auth, me.token, limits)).toBeUndefined();
     expect(await resolveSession(auth, elsewhere, limits)).toBeUndefined();
     expect(await resolveSession(auth, changed.token, limits)).toMatchObject({ workspaceId: me.workspaceId, mustChangePassword: false, sharedDevice: false });
-    expect(await refusalOf(signIn(auth, { username: me.username, password: 'correct horse battery staple', sharedDevice: true }, throttle))).toBe('sign-in-failed');
-    await signIn(auth, { username: me.username, password: NEW, sharedDevice: true }, throttle);
+    expect(await refusalOf(signIn(auth, { username: me.username, password: 'correct horse battery staple', sharedDevice: true }, throttle, everyActive))).toBe('sign-in-failed');
+    await signIn(auth, { username: me.username, password: NEW, sharedDevice: true }, throttle, everyActive);
   });
 
   it('refuses a wrong current password, a new one breaking the rule, the same one, and a demo session', async () => {
@@ -435,13 +442,29 @@ describe('host commands on an account (#184)', () => {
     expect(disabled).toMatchObject({ accountId, workspaces: [one, two].sort(), withoutAdministrator: [one] });
     expect(disabled.revoked).toHaveLength(2);
     for (const token of sessions) expect(await resolveSession(auth, token, { maxAgeMs: 3_600_000, idleMs: 900_000 })).toBeUndefined();
-    expect(await refusalOf(signIn(auth, { username, password: 'correct horse battery staple', sharedDevice: false }, throttle))).toBe('account-disabled');
+    expect(await refusalOf(signIn(auth, { username, password: 'correct horse battery staple', sharedDevice: false }, throttle, everyActive))).toBe('account-disabled');
     expect(await events('AccountDisabled', accountId)).toEqual([one, two].sort());
     expect(await count(`SELECT count(*) FROM auth.membership WHERE account_id = '${accountId}'`)).toBe(2);
 
     expect((await disableAccount(auth, username)).revoked).toEqual([]);
     expect(await events('AccountDisabled', accountId)).toHaveLength(2);
     expect(await refusalOf(disableAccount(auth, 'no-such-account'))).toBe('account-not-found');
+  });
+
+  it('retries a host command that conflicts with a concurrent one, rather than failing (#199)', async () => {
+    // Administrators of one workspace disabled all at once: each reads the others' memberships,
+    // so under SERIALIZABLE some conflict (40001) and must be run again.
+    const workspaceId = await scratch.workspace(db);
+    const usernames = Array.from({ length: 6 }, () => fresh('host-race'));
+    for (const username of usernames) {
+      const { accountId } = await account(username);
+      await addMembership(auth, { accountId, workspaceId, roles: ['administrator'] });
+    }
+    const results = await Promise.all(usernames.map((username) => disableAccount(auth, username)));
+    expect(results.map((result) => result.workspaces)).toEqual(usernames.map(() => [workspaceId]));
+    // Exactly one of them, the last to commit, left the workspace without an administrator.
+    expect(results.filter((result) => result.withoutAdministrator.length > 0)).toHaveLength(1);
+    expect(await count(`SELECT count(*) FROM auth.account a JOIN auth.membership m ON m.account_id = a.id WHERE m.workspace_id = '${workspaceId}' AND a.disabled_at IS NULL`)).toBe(0);
   });
 
   it('deletes an account, its memberships and sessions, with an event in each workspace; history keeps its id', async () => {

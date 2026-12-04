@@ -2,15 +2,17 @@
 // own (Idempotency-Key), so a network retry of that request is answered once; a second click is a
 // second command, which the views prevent by disabling their buttons while one runs.
 
+import type { Role, Session } from '@shearpath/contracts';
+
 const BASE = '/api/v1';
 
 /**
  * The role every request acts in (ADR 0022), sent in the Acting-Role header: the role switch's
  * choice. A demo session holds all four, so the server refuses only what the role may not do.
  */
-let actingRole: string | undefined;
+let actingRole: Role | undefined;
 
-export function actAs(role: string) {
+export function actAs(role: Role) {
   actingRole = role;
 }
 
@@ -70,18 +72,8 @@ async function send<T>(method: 'PUT' | 'DELETE', path: string, body?: unknown): 
 export const put = <T>(path: string, body: unknown) => send<T>('PUT', path, body);
 export const del = (path: string) => send<void>('DELETE', path);
 
-/** The visitor's session (ADR 0022): a demo one has no account and holds the four business roles. */
-export interface Session {
-  /** None while a signed-in account in several workspaces picks one. */
-  workspaceId: string | null;
-  account: { username: string; displayName: string } | null;
-  roles: string[];
-  sharedDevice: boolean;
-  /** A temporary password: change it before anything else. */
-  mustChangePassword: boolean;
-  /** The workspaces to pick or switch to; none in a demo session. */
-  workspaces: { id: string; name: string }[];
-}
+/** The visitor's session (ADR 0022), as the contract defines it: a demo one has no account and holds the four business roles. */
+export type { Session };
 
 /** The workspace this page joined at startup. */
 let joined: string | undefined;

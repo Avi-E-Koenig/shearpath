@@ -181,6 +181,10 @@ describe('the administrator’s own workspace (#184)', () => {
     expect((await admin(token).post('/admin/members', { username: 'nia.new', displayName: 'Again', roles: ['planner'] }).expect(409)).body.code).toBe('username-taken');
     expect((await admin(token).post('/admin/members', { username: 'Nia New', displayName: 'Bad', roles: ['planner'] }).expect(422)).body.code).toBe('invalid-account');
     expect((await admin(token).post('/admin/members', { username: 'no-roles', displayName: 'No roles', roles: [] }).expect(400)).body.code).toBe('validation-failed');
+    // A display name is recorded beside claims and decisions, which keep 100 characters (#199).
+    const long = await admin(token).post('/admin/members', { username: 'long-name', displayName: 'N'.repeat(101), roles: ['planner'] }).expect(400);
+    expect(long.body).toMatchObject({ code: 'validation-failed', errors: [{ path: 'displayName' }] });
+    await admin(token).post('/admin/members', { username: 'long-enough', displayName: 'N'.repeat(100), roles: ['planner'] }).expect(201);
   });
 
   it('adds an existing account by username, leaving its password and other workspaces alone', async () => {

@@ -49,7 +49,8 @@ export async function claimTask(tx: WorkspaceTx, command: { taskId: string; acto
 
 /**
  * Resolves a claimed task by doing it: called by the command that does it, in its unit of work.
- * Refused unless the task is claimed by the acting person: the same role and, signed in, account.
+ * Refused unless the task is claimed in the acting role; any holder of that role may resolve it,
+ * whoever claimed it (#199: the claimant's account is recorded, not required).
  */
 export async function resolveTask(tx: WorkspaceTx, command: { taskId: string; by: Actor; resolution: string }): Promise<void> {
   if (!(await markResolved(tx, command.taskId, command.by, command.resolution))) {
