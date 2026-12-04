@@ -5,8 +5,93 @@ import { z } from 'zod';
 
 const Id = z.uuid();
 
-/** The visitor's session: which workspace their cookie pins. */
-export const Session = z.object({ workspaceId: Id });
+/**
+ * The role a request acts in (ADR 0022), named on every request in the Acting-Role header. The
+ * four business roles, and the administrator, who manages accounts (from #184).
+ */
+export const Role = z.enum(['planner', 'warehouse', 'operator', 'supervisor', 'administrator']);
+export type Role = z.infer<typeof Role>;
+export const BUSINESS_ROLES = ['planner', 'warehouse', 'operator', 'supervisor'] as const satisfies readonly Role[];
+export const ACTING_ROLE_HEADER = 'Acting-Role';
+
+/**
+ * The visitor's session (ADR 0022): the workspace its cookie pins, and who holds it. A demo
+ * session has no account and holds the four business roles; a signed-in one holds its account's
+ * roles in the workspace. A signed-in session has no workspace until its account, a member of
+ * several, picks one from `workspaces`; with `mustChangePassword`, it may only change the password.
+ */
+export const Session = z.object({
+  workspaceId: Id.nullable(),
+  account: z.object({ username: z.string(), displayName: z.string() }).nullable(),
+  roles: z.array(Role),
+  sharedDevice: z.boolean(),
+  mustChangePassword: z.boolean(),
+  /** The workspaces the account may pick or switch to (still serving requests); none for a demo session. */
+  workspaces: z.array(z.object({ id: Id, name: z.string() })),
+});
+export type Session = z.infer<typeof Session>;
+
+/** POST /session/sign-in. A device is shared unless the person says it isn't (ADR 0022). */
+export const SignInRequest = z.object({
+  username: z.string().max(200),
+  password: z.string().max(1024),
+  sharedDevice: z.boolean().default(true),
+});
+export type SignInRequest = z.infer<typeof SignInRequest>;
+
+/** POST /session/password: the current password (a temporary one included) and the new one. */
+export const ChangePasswordRequest = z.object({ currentPassword: z.string().max(1024), newPassword: z.string().max(1024) });
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
+
+/** POST /session/workspace: pick, or switch to, one of the account's workspaces. */
+export const SwitchWorkspaceRequest = z.object({ workspaceId: Id });
+export type SwitchWorkspaceRequest = z.infer<typeof SwitchWorkspaceRequest>;
+
+// The administrator's view of the workspace's members (#184).
+
+/** One or more roles, each once. */
+const MemberRoles = z.array(Role).min(1).max(5);
+
+/** A member of the administrator's workspace: the account, and its roles there. */
+export const Member = z.object({
+  accountId: Id,
+  username: z.string(),
+  displayName: z.string(),
+  roles: z.array(Role),
+  /** Their password is temporary: they must change it at their next sign-in. */
+  mustChangePassword: z.boolean(),
+  /** A host command disabled the account everywhere: it can't sign in. */
+  disabled: z.boolean(),
+  addedAt: z.string(),
+});
+export type Member = z.infer<typeof Member>;
+
+export const MemberList = z.object({ members: z.array(Member) });
+export type MemberList = z.infer<typeof MemberList>;
+
+/** POST /admin/members: a new account, with a temporary password the server chooses. */
+export const CreateMemberRequest = z.object({ username: z.string().max(200), displayName: z.string().max(100), roles: MemberRoles });
+export type CreateMemberRequest = z.infer<typeof CreateMemberRequest>;
+
+/** POST /admin/members/existing: an account that already exists, by username. */
+export const AddMemberRequest = z.object({ username: z.string().max(200), roles: MemberRoles });
+export type AddMemberRequest = z.infer<typeof AddMemberRequest>;
+
+/** PUT /admin/members/{accountId}/roles: the member's roles in the workspace, all of them. */
+export const ChangeRolesRequest = z.object({ roles: MemberRoles });
+export type ChangeRolesRequest = z.infer<typeof ChangeRolesRequest>;
+
+/**
+ * A temporary password, shown this once: the server keeps only its hash. The person must change it
+ * at their next sign-in.
+ */
+const TemporaryPassword = z.string();
+
+export const CreatedMember = z.object({ member: Member, temporaryPassword: TemporaryPassword });
+export type CreatedMember = z.infer<typeof CreatedMember>;
+
+export const PasswordReset = z.object({ temporaryPassword: TemporaryPassword });
+export type PasswordReset = z.infer<typeof PasswordReset>;
 
 export const LocationType = z.enum([
   'warehouse',
@@ -441,9 +526,6 @@ export const Task = z.object({
 
 /** A role's inbox: the tasks still open or claimed, oldest first, and its alerts, newest first. */
 export const Inbox = z.object({ tasks: z.array(Task), alerts: z.array(Alert) });
-
-/** POST /coordination/tasks/{id}/claim: the role's person claims the task before acting. */
-export const ClaimTaskRequest = z.object({ role: z.enum(['planner', 'warehouse', 'operator', 'supervisor']) });
 
 /** POST /ordering/orders/{id}/revisions/{revision}/approve and /reject: the order approver's decision on a revision. */
 export const DecideRevisionResponse = z.object({

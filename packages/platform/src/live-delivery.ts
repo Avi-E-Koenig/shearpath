@@ -22,10 +22,14 @@ export const LIVE_EVENT = 'live';
 /** A workspace's room for a topic: only sockets of that workspace join it (ADR 0015). */
 export const liveRoom = (workspaceId: string, topic: string) => `${workspaceId}:${topic}`;
 
+/** The room of every socket on one session, on any api replica: revoking the session empties it (ADR 0022). */
+export const sessionRoom = (sessionId: string) => `session:${sessionId}`;
+
 /** The adapter's sender id for messages from outside the cluster, so they don't count as a server. */
 const EMITTER_UID = 'emitter';
-/** socket.io-adapter's MessageType.BROADCAST; socket.io-parser's PacketType.EVENT. */
+/** socket.io-adapter's MessageType.BROADCAST and DISCONNECT_SOCKETS; socket.io-parser's PacketType.EVENT. */
 const BROADCAST = 3;
+const DISCONNECT_SOCKETS = 6;
 const EVENT_PACKET = 2;
 /**
  * PostgreSQL refuses a NOTIFY payload of 8000 bytes or more. The adapter moves larger messages to
@@ -52,6 +56,18 @@ export function adapterBroadcast(room: string, envelope: LiveEnvelope, nsp = '/'
     throw new TooLargeToSend(envelope.seq, envelope.type, Buffer.byteLength(payload));
   }
   return { channel: `socket.io#${nsp}`, payload };
+}
+
+/**
+ * The adapter's NOTIFY that disconnects every socket in one room of the default namespace, on
+ * every api replica listening: what `server.in(room).disconnectSockets(true)` sends, for a sender
+ * outside the api (a host command). Sent inside a transaction, it goes out only if that commits.
+ * A test against the real adapter (apps/api/test/integration/live-delivery.test.ts) fails if this
+ * drifts from it.
+ */
+export function adapterDisconnect(room: string, nsp = '/'): { channel: string; payload: string } {
+  const message = { uid: EMITTER_UID, nsp, type: DISCONNECT_SOCKETS, data: { opts: { rooms: [room], except: [], flags: {} }, close: true } };
+  return { channel: `socket.io#${nsp}`, payload: JSON.stringify(message) };
 }
 
 const Checkpoint = z.object({ seq: z.coerce.number().int().nonnegative() });

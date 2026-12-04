@@ -3,18 +3,20 @@ import { expect, type Page, test } from '@playwright/test';
 // The demo story through the role views (#34), with two tabs of one visitor: the planner's and
 // the warehouse's. What one does reaches the other live (ADR 0013), without a reload.
 
+// The test's own reads name a role, as every request does (ADR 0022): the supervisor's, who reads everything.
+const asSupervisor = { headers: { 'Acting-Role': 'supervisor' } };
 const balancesAt = async (page: Page, locationId: string) =>
-  ((await (await page.request.get('/api/v1/ledger/balances')).json()) as { itemId: string; locationId: string; quantity: number }[]).filter(
+  ((await (await page.request.get('/api/v1/ledger/balances', asSupervisor)).json()) as { itemId: string; locationId: string; quantity: number }[]).filter(
     (balance) => balance.locationId === locationId,
   );
 const locationIdOf = async (page: Page, code: string) =>
-  ((await (await page.request.get('/api/v1/ledger/locations')).json()) as { id: string; code: string }[]).find((l) => l.code === code)!.id;
+  ((await (await page.request.get('/api/v1/ledger/locations', asSupervisor)).json()) as { id: string; code: string }[]).find((l) => l.code === code)!.id;
 const stationIdOf = async (page: Page, code: string) =>
-  ((await (await page.request.get('/api/v1/production/stations')).json()) as { id: string; code: string }[]).find((s) => s.code === code)!.id;
+  ((await (await page.request.get('/api/v1/production/stations', asSupervisor)).json()) as { id: string; code: string }[]).find((s) => s.code === code)!.id;
 /** The next production report the page sends. */
 const nextReport = (page: Page) =>
   page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/v1/production/reports'));
-const lotsOf = async (page: Page) => (await (await page.request.get('/api/v1/inventory/lots')).json()) as { id: string }[];
+const lotsOf = async (page: Page) => (await (await page.request.get('/api/v1/inventory/lots', asSupervisor)).json()) as { id: string }[];
 
 test('planner, warehouse, operator and supervisor drive the two-order story, with live updates between tabs', async ({ context }) => {
   test.setTimeout(90_000);

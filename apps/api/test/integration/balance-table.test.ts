@@ -1,12 +1,14 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { scratchDatabases } from '@shearpath/db';
+import { psql, scratchDatabases } from '@shearpath/db';
+import { ACTING_ROLE_HEADER, type Role } from '@shearpath/contracts';
 import type { Database } from '@shearpath/platform';
-import request from 'supertest';
+import type request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
+import { actingAgent } from './acting-agent.ts';
 
 // The Two-Order Guillotine Scenario's balance table (vault/concepts/Two-Order Guillotine Scenario.md),
 // the primary reconciliation test: after every command that touches the ledger, and after a resend
@@ -16,11 +18,14 @@ import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
 const scratch = scratchDatabases();
 let app: INestApplication;
 let pool: Database;
+let db: string;
 
 beforeAll(async () => {
-  pool = await scratch.pool(await scratch.migrated(), 'shearpath_app');
+  db = await scratch.migrated();
+  pool = await scratch.pool(db, 'shearpath_app');
+  const authPool = await scratch.pool(db, 'shearpath_auth');
   await seedDemoPlant(pool);
-  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).compile();
+  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).overrideProvider(AUTH_DATABASE).useValue(authPool).compile();
   app = module.createNestApplication({ logger: false });
   configureApp(app);
   await app.init();
@@ -54,7 +59,7 @@ type Balance = { itemId: string; locationId: string; unit: 'sheets' | 'pieces' |
 
 describe('the Two-Order Guillotine Scenario balance table', () => {
   it('holds after every command that touches the ledger, and after every resend', async () => {
-    const agent = request.agent(app.getHttpServer());
+    const agent = actingAgent(app);
     await agent.get('/api/v1/session').expect(200);
     const locations = (await agent.get('/api/v1/ledger/locations').expect(200)).body as { id: string; code: string }[];
     const at = (code: string) => locations.find((location) => location.code === code)!.id;
@@ -107,7 +112,10 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
       };
     };
 
-    const post = (path: string, key: string, body: object = {}) => () => agent.post(`/api/v1${path}`).set('Idempotency-Key', key).send(body);
+    const post = (path: string, key: string, body: object = {}, as?: Role) => () => {
+      const sent = agent.post(`/api/v1${path}`).set('Idempotency-Key', key);
+      return (as ? sent.set(ACTING_ROLE_HEADER, as) : sent).send(body);
+    };
     /** Sends a command, checks the row, then resends it with the same key: the same answer and the same row. */
     const step = async <Body = unknown>(name: string, send: () => request.Test, expected: Row, onFirst?: (body: Body) => void): Promise<Body> => {
       const first = await send();
@@ -207,7 +215,7 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
       afterCut,
     );
     expect(revised.records).toEqual([expect.objectContaining({ outcome: 'imported', revision: 2 })]);
-    const inbox = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body as { alerts: { message: string }[] };
+    const inbox = (await agent.get('/api/v1/coordination/inbox').set(ACTING_ROLE_HEADER, 'planner').query({ role: 'planner' }).expect(200)).body as { alerts: { message: string }[] };
     expect(inbox.alerts.map((alert) => alert.message)).toEqual(['O-101 revision 2 awaits approval: 8 → 6, already in production']);
 
     // The order approver accepts it. O-101 is in production, so nothing is rewritten: the planner
@@ -220,11 +228,11 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     expect(approvedRevision).toMatchObject({ status: 'accepted', taskId: expect.any(String) });
     const claimed = await step<{ state: string; claimedBy: { name: string } }>(
       '5. Exception claimed',
-      post(`/coordination/tasks/${approvedRevision.taskId}/claim`, 'claim-exception', { role: 'planner' }),
+      post(`/coordination/tasks/${approvedRevision.taskId}/claim`, 'claim-exception', {}, 'planner'),
       afterCut,
     );
     expect(claimed).toMatchObject({ state: 'claimed', claimedBy: { role: 'planner', name: 'Dana' } });
-    const tasks = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body.tasks as { id: string; state: string }[];
+    const tasks = (await agent.get('/api/v1/coordination/inbox').set(ACTING_ROLE_HEADER, 'planner').query({ role: 'planner' }).expect(200)).body.tasks as { id: string; state: string }[];
     expect(tasks).toEqual([expect.objectContaining({ id: approvedRevision.taskId, state: 'claimed' })]);
 
     // 6. A to folding and folded; then A and B to finished goods.
@@ -268,7 +276,7 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     expect(await openTasks()).toEqual(['operator revision-acknowledgment open', 'planner surplus-decision open']);
     // The panels are at folding's input, so the acknowledgment is in folding's inbox and not the guillotine's.
     const operatorTasks = async (code: string) =>
-      ((await agent.get('/api/v1/coordination/inbox').query({ role: 'operator', stationId: station(code) }).expect(200)).body.tasks as { id: string; stationId?: string }[]).map(
+      ((await agent.get('/api/v1/coordination/inbox').set(ACTING_ROLE_HEADER, 'operator').query({ role: 'operator', stationId: station(code) }).expect(200)).body.tasks as { id: string; stationId?: string }[]).map(
         (task) => [task.id, task.stationId],
       );
     expect(await operatorTasks('folding')).toEqual([[revised2.acknowledgmentTaskId, station('folding')]]);
@@ -277,7 +285,7 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     const fold = post('/production/reports', 'fold', foldReport);
     const acknowledged = await step<{ state: string; claimedBy: { name: string } }>(
       '6. Folding acknowledges the revision',
-      post(`/coordination/tasks/${revised2.acknowledgmentTaskId}/acknowledge`, 'acknowledge-revision-2', { role: 'operator' }),
+      post(`/coordination/tasks/${revised2.acknowledgmentTaskId}/acknowledge`, 'acknowledge-revision-2'),
       atFoldingSplit,
     );
     expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' } });
@@ -292,10 +300,10 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
       status: 409,
       code: 'task-not-claimed',
     });
-    await step('6. Surplus task claimed', post(`/coordination/tasks/${revised2.surplusTaskId}/claim`, 'claim-surplus', { role: 'planner' }), afterFold);
+    await step('6. Surplus task claimed', post(`/coordination/tasks/${revised2.surplusTaskId}/claim`, 'claim-surplus', {}, 'planner'), afterFold);
     const kept = { ...afterFold, surplusPanels: 0, generalStock: 2 };
     expect(await step('6. Surplus kept as general stock', keep, kept)).toMatchObject({ disposition: 'general_stock' });
-    const plannerTasks = (await agent.get('/api/v1/coordination/inbox').query({ role: 'planner' }).expect(200)).body.tasks as unknown[];
+    const plannerTasks = (await agent.get('/api/v1/coordination/inbox').set(ACTING_ROLE_HEADER, 'planner').query({ role: 'planner' }).expect(200)).body.tasks as unknown[];
     expect(plannerTasks).toEqual([]);
     expect(await openTasks()).toEqual([]);
 
@@ -338,5 +346,25 @@ describe('the Two-Order Guillotine Scenario balance table', () => {
     ]);
     const times = timeline.entries.map((entry) => Date.parse(entry.occurredAt));
     expect(times).toEqual([...times].sort((a, b) => a - b));
+
+    // The demo record (#183): no user id, the fictional planner, in the current event versions.
+    expect(
+      await psql(db, `SELECT claimed_by_name || ' ' || coalesce(claimed_by_user_id::text, '-') FROM coordination.task WHERE claimed_by_role = 'planner' ORDER BY claimed_at`),
+    ).toBe('Dana -\nDana -\n');
+    expect(await psql(db, `SELECT decided_by_role || ' ' || decided_by_name || ' ' || coalesce(decided_by_user_id::text, '-') FROM production.surplus_disposition`)).toBe(
+      'planner Dana -\n',
+    );
+    expect(await psql(db, `SELECT (payload->'decidedBy')::text FROM platform.outbox_event WHERE type = 'SurplusDecided' AND schema_version = 2`)).toBe(
+      '{"name": "Dana", "role": "planner"}\n',
+    );
+
+    // Events recorded before #183, in their first versions, still read the same.
+    await psql(
+      db,
+      `UPDATE platform.outbox_event SET schema_version = 1 WHERE type = 'TaskClaimed';
+       UPDATE platform.outbox_event SET schema_version = 1, payload = payload - 'decidedBy' WHERE type = 'SurplusDecided';`,
+    );
+    const old = (await agent.get(`/api/v1/ordering/orders/${orderIds[0]}/timeline`).expect(200)).body as typeof timeline;
+    expect(old.entries.map((entry) => `${entry.role}: ${entry.summary}`)).toEqual(timeline.entries.map((entry) => `${entry.role}: ${entry.summary}`));
   });
 });

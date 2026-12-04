@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { scratchDatabases } from '@shearpath/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { seedDemoPlant } from '../../src/seed/demo-plant.ts';
 import { draftJob, visitor } from './demo-visitor.ts';
 
@@ -17,8 +17,10 @@ let app: INestApplication;
 beforeAll(async () => {
   const db = await scratch.migrated();
   const pool = await scratch.pool(db, 'shearpath_app');
+
+  const authPool = await scratch.pool(db, 'shearpath_auth');
   await seedDemoPlant(pool);
-  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).compile();
+  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(pool).overrideProvider(AUTH_DATABASE).useValue(authPool).compile();
   app = module.createNestApplication();
   configureApp(app);
   await app.init();

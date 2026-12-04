@@ -1,3 +1,7 @@
+CREATE SCHEMA auth;
+
+ALTER SCHEMA auth OWNER TO shearpath_migrator;
+
 CREATE SCHEMA coordination;
 
 ALTER SCHEMA coordination OWNER TO shearpath_migrator;
@@ -26,11 +30,81 @@ CREATE SCHEMA production;
 
 ALTER SCHEMA production OWNER TO shearpath_migrator;
 
+CREATE FUNCTION auth.distinct_roles(roles text[]) RETURNS boolean
+    LANGUAGE sql IMMUTABLE STRICT
+    RETURN (cardinality(roles) = (SELECT count(DISTINCT role.role) AS count FROM unnest(distinct_roles.roles) role(role)));
+
+ALTER FUNCTION auth.distinct_roles(roles text[]) OWNER TO shearpath_migrator;
+
 CREATE FUNCTION platform.current_workspace_id() RETURNS uuid
     LANGUAGE sql STABLE
     RETURN (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid;
 
 ALTER FUNCTION platform.current_workspace_id() OWNER TO shearpath_migrator;
+
+CREATE TABLE auth.account (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    username text NOT NULL,
+    display_name text NOT NULL,
+    password_hash text NOT NULL,
+    must_change_password boolean NOT NULL,
+    disabled_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT account_display_name_check CHECK (((length(display_name) >= 1) AND (length(display_name) <= 200))),
+    CONSTRAINT account_password_hash_check CHECK ((password_hash ~ '^[$]argon2id[$]'::text)),
+    CONSTRAINT account_username_check CHECK ((username ~ '^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$'::text))
+);
+
+ALTER TABLE auth.account OWNER TO shearpath_migrator;
+
+CREATE TABLE auth.attempt (
+    id bigint NOT NULL,
+    username text NOT NULL,
+    address inet NOT NULL,
+    succeeded boolean NOT NULL,
+    attempted_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT attempt_username_check CHECK ((length(username) <= 200))
+);
+
+ALTER TABLE auth.attempt OWNER TO shearpath_migrator;
+
+ALTER TABLE auth.attempt ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME auth.attempt_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE auth.membership (
+    account_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    roles text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT membership_roles_check CHECK ((((cardinality(roles) >= 1) AND (cardinality(roles) <= 5)) AND (roles <@ ARRAY['planner'::text, 'warehouse'::text, 'operator'::text, 'supervisor'::text, 'administrator'::text]) AND auth.distinct_roles(roles)))
+);
+
+ALTER TABLE ONLY auth.membership FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE auth.membership OWNER TO shearpath_migrator;
+
+CREATE TABLE auth.session (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    token_hash bytea NOT NULL,
+    user_id uuid,
+    workspace_id uuid,
+    shared_device boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_used_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    CONSTRAINT session_token_hash_check CHECK ((length(token_hash) = 32)),
+    CONSTRAINT session_workspace_or_user CHECK (((workspace_id IS NOT NULL) OR (user_id IS NOT NULL)))
+);
+
+ALTER TABLE ONLY auth.session FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE auth.session OWNER TO shearpath_migrator;
 
 CREATE TABLE coordination.notification (
     workspace_id uuid DEFAULT platform.current_workspace_id() NOT NULL,
@@ -71,12 +145,14 @@ CREATE TABLE coordination.task (
     claimed_at timestamp with time zone,
     resolved_at timestamp with time zone,
     resolution text,
+    claimed_by_user_id uuid,
     CONSTRAINT task_check CHECK (((state = 'open'::text) = (claimed_at IS NULL))),
     CONSTRAINT task_check1 CHECK ((((claimed_at IS NULL) = (claimed_by_role IS NULL)) AND ((claimed_at IS NULL) = (claimed_by_name IS NULL)))),
     CONSTRAINT task_check2 CHECK (((state = 'resolved'::text) = (resolved_at IS NOT NULL))),
     CONSTRAINT task_check3 CHECK (((resolved_at IS NULL) = (resolution IS NULL))),
     CONSTRAINT task_claimed_by_name_check CHECK (((length(claimed_by_name) >= 1) AND (length(claimed_by_name) <= 100))),
     CONSTRAINT task_claimed_by_role_check CHECK ((claimed_by_role = ANY (ARRAY['planner'::text, 'warehouse'::text, 'operator'::text, 'supervisor'::text]))),
+    CONSTRAINT task_claimed_by_user_check CHECK (((claimed_by_user_id IS NULL) OR (claimed_at IS NOT NULL))),
     CONSTRAINT task_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
     CONSTRAINT task_kind_check CHECK ((kind = ANY (ARRAY['order-revision-exception'::text, 'revision-acknowledgment'::text, 'surplus-decision'::text]))),
     CONSTRAINT task_resolution_check CHECK (((length(resolution) >= 1) AND (length(resolution) <= 500))),
@@ -693,6 +769,9 @@ CREATE TABLE production.surplus_disposition (
     disposition text NOT NULL,
     decided_by_role text NOT NULL,
     decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    decided_by_name text NOT NULL,
+    decided_by_user_id uuid,
+    CONSTRAINT surplus_disposition_decided_by_name_check CHECK (((length(decided_by_name) >= 1) AND (length(decided_by_name) <= 100))),
     CONSTRAINT surplus_disposition_decided_by_role_check CHECK ((decided_by_role = 'planner'::text)),
     CONSTRAINT surplus_disposition_disposition_check CHECK ((disposition = 'general_stock'::text))
 );
@@ -708,6 +787,24 @@ CREATE TABLE public.schema_migrations (
 ALTER TABLE public.schema_migrations OWNER TO shearpath_migrator;
 
 ALTER TABLE ONLY platform.socket_io_attachments ALTER COLUMN id SET DEFAULT nextval('platform.socket_io_attachments_id_seq'::regclass);
+
+ALTER TABLE ONLY auth.account
+    ADD CONSTRAINT account_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.account
+    ADD CONSTRAINT account_username_key UNIQUE (username);
+
+ALTER TABLE ONLY auth.attempt
+    ADD CONSTRAINT attempt_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.membership
+    ADD CONSTRAINT membership_pkey PRIMARY KEY (account_id, workspace_id);
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_token_hash_key UNIQUE (token_hash);
 
 ALTER TABLE ONLY coordination.notification
     ADD CONSTRAINT notification_pkey PRIMARY KEY (workspace_id, id);
@@ -871,6 +968,18 @@ ALTER TABLE ONLY production.surplus_disposition
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
 
+CREATE INDEX attempt_address_attempted_at_idx ON auth.attempt USING btree (address, attempted_at);
+
+CREATE INDEX attempt_attempted_at_idx ON auth.attempt USING btree (attempted_at);
+
+CREATE INDEX attempt_username_attempted_at_idx ON auth.attempt USING btree (username, attempted_at);
+
+CREATE INDEX membership_workspace_id_idx ON auth.membership USING btree (workspace_id);
+
+CREATE INDEX session_user_id_idx ON auth.session USING btree (user_id) WHERE (user_id IS NOT NULL);
+
+CREATE INDEX session_workspace_id_idx ON auth.session USING btree (workspace_id);
+
 CREATE INDEX notification_inbox ON coordination.notification USING btree (workspace_id, role, raised_at);
 
 CREATE INDEX task_inbox ON coordination.task USING btree (workspace_id, role, created_at);
@@ -902,6 +1011,18 @@ CREATE UNIQUE INDEX run_one_cut_per_cutting_job ON production.run USING btree (w
 CREATE UNIQUE INDEX run_one_fold_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'fold'::text);
 
 CREATE UNIQUE INDEX run_one_split_per_part_group ON production.run USING btree (workspace_id, source_part_group_id) WHERE (operation = 'split'::text);
+
+ALTER TABLE ONLY auth.membership
+    ADD CONSTRAINT membership_account_id_fkey FOREIGN KEY (account_id) REFERENCES auth.account(id);
+
+ALTER TABLE ONLY auth.membership
+    ADD CONSTRAINT membership_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.account(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
 
 ALTER TABLE ONLY coordination.notification
     ADD CONSTRAINT notification_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES platform.workspace(id);
@@ -1068,6 +1189,14 @@ ALTER TABLE ONLY production.station
 ALTER TABLE ONLY production.surplus_disposition
     ADD CONSTRAINT surplus_disposition_workspace_id_part_group_id_fkey FOREIGN KEY (workspace_id, part_group_id) REFERENCES production.part_group(workspace_id, id);
 
+CREATE POLICY auth_service ON auth.membership TO shearpath_auth USING (true);
+
+CREATE POLICY auth_service ON auth.session TO shearpath_auth USING (true);
+
+ALTER TABLE auth.membership ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE auth.session ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE coordination.notification ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE coordination.task ENABLE ROW LEVEL SECURITY;
@@ -1204,6 +1333,9 @@ CREATE POLICY workspace_isolation ON production.station USING ((workspace_id = p
 
 CREATE POLICY workspace_isolation ON production.surplus_disposition USING ((workspace_id = platform.current_workspace_id()));
 
+GRANT USAGE ON SCHEMA auth TO shearpath_readonly;
+GRANT USAGE ON SCHEMA auth TO shearpath_auth;
+
 GRANT USAGE ON SCHEMA coordination TO shearpath_app;
 GRANT USAGE ON SCHEMA coordination TO shearpath_readonly;
 
@@ -1224,11 +1356,24 @@ GRANT USAGE ON SCHEMA platform TO shearpath_app;
 GRANT USAGE ON SCHEMA platform TO shearpath_events;
 GRANT USAGE ON SCHEMA platform TO shearpath_readonly;
 GRANT USAGE ON SCHEMA platform TO shearpath_solver;
+GRANT USAGE ON SCHEMA platform TO shearpath_auth;
 
 GRANT USAGE ON SCHEMA production TO shearpath_app;
 GRANT USAGE ON SCHEMA production TO shearpath_readonly;
 
 GRANT CREATE ON SCHEMA public TO shearpath_migrator;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.account TO shearpath_auth;
+GRANT SELECT ON TABLE auth.account TO shearpath_readonly;
+
+GRANT SELECT,INSERT,DELETE ON TABLE auth.attempt TO shearpath_auth;
+GRANT SELECT ON TABLE auth.attempt TO shearpath_readonly;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.membership TO shearpath_auth;
+GRANT SELECT ON TABLE auth.membership TO shearpath_readonly;
+
+GRANT SELECT ON TABLE auth.session TO shearpath_readonly;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.session TO shearpath_auth;
 
 GRANT SELECT ON TABLE coordination.notification TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE coordination.notification TO shearpath_app;
@@ -1247,6 +1392,8 @@ GRANT UPDATE(claimed_at) ON TABLE coordination.task TO shearpath_app;
 GRANT UPDATE(resolved_at) ON TABLE coordination.task TO shearpath_app;
 
 GRANT UPDATE(resolution) ON TABLE coordination.task TO shearpath_app;
+
+GRANT UPDATE(claimed_by_user_id) ON TABLE coordination.task TO shearpath_app;
 
 GRANT SELECT ON TABLE inventory.lot TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE inventory.lot TO shearpath_app;
@@ -1385,6 +1532,7 @@ GRANT SELECT,INSERT ON TABLE platform.outbox_event TO shearpath_app;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_events;
 GRANT SELECT ON TABLE platform.outbox_event TO shearpath_readonly;
 GRANT INSERT ON TABLE platform.outbox_event TO shearpath_solver;
+GRANT INSERT ON TABLE platform.outbox_event TO shearpath_auth;
 
 GRANT UPDATE(publication_seq) ON TABLE platform.outbox_event TO shearpath_events;
 
@@ -1426,3 +1574,4 @@ GRANT SELECT ON TABLE public.schema_migrations TO shearpath_app;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_events;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_readonly;
 GRANT SELECT ON TABLE public.schema_migrations TO shearpath_solver;
+GRANT SELECT ON TABLE public.schema_migrations TO shearpath_auth;

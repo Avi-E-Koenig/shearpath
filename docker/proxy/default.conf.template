@@ -30,7 +30,8 @@ server {
 
   location /api/ {
     proxy_pass $api_upstream;
-    proxy_set_header Host $host;
+    # As for the socket: the api checks a command's Origin against the browser's Host, port included.
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   }
 

@@ -121,6 +121,15 @@ export const TaskCreatedV1 = z.object({
 /** One person of the role claimed the task before acting (Coordination, Task Claims and Handoff). */
 export const TaskClaimedV1 = z.object({ taskId: Id, kind: TaskKind, claimedBy: z.object({ role: Role, name: z.string().min(1) }) });
 
+/**
+ * Who acted (#183): the role, the person's name, and the account's id when signed in. A demo
+ * visitor has no user id, and its name is the role's fictional person.
+ */
+const ActorV2 = z.object({ role: Role, name: z.string().min(1), userId: Id.optional() });
+
+/** V2 records the claimant's account when signed in (#183). */
+export const TaskClaimedV2 = z.object({ taskId: Id, kind: TaskKind, claimedBy: ActorV2 });
+
 /** The claimant resolved the task by doing it (Coordination, Task). */
 export const TaskResolvedV1 = z.object({ taskId: Id, kind: TaskKind, resolution: z.string().min(1) });
 
@@ -179,6 +188,9 @@ export const SurplusDecidedV1 = z.object({
   taskId: Id,
 });
 
+/** V2 records who decided: the planner's name and, when signed in, account (#183). */
+export const SurplusDecidedV2 = SurplusDecidedV1.extend({ decidedBy: ActorV2.extend({ role: z.literal('planner') }) });
+
 /** A validated layout became a candidate for a cutting job (Planning, ADR 0005, ADR 0009). */
 export const LayoutCandidateReadyV1 = z.object({
   cuttingJobId: Id,
@@ -233,6 +245,38 @@ export const ProductionReportedV3 = z.discriminatedUnion('operation', [
  */
 export const WorkspaceRetiredV1 = z.object({ replacedBy: Id });
 
+// Members, as the workspace's administrator manages them (#184). Recorded in the workspace, with the
+// administrator as actor. Never a password or its hash.
+
+/** The administrator who made a change: their account's id and display name. */
+const AdministratorV1 = z.object({ role: z.literal('administrator'), name: z.string().min(1), userId: Id });
+const MemberRoles = z.array(z.enum(['planner', 'warehouse', 'operator', 'supervisor', 'administrator'])).min(1);
+
+/** An account became a member: a new one with a temporary password, or an existing one by username. */
+export const MemberAddedV1 = z.object({
+  accountId: Id,
+  username: z.string().min(1),
+  displayName: z.string().min(1),
+  roles: MemberRoles,
+  newAccount: z.boolean(),
+  by: AdministratorV1,
+});
+
+/** A member's roles in the workspace changed. */
+export const MemberRolesChangedV1 = z.object({ accountId: Id, roles: MemberRoles, previousRoles: MemberRoles, by: AdministratorV1 });
+
+/** A member was removed from the workspace; the account itself remains. */
+export const MemberRemovedV1 = z.object({ accountId: Id, by: AdministratorV1 });
+
+/** A member's password was reset to a temporary one, which they must change at their next sign-in. */
+export const MemberPasswordResetV1 = z.object({ accountId: Id, by: AdministratorV1 });
+
+/** A host command disabled the account everywhere: recorded in each workspace it was a member of. */
+export const AccountDisabledV1 = z.object({ accountId: Id });
+
+/** A host command deleted the account: recorded in each workspace it was a member of. */
+export const AccountDeletedV1 = z.object({ accountId: Id });
+
 /** Every event type, by version. A new version is added here; old ones are never removed. */
 export const eventSchemas = {
   IntakeRecorded: { 1: IntakeRecordedV1 },
@@ -249,17 +293,23 @@ export const eventSchemas = {
   OrderRevisionApproved: { 1: OrderRevisionApprovedV1 },
   OrderRevisionRejected: { 1: OrderRevisionRejectedV1 },
   TaskCreated: { 1: TaskCreatedV1 },
-  TaskClaimed: { 1: TaskClaimedV1 },
+  TaskClaimed: { 1: TaskClaimedV1, 2: TaskClaimedV2 },
   TaskResolved: { 1: TaskResolvedV1 },
   CuttingJobCreated: { 1: CuttingJobCreatedV1 },
   LayoutCandidateReady: { 1: LayoutCandidateReadyV1 },
   LayoutReleased: { 1: LayoutReleasedV1 },
   WorkOrderRevisionReleased: { 1: WorkOrderRevisionReleasedV1 },
-  SurplusDecided: { 1: SurplusDecidedV1 },
+  SurplusDecided: { 1: SurplusDecidedV1, 2: SurplusDecidedV2 },
   SolveRequested: { 1: SolveRequestedV1 },
   SolveFailed: { 1: SolveFailedV1 },
   ProductionReported: { 1: ProductionReportedV1, 2: ProductionReportedV2, 3: ProductionReportedV3 },
   WorkspaceRetired: { 1: WorkspaceRetiredV1 },
+  MemberAdded: { 1: MemberAddedV1 },
+  MemberRolesChanged: { 1: MemberRolesChangedV1 },
+  MemberRemoved: { 1: MemberRemovedV1 },
+  MemberPasswordReset: { 1: MemberPasswordResetV1 },
+  AccountDisabled: { 1: AccountDisabledV1 },
+  AccountDeleted: { 1: AccountDeletedV1 },
 } as const;
 
 export type EventType = keyof typeof eventSchemas;

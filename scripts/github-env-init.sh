@@ -15,14 +15,14 @@ cd "$(dirname "$0")/.."
 
 env=${1:-}
 case $env in
-  staging) seed_allowed=true ;;
-  prod) seed_allowed=false ;;
+  staging) seed_allowed=true demo_mode=true ;;
+  prod) seed_allowed=false demo_mode=false ;;
   *) echo "usage: $(basename "$0") staging|prod" >&2; exit 1 ;;
 esac
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 
 PERSON_ONLY=(POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD)
-SERVICES=(APP_DB_PASSWORD EVENTS_DB_PASSWORD SOLVER_DB_PASSWORD READONLY_DB_PASSWORD)
+SERVICES=(APP_DB_PASSWORD EVENTS_DB_PASSWORD SOLVER_DB_PASSWORD AUTH_DB_PASSWORD READONLY_DB_PASSWORD)
 
 dir="${XDG_CONFIG_HOME:-$HOME/.config}/shearpath"
 file="$dir/$env.env"
@@ -47,6 +47,8 @@ for name in "${SERVICES[@]}"; do
 done
 gh variable set SHEARPATH_ENV --env "$env" --repo "$repo" --body "$env"
 gh variable set SEED_ALLOWED --env "$env" --repo "$repo" --body "$seed_allowed"
+# The api refuses to start in prod with it on (ADR 0022).
+gh variable set DEMO_MODE --env "$env" --repo "$repo" --body "$demo_mode"
 gh variable set SOLVER_CONCURRENCY --env "$env" --repo "$repo" --body 1
-echo "GitHub environment $env: secrets ${SERVICES[*]}; variables SHEARPATH_ENV, SEED_ALLOWED, SOLVER_CONCURRENCY"
+echo "GitHub environment $env: secrets ${SERVICES[*]}; variables SHEARPATH_ENV, SEED_ALLOWED, DEMO_MODE, SOLVER_CONCURRENCY"
 echo "kept only in $file: ${PERSON_ONLY[*]}"

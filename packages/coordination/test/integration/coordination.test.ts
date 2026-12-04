@@ -1,3 +1,4 @@
+import { demoActor } from '@shearpath/contracts';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -95,19 +96,50 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
   it("claims a task for the role's fictional person, once", async () => {
     const { workspace, run } = await setUp();
     const taskId = await run((tx) => createTask(tx, task()));
-    const claimed = await run((tx) => claimTask(tx, { taskId, role: 'planner' }));
+    const claimed = await run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') }));
     expect(claimed).toMatchObject({ id: taskId, state: 'claimed', claimedBy: { role: 'planner', name: 'Dana' }, claimedAt: expect.any(String) });
-    expect(await refusalOf(run((tx) => claimTask(tx, { taskId, role: 'planner' })))).toBe('task-already-claimed');
-    expect(await refusalOf(run((tx) => claimTask(tx, { taskId, role: 'operator' })))).toBe('task-not-for-role');
-    expect(await refusalOf(run((tx) => claimTask(tx, { taskId: crypto.randomUUID(), role: 'planner' })))).toBe('task-not-found');
+    expect(await refusalOf(run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') })))).toBe('task-already-claimed');
+    expect(await refusalOf(run((tx) => claimTask(tx, { taskId, actor: demoActor('operator') })))).toBe('task-not-for-role');
+    expect(await refusalOf(run((tx) => claimTask(tx, { taskId: crypto.randomUUID(), actor: demoActor('planner') })))).toBe('task-not-found');
     expect((await run((tx) => getInbox(tx, { role: 'planner' }))).tasks).toEqual([expect.objectContaining({ state: 'claimed' })]);
     expect(await psql(db, `SELECT payload->'claimedBy'->>'name' FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskClaimed'`)).toBe('Dana\n');
+  });
+
+  it('records a demo claim as before: no user id, the role’s fictional person (#183)', async () => {
+    const { workspace, run } = await setUp();
+    const taskId = await run((tx) => createTask(tx, task()));
+    await run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') }));
+    expect(await psql(db, `SELECT claimed_by_role || ' ' || claimed_by_name || ' ' || coalesce(claimed_by_user_id::text, '-') FROM coordination.task WHERE id = '${taskId}'`)).toBe(
+      'planner Dana -\n',
+    );
+    expect(await psql(db, `SELECT schema_version || ' ' || (payload->'claimedBy')::text FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskClaimed'`)).toBe(
+      '2 {"name": "Dana", "role": "planner"}\n',
+    );
+  });
+
+  it('records a signed-in claimant’s account and name, and lets another member with the role resolve the task (#183, #199)', async () => {
+    const { workspace, run } = await setUp();
+    const taskId = await run((tx) => createTask(tx, task()));
+    const ada = { role: 'planner' as const, name: 'Ada Planner', userId: crypto.randomUUID() };
+    const bo = { role: 'planner' as const, name: 'Bo Planner', userId: crypto.randomUUID() };
+    const claimed = await run((tx) => claimTask(tx, { taskId, actor: ada }));
+    expect(claimed.claimedBy).toEqual({ role: 'planner', name: 'Ada Planner' });
+    expect(await psql(db, `SELECT claimed_by_name || ' ' || claimed_by_user_id FROM coordination.task WHERE id = '${taskId}'`)).toBe(`Ada Planner ${ada.userId}\n`);
+    expect(await psql(db, `SELECT (payload->'claimedBy')::text FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskClaimed'`)).toBe(
+      `{"name": "Ada Planner", "role": "planner", "userId": "${ada.userId}"}\n`,
+    );
+    // Another planner can't claim it again, nor can another role resolve it...
+    expect(await refusalOf(run((tx) => claimTask(tx, { taskId, actor: bo })))).toBe('task-already-claimed');
+    expect(await refusalOf(run((tx) => resolveTask(tx, { taskId, by: { ...bo, role: 'supervisor' }, resolution: 'done' })))).toBe('task-claimed-by-another');
+    // ...but another planner can finish it: the claim records Ada, and doesn't lock the task to her.
+    await run((tx) => resolveTask(tx, { taskId, by: bo, resolution: 'done' }));
+    expect(await psql(db, `SELECT state || ' ' || claimed_by_name FROM coordination.task WHERE id = '${taskId}'`)).toBe('resolved Ada Planner\n');
   });
 
   it('lets exactly one of two racing claims win', async () => {
     const { run } = await setUp();
     const taskId = await run((tx) => createTask(tx, task()));
-    const outcomes = await Promise.all([refusalOf(run((tx) => claimTask(tx, { taskId, role: 'planner' }))), refusalOf(run((tx) => claimTask(tx, { taskId, role: 'planner' })))]);
+    const outcomes = await Promise.all([refusalOf(run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') }))), refusalOf(run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') })))]);
     expect(outcomes.filter((outcome) => outcome === undefined)).toHaveLength(1);
     expect(outcomes).toContain('task-already-claimed');
   });
@@ -116,9 +148,9 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
     const { run } = await setUp();
     const raised = task();
     const taskId = await run((tx) => createTask(tx, raised));
-    const resolve = (by: 'planner' | 'supervisor') => run((tx) => resolveTask(tx, { taskId, by, resolution: 'released work order revision 2' }));
+    const resolve = (by: 'planner' | 'supervisor') => run((tx) => resolveTask(tx, { taskId, by: demoActor(by), resolution: 'released work order revision 2' }));
     expect(await refusalOf(resolve('planner'))).toBe('task-not-claimed');
-    await run((tx) => claimTask(tx, { taskId, role: 'planner' }));
+    await run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') }));
     expect(await refusalOf(resolve('supervisor'))).toBe('task-claimed-by-another');
     await resolve('planner');
     expect(await refusalOf(resolve('planner'))).toBe('task-resolved');
@@ -135,16 +167,16 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
     const taskId = await run((tx) => createTask(tx, raised));
     expect((await run((tx) => getInbox(tx, { role: 'operator', stationId }))).tasks).toEqual([expect.objectContaining({ id: taskId })]);
     expect((await run((tx) => unresolvedTasksFor(tx, subject))).map((found) => found.id)).toEqual([taskId]);
-    expect(await refusalOf(run((tx) => acknowledgeTask(tx, { taskId, role: 'planner' })))).toBe('task-not-for-role');
+    expect(await refusalOf(run((tx) => acknowledgeTask(tx, { taskId, actor: demoActor('planner') })))).toBe('task-not-for-role');
 
-    const acknowledged = await run((tx) => acknowledgeTask(tx, { taskId, role: 'operator' }));
+    const acknowledged = await run((tx) => acknowledgeTask(tx, { taskId, actor: demoActor('operator') }));
     expect(acknowledged).toMatchObject({ state: 'resolved', claimedBy: { role: 'operator', name: 'Sam' }, resolution: 'acknowledged' });
-    expect(await run((tx) => acknowledgeTask(tx, { taskId, role: 'operator' }))).toEqual(acknowledged);
+    expect(await run((tx) => acknowledgeTask(tx, { taskId, actor: demoActor('operator') }))).toEqual(acknowledged);
     expect(await run((tx) => unresolvedTasksFor(tx, subject))).toEqual([]);
     expect(await psql(db, `SELECT count(*) FROM platform.outbox_event WHERE workspace_id = '${workspace}' AND type = 'TaskResolved'`)).toBe('1\n');
 
     const other = await run((tx) => createTask(tx, task()));
-    expect(await refusalOf(run((tx) => acknowledgeTask(tx, { taskId: other, role: 'planner' })))).toBe('task-not-acknowledgment');
+    expect(await refusalOf(run((tx) => acknowledgeTask(tx, { taskId: other, actor: demoActor('planner') })))).toBe('task-not-acknowledgment');
   });
 
   it('keeps tasks per workspace: row-level security hides another workspace’s', async () => {
@@ -152,6 +184,6 @@ describe('tasks (Task, Task Claims and Handoff)', () => {
     const theirs = await setUp();
     const taskId = await theirs.run((tx) => createTask(tx, task()));
     expect((await mine.run((tx) => getInbox(tx, { role: 'planner' }))).tasks).toEqual([]);
-    expect(await refusalOf(mine.run((tx) => claimTask(tx, { taskId, role: 'planner' })))).toBe('task-not-found');
+    expect(await refusalOf(mine.run((tx) => claimTask(tx, { taskId, actor: demoActor('planner') })))).toBe('task-not-found');
   });
 });

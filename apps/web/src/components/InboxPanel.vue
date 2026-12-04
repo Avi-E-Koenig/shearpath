@@ -23,7 +23,7 @@ const inbox = useLiveResource(
 const action = useAction();
 
 async function act(taskId: string, verb: 'claim' | 'acknowledge') {
-  await action.run(() => post(`/coordination/tasks/${taskId}/${verb}`, { role: props.role }));
+  await action.run(() => post(`/coordination/tasks/${taskId}/${verb}`));
   await inbox.reload();
   emit('changed');
 }

@@ -10,7 +10,7 @@ import { expect, type Page, test } from '@playwright/test';
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 
 const foldingId = async (page: Page) =>
-  ((await (await page.request.get('/api/v1/production/stations')).json()) as { id: string; code: string }[]).find((s) => s.code === 'folding')!.id;
+  ((await (await page.request.get('/api/v1/production/stations', { headers: { 'Acting-Role': 'operator' } })).json()) as { id: string; code: string }[]).find((s) => s.code === 'folding')!.id;
 
 test('an open tab moves to the new workspace when the demo is reset', async ({ page }) => {
   test.setTimeout(90_000);

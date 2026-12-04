@@ -1,4 +1,4 @@
-import { event } from '@shearpath/contracts';
+import { type Actor, actorInEvent, event } from '@shearpath/contracts';
 import { resolveTask, unresolvedTasksFor } from '@shearpath/coordination';
 import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { heldAt } from '@shearpath/stock-ledger';
@@ -20,6 +20,8 @@ import {
 export interface DecideSurplus {
   readonly partGroupId: string;
   readonly disposition: Disposition['disposition'];
+  /** The planner deciding (#183). */
+  readonly actor: Actor;
 }
 
 export interface SurplusDecided {
@@ -34,6 +36,9 @@ export interface SurplusDecided {
  * decision already made and changes nothing; deciding before claiming the task is refused.
  */
 export async function decideSurplus(tx: WorkspaceTx, command: DecideSurplus): Promise<SurplusDecided> {
+  const { actor } = command;
+  if (actor.role !== 'planner') refuse(409, 'role-not-planner', 'only the planner decides surplus');
+  const planner = { ...actor, role: 'planner' as const };
   const group = await selectPartGroup(tx, command.partGroupId);
   if (!group) refuse(404, 'part-group-not-found', 'no such part group');
   if (!group!.surplus) refuse(409, 'part-group-not-surplus', 'only surplus parts get a disposition');
@@ -46,20 +51,21 @@ export async function decideSurplus(tx: WorkspaceTx, command: DecideSurplus): Pr
 
   const task = (await unresolvedTasksFor(tx, { type: 'part_group', id: command.partGroupId })).find((found) => found.kind === 'surplus-decision');
   if (!task) throw new Error(`surplus group ${command.partGroupId} has neither a decision nor an open surplus task`);
-  await resolveTask(tx, { taskId: task.id, by: 'planner', resolution: 'kept as general stock' });
+  await resolveTask(tx, { taskId: task.id, by: planner, resolution: 'kept as general stock' });
 
-  if (!(await insertDisposition(tx, command.partGroupId, command.disposition))) {
+  if (!(await insertDisposition(tx, command.partGroupId, command.disposition, planner))) {
     throw new Error(`surplus group ${command.partGroupId} was decided while its task was open`);
   }
   await recordEvent(
     tx,
-    event('SurplusDecided', 1, {
+    event('SurplusDecided', 2, {
       partGroupId: command.partGroupId,
       disposition: command.disposition,
       orderItemId: group!.orderItemId,
       workOrderId: group!.workOrderId,
       pieces: group!.pieces,
       taskId: task.id,
+      decidedBy: actorInEvent(planner),
     }),
   );
   return (await selectDisposition(tx, command.partGroupId))!;

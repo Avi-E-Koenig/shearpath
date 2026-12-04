@@ -6,7 +6,7 @@ import { type Database, sql } from '@shearpath/platform';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { resetDemo, seedDemoPlant } from '../../src/seed/demo-plant.ts';
 import { draftJob, visitor } from './demo-visitor.ts';
 
@@ -21,6 +21,7 @@ const lease = { leaseSeconds: 30 };
 
 let app: INestApplication;
 let appPool: Database;
+let authPool: Database;
 let solver: Database;
 let admin: Database;
 let dbName: string;
@@ -29,9 +30,11 @@ beforeAll(async () => {
   const db = await scratch.migrated();
   dbName = db;
   appPool = await scratch.pool(db, 'shearpath_app');
+
+  authPool = await scratch.pool(db, 'shearpath_auth');
   solver = await scratch.pool(db, 'shearpath_solver');
   admin = await scratch.pool(db, 'postgres');
-  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(appPool).compile();
+  const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DATABASE).useValue(appPool).overrideProvider(AUTH_DATABASE).useValue(authPool).compile();
   app = module.createNestApplication();
   configureApp(app);
   await app.init();
@@ -63,7 +66,7 @@ describe('a demo reset during a running solve (ADR 0015)', () => {
 
     // The old visitor is refused, and their session rejoins the new workspace.
     expect((await old.agent.get('/api/v1/ordering/orders').expect(409)).body.code).toBe('workspace-retired');
-    expect((await old.agent.get('/api/v1/session').expect(200)).body).toEqual({ workspaceId: next });
+    expect((await old.agent.get('/api/v1/session').expect(200)).body).toMatchObject({ workspaceId: next });
 
     // The running solve finishes into the old workspace only; the queued one is no longer claimed.
     const outcome = await completeSolveJob(solver, { ...claimed, certificateCsv: certificate, solverCommit, stopReason: 'finished' });

@@ -1,3 +1,4 @@
+import { demoActor } from '@shearpath/contracts';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { type Database, DomainRefusal, inUnitOfWork, type WorkspaceTx } from '@shearpath/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -417,7 +418,7 @@ describe('order timeline (Mid-Production Change Story)', () => {
     planned.add((await run((tx) => listOrders(tx)))[0]!.items[0]!.orderItemId);
     await importFrom([revision2]);
     const { taskId } = await run((tx) => approveRevision(tx, { orderId, revision: 2 }, ports));
-    await run((tx) => claimTask(tx, { taskId: taskId!, role: 'planner' }));
+    await run((tx) => claimTask(tx, { taskId: taskId!, actor: demoActor('planner') }));
 
     const timeline = await run((tx) => orderTimeline(tx, orderId));
     expect(timeline.entries.map(({ type, role, summary }) => [type, role, summary])).toEqual([

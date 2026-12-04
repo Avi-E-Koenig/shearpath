@@ -17,7 +17,8 @@ import {
   SurplusGroupList,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { InWorkspace, Workspace } from '../http/workspace.ts';
+import type { Actor } from '@shearpath/contracts';
+import { ActingActor, ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Production's REST surface: one thin layer over the package's commands (ADR 0017). */
 @ApiTags('production')
@@ -33,6 +34,7 @@ export class ProductionController {
    * group at the station's input into a folded one at its output.
    */
   @Post('reports')
+  @Roles('operator')
   @HttpCode(201)
   @IdempotentCommand()
   @ApiBody({ type: ReportRequest })
@@ -55,6 +57,7 @@ export class ProductionController {
    * now back to the lot, cutting job and layout they were cut from.
    */
   @Get('lineage')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: OrderLineage })
   @ApiProblems(404, 409)
   @ZodSerializerDto(OrderLineage)
@@ -64,6 +67,7 @@ export class ProductionController {
 
   /** The workspace's stations, by code: each one's input and output locations and the operations it performs. */
   @Get('stations')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: StationList })
   @ZodSerializerDto(StationList)
   stations(@Workspace() workspaceId: WorkspaceId): Promise<StationList> {
@@ -72,6 +76,7 @@ export class ProductionController {
 
   /** Every surplus part group, oldest first: where its parts are, and the planner's disposition once decided. */
   @Get('surplus-groups')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: SurplusGroupList })
   @ZodSerializerDto(SurplusGroupList)
   surplusGroups(@Workspace() workspaceId: WorkspaceId): Promise<SurplusGroupList> {
@@ -83,6 +88,7 @@ export class ProductionController {
    * their order's demand where they lie, with their lineage; deciding again changes nothing.
    */
   @Post('surplus-groups/:id/decision')
+  @Roles('planner')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: SurplusDecision })
@@ -93,7 +99,8 @@ export class ProductionController {
     @Idempotency() target: CommandTarget,
     @Param('id', ParseUUIDPipe) partGroupId: string,
     @Body() body: DecideSurplusRequest,
+    @ActingActor() actor: Actor,
   ): Promise<SurplusDecision> {
-    return runCommand(this.db, workspaceId, target, { partGroupId, disposition: body.disposition }, decideSurplus);
+    return runCommand(this.db, workspaceId, target, { partGroupId, disposition: body.disposition, actor }, decideSurplus);
   }
 }

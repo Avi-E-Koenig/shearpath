@@ -23,21 +23,24 @@ export { type CommandTarget, idempotent, IdempotencyKeyReused, type Outcome } fr
 export { type NewEvent, numberOutbox, OUTBOX_PUBLISHER_LOCK, type PublishResult, recordEvent } from './outbox.ts';
 export {
   adapterBroadcast,
+  adapterDisconnect,
   deliverLive,
   type DeliveryOptions,
   LIVE_DELIVERY,
   LIVE_EVENT,
   liveRoom,
   NOTIFY_LIMIT_BYTES,
+  sessionRoom,
   readReplay,
   TooLargeToSend,
 } from './live-delivery.ts';
 export { DomainRefusal, refuse, type Refusal } from './refusal.ts';
 export { Timestamp } from './rows.ts';
-export { inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';
+export { inSerializableRetrying, inUnitOfWork, type RetryPolicy, SerializationRetriesExhausted } from './unit-of-work.ts';
 export { readInWorkspace, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from './workspace.ts';
 export {
   activeDemoWorkspaces,
+  activeWorkspaceNames,
   createWorkspace,
   currentDemoWorkspace,
   retireWorkspace,

@@ -85,7 +85,26 @@ export const DEMO_PEOPLE: Record<DemoRole, string> = {
   supervisor: 'Rina',
 };
 
-/** Which topics each role may subscribe to: by duty. Role switching is presentation, not security. */
+/**
+ * Who does a business action, as history records it (#183): the acting role, and the person. A
+ * signed-in person is their account's id and display name; a demo visitor has no user id and is
+ * the role's fictional person.
+ */
+export interface Actor {
+  readonly role: DemoRole;
+  readonly name: string;
+  readonly userId: string | null;
+}
+
+/** A demo visitor acting in a role: no user id, and the role's fictional person. */
+export const demoActor = <R extends DemoRole>(role: R): Actor & { role: R } => ({ role, name: DEMO_PEOPLE[role], userId: null });
+
+/** How an actor goes into an event: the user id left out for a demo visitor. */
+export function actorInEvent<R extends DemoRole>(actor: Actor & { role: R }): { role: R; name: string; userId?: string } {
+  return { role: actor.role, name: actor.name, ...(actor.userId !== null && { userId: actor.userId }) };
+}
+
+/** Which topics each role may subscribe to: by duty. The gateway also refuses a role the session doesn't hold (ADR 0022). */
 const MAY_SUBSCRIBE: Record<DemoRole, { readonly stock: boolean; readonly orders: boolean; readonly jobs: boolean }> = {
   planner: { stock: true, orders: true, jobs: true },
   warehouse: { stock: true, orders: false, jobs: true },
@@ -115,8 +134,8 @@ export function maySubscribe(role: DemoRole, topic: string): boolean {
  * `subscribe`, acknowledged with a SubscribeReply. The client sends only this: the gateway itself
  * joins the room, then fixes the boundary, then replays (ADR 0013). `cursor` is the last seq the
  * client applied on this topic. A client with none yet, about to load the topic over REST, leaves it
- * out: the reply is then `requery`, with no replay read. `role` is the demo role the client shows; role
- * switching is presentation, not security (ADR 0007), so the server takes it as sent.
+ * out: the reply is then `requery`, with no replay read. `role` is the role the client acts in; the
+ * gateway refuses one the session doesn't hold (ADR 0022).
  */
 export const SubscribeRequest = z.object({
   topic: LiveTopicName,
@@ -151,7 +170,16 @@ export type UnsubscribeReply = z.infer<typeof UnsubscribeReply>;
 /**
  * Why the gateway refused a connection, as the connect_error's message. `live-unavailable` is
  * passing (the replica isn't listening yet, or is shutting down): the client connects again after
- * a backoff. The workspace refusals need the client to join a workspace first.
+ * a backoff. The workspace refusals need the client to join a workspace first; `session-required`
+ * (no live session, out of demo mode) needs the person to sign in; `password-change-required` and
+ * `workspace-choice-required` need them to change a temporary password or pick a workspace first.
  */
-export const LiveRefusal = z.enum(['workspace-required', 'workspace-retired', 'live-unavailable']);
+export const LiveRefusal = z.enum([
+  'session-required',
+  'password-change-required',
+  'workspace-choice-required',
+  'workspace-required',
+  'workspace-retired',
+  'live-unavailable',
+]);
 export type LiveRefusal = z.infer<typeof LiveRefusal>;

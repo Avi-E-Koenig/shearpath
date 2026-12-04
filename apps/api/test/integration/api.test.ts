@@ -5,29 +5,36 @@ import { reserve } from '@shearpath/inventory';
 import { listCuttingProfiles } from '@shearpath/planning';
 import { createStation, listStations } from '@shearpath/production';
 import { createLocation, listLocations } from '@shearpath/stock-ledger';
+import { addMembership, createAccount, openSession } from '@shearpath/auth';
 import { createWorkspace, type Database, inUnitOfWork, WorkspaceId } from '@shearpath/platform';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule, configureApp } from '../../src/app.module.ts';
-import { DATABASE } from '../../src/database.ts';
+import { AUTH_DATABASE, DATABASE } from '../../src/database.ts';
 import { DEMO_LOCATIONS, seedDemoPlant } from '../../src/seed/demo-plant.ts';
+import { actingAgent } from './acting-agent.ts';
 
-// The REST API end to end (ADR 0012): cookies, the Idempotency-Key, problem details and the
+// The REST API end to end (ADR 0012): sessions, the Idempotency-Key, problem details and the
 // zod contracts, against a migrated scratch database as shearpath_app.
 
 const scratch = scratchDatabases();
 let db: string;
 let app: INestApplication;
 let pool: Database;
+let authPool: Database;
 
 beforeAll(async () => {
   db = await scratch.migrated();
   pool = await scratch.pool(db, 'shearpath_app');
+
+  authPool = await scratch.pool(db, 'shearpath_auth');
   await seedDemoPlant(pool);
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DATABASE)
     .useValue(pool)
+    .overrideProvider(AUTH_DATABASE)
+    .useValue(authPool)
     .compile();
   app = module.createNestApplication({ logger: false });
   configureApp(app);
@@ -39,15 +46,23 @@ afterAll(async () => {
   await scratch.cleanUp();
 });
 
+/** The cookie a response set by name, with its attributes. */
+const setCookie = (response: request.Response, name = 'shearpath_session') =>
+  ([] as string[]).concat(response.headers['set-cookie'] ?? []).find((cookie) => cookie.startsWith(`${name}=`));
+const sha256 = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** The session token in a response's cookie. */
+const tokenOf = (response: request.Response) => setCookie(response)!.split(';')[0]!.slice('shearpath_session='.length);
+
 /** A visitor: a cookie jar that has joined the demo through GET /session. */
 async function visitor() {
-  const agent = request.agent(app.getHttpServer());
+  const agent = actingAgent(app);
   const session = await agent.get('/api/v1/session').expect(200);
   const locations = await agent.get('/api/v1/ledger/locations').expect(200);
   const at = (code: string) => (locations.body as { id: string; code: string }[]).find((l) => l.code === code)!.id;
   const stations = await agent.get('/api/v1/production/stations').expect(200);
   const station = (code: string) => (stations.body as { id: string; code: string }[]).find((s) => s.code === code)!.id;
-  return { agent, workspaceId: session.body.workspaceId as string, at, station };
+  return { agent, workspaceId: session.body.workspaceId as string, token: tokenOf(session), at, station };
 }
 
 const intake = (locationId: string, sheets = 10) => ({
@@ -59,29 +74,160 @@ const intake = (locationId: string, sheets = 10) => ({
   lengthMm: 1500,
 });
 
-describe('the session cookie (ADR 0015)', () => {
-  it('pins a new visitor to the demo workspace with an httpOnly cookie', async () => {
+describe('the session cookie (ADR 0022)', () => {
+  it('gives a new visitor a session in the demo workspace: an opaque, httpOnly, host-only cookie', async () => {
     const response = await request(app.getHttpServer()).get('/api/v1/session').expect(200);
-    expect(response.body).toEqual({ workspaceId: expect.any(String) });
-    expect(response.headers['set-cookie']?.[0]).toMatch(/^shearpath_workspace=[0-9a-f-]{36}; Path=\/; HttpOnly; SameSite=Lax$/);
+    expect(response.body).toEqual({ workspaceId: expect.any(String), account: null, roles: ['planner', 'warehouse', 'operator', 'supervisor'], sharedDevice: false, mustChangePassword: false, workspaces: [] });
+    const cookie = setCookie(response)!;
+    // Secure is off in the tests, as in the local stack (SESSION_COOKIE_SECURE).
+    expect(cookie).toMatch(/^shearpath_session=[A-Za-z0-9_-]{43}; Max-Age=43200; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Lax$/);
+    const token = cookie.slice('shearpath_session='.length, cookie.indexOf(';'));
+    // Only the token's hash is stored, in the visitor's workspace, for a personal device.
+    const stored = await psql(db, `SELECT encode(token_hash, 'hex'), workspace_id, user_id IS NULL, shared_device FROM auth.session WHERE token_hash = decode('${sha256(token)}', 'hex')`);
+    expect(stored.trim()).toBe(`${sha256(token)}|${response.body.workspaceId}|t|f`);
   });
 
-  it('refuses a request with no workspace as problem details', async () => {
+  it('keeps a live session: the same workspace and no new cookie', async () => {
+    const { agent, workspaceId } = await visitor();
+    const again = await agent.get('/api/v1/session').expect(200);
+    expect(again.body).toMatchObject({ workspaceId, account: null });
+    expect(setCookie(again)).toBeUndefined();
+  });
+
+  it('refuses a request with no session as problem details', async () => {
     const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').expect(400);
     expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(response.body).toMatchObject({ status: 400, code: 'workspace-required', type: '/problems/workspace-required' });
   });
 
-  it('ignores a workspace header: only the cookie counts', async () => {
+  it('ignores a workspace header and the old workspace cookie: only the session counts', async () => {
     const { workspaceId } = await visitor();
     await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('x-workspace-id', workspaceId).expect(400);
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', `shearpath_workspace=${workspaceId}`).expect(400);
   });
 
-  it('refuses a cookie for a workspace that does not exist', async () => {
-    await request(app.getHttpServer())
-      .get('/api/v1/inventory/lots')
-      .set('Cookie', 'shearpath_workspace=00000000-0000-4000-8000-000000000000')
-      .expect(400);
+  it('gives a visitor with the old workspace cookie a session silently, and clears that cookie', async () => {
+    const { workspaceId } = await visitor();
+    const response = await request(app.getHttpServer()).get('/api/v1/session').set('Cookie', `shearpath_workspace=${workspaceId}`).expect(200);
+    expect(setCookie(response)).toBeDefined();
+    expect(setCookie(response, 'shearpath_workspace')).toMatch(/^shearpath_workspace=; Path=\/; Expires=Thu, 01 Jan 1970/);
+  });
+
+  it.each([
+    ['forged', 'A'.repeat(43)],
+    ['malformed', 'not%20a%20token'],
+  ])('refuses a %s cookie, and GET /session replaces it silently', async (_, value) => {
+    const forged = `shearpath_session=${value}`;
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', forged).expect(400);
+    const replaced = await request(app.getHttpServer()).get('/api/v1/session').set('Cookie', forged).expect(200);
+    expect(setCookie(replaced)).toMatch(/^shearpath_session=[A-Za-z0-9_-]{43};/);
+  });
+
+  it.each([
+    ['expired', "created_at = now() - interval '12 hours 1 second'"],
+    ['revoked', 'revoked_at = now()'],
+  ])('refuses an %s session, and GET /session replaces it silently', async (_, change) => {
+    const { agent, workspaceId, token: old } = await visitor();
+    await psql(db, `UPDATE auth.session SET ${change} WHERE token_hash = decode('${sha256(old)}', 'hex')`);
+    expect((await agent.get('/api/v1/inventory/lots').expect(400)).body.code).toBe('workspace-required');
+    const replaced = await agent.get('/api/v1/session').expect(200);
+    expect(replaced.body).toMatchObject({ workspaceId });
+    expect(tokenOf(replaced)).not.toBe(old);
+    await agent.get('/api/v1/inventory/lots').expect(200);
+  });
+
+  it('marks a session used at most once a minute', async () => {
+    const { agent, token } = await visitor();
+    const hash = sha256(token);
+    const lastUsed = () => psql(db, `SELECT last_used_at FROM auth.session WHERE token_hash = decode('${hash}', 'hex')`);
+    await psql(db, `UPDATE auth.session SET last_used_at = now() - interval '30 seconds' WHERE token_hash = decode('${hash}', 'hex')`);
+    const recent = await lastUsed();
+    await agent.get('/api/v1/inventory/lots').expect(200);
+    expect(await lastUsed()).toBe(recent);
+    await psql(db, `UPDATE auth.session SET last_used_at = now() - interval '2 minutes' WHERE token_hash = decode('${hash}', 'hex')`);
+    const stale = await lastUsed();
+    await agent.get('/api/v1/inventory/lots').expect(200);
+    expect(await lastUsed()).not.toBe(stale);
+  });
+});
+
+describe("state-changing requests from another site's page", () => {
+  it("refuses a command whose Origin is not the app's own: 403 cross-origin", async () => {
+    const { agent, at } = await visitor();
+    // As behind the proxy, which forwards the browser's Host.
+    // A body the schema refuses, so the request that gets past the origin check records nothing in
+    // the demo workspace the other tests share.
+    const send = (origin: string) =>
+      agent.post('/api/v1/inventory/lots').set('Host', 'shearpath.test').set('Origin', origin).set('Idempotency-Key', `origin-${origin}`).send({ ...intake(at('rack-a1')), sheets: 0 });
+    expect((await send('http://other.example').expect(403)).body).toMatchObject({ status: 403, code: 'cross-origin' });
+    expect((await send('http://shearpath.test.other.example').expect(403)).body.code).toBe('cross-origin');
+    expect((await send('null').expect(403)).body.code).toBe('cross-origin');
+    expect((await send('http://shearpath.test').expect(400)).body.code).toBe('validation-failed');
+  });
+
+  it('lets reads through whatever their Origin', async () => {
+    const { agent } = await visitor();
+    await agent.get('/api/v1/inventory/lots').set('Origin', 'http://other.example').expect(200);
+  });
+});
+
+describe('the acting role (ADR 0022, #176 role table)', () => {
+  const lots = (agent: Awaited<ReturnType<typeof visitor>>['agent'], role?: string) => {
+    const sent = agent.get('/api/v1/inventory/lots');
+    return role === undefined ? sent.unset('Acting-Role') : sent.set('Acting-Role', role);
+  };
+
+  it('refuses a request that names no role, or no known role: 403 role-required', async () => {
+    const { agent } = await visitor();
+    expect((await lots(agent).expect(403)).body).toMatchObject({ status: 403, code: 'role-required', type: '/problems/role-required' });
+    expect((await lots(agent, 'foreman').expect(403)).body.code).toBe('role-required');
+    expect((await lots(agent, 'Planner').expect(403)).body.code).toBe('role-required');
+  });
+
+  it("refuses a role the session doesn't hold: a demo session holds the four business roles, not the administrator", async () => {
+    const { agent } = await visitor();
+    for (const role of ['planner', 'warehouse', 'operator', 'supervisor']) await lots(agent, role).expect(200);
+    expect((await lots(agent, 'administrator').expect(403)).body.code).toBe('role-not-held');
+  });
+
+  it("refuses every role to a session that holds none: a signed-in account's with no membership in the workspace", async () => {
+    const { workspaceId } = await visitor();
+    const userId = (await createAccount(authPool, { username: `nobody-${randomUUID().slice(0, 8)}`, displayName: 'No Roles', password: 'correct horse battery', mustChangePassword: false })).accountId;
+    const token = await openSession(authPool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId });
+    const response = await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Cookie', `shearpath_session=${token}`).set('Acting-Role', 'planner').expect(403);
+    expect(response.body.code).toBe('role-not-held');
+  });
+
+  it("refuses a role the endpoint doesn't allow: 403 role-not-allowed, with nothing recorded", async () => {
+    const { agent, at } = await visitor();
+    const intakeAs = (role: string, key: string) =>
+      agent.post('/api/v1/inventory/lots').set('Acting-Role', role).set('Idempotency-Key', key).send(intake(at('rack-a1')));
+    for (const role of ['planner', 'operator', 'supervisor']) {
+      const refused = await intakeAs(role, `intake-as-${role}`).expect(403);
+      expect(refused.body).toMatchObject({ code: 'role-not-allowed', detail: `the ${role} may not do this; only warehouse` });
+    }
+    expect(await psql(db, "SELECT count(*) FROM platform.idempotency_key WHERE key LIKE 'intake-as-%'")).toMatch(/^0/);
+    const imported = await agent.post('/api/v1/ordering/imports').set('Acting-Role', 'warehouse').set('Idempotency-Key', 'import-as-warehouse').send({ sourceSystem: 'fictional-erp', orders: [] });
+    expect(imported.status).toBe(403);
+    // The supervisor reads everything and changes nothing: not even a claim.
+    const claimed = await agent.post(`/api/v1/coordination/tasks/${randomUUID()}/claim`).set('Acting-Role', 'supervisor').set('Idempotency-Key', 'claim-as-supervisor');
+    expect(claimed.body.code).toBe('role-not-allowed');
+  });
+
+  it("gives a role only its own inbox", async () => {
+    const { agent } = await visitor();
+    await agent.get('/api/v1/coordination/inbox').set('Acting-Role', 'planner').query({ role: 'planner' }).expect(200);
+    const other = await agent.get('/api/v1/coordination/inbox').set('Acting-Role', 'planner').query({ role: 'operator' }).expect(403);
+    expect(other.body).toMatchObject({ code: 'role-not-allowed', detail: "the planner may read only its own inbox, not the operator's" });
+  });
+
+  it('checks the session and workspace before the role, so a visitor is still sent to rejoin', async () => {
+    const { agent } = await visitor();
+    await request(app.getHttpServer()).get('/api/v1/inventory/lots').set('Acting-Role', 'administrator').expect(400);
+    const { workspaceId } = await visitor();
+    await psql(db, `UPDATE platform.workspace SET retired_at = now() WHERE id = '${workspaceId}'`);
+    expect((await lots(agent, 'administrator').expect(409)).body.code).toBe('workspace-retired');
+    await seedDemoPlant(pool);
   });
 });
 
@@ -151,6 +297,19 @@ describe('a demo reset retires the workspace (ADR 0015)', () => {
     const rejoined = await agent.get('/api/v1/session').expect(200);
     expect(rejoined.body.workspaceId).toBe(replacement);
     await agent.get('/api/v1/inventory/lots').expect(200);
+  });
+
+  it("answers a signed-in session on the retired workspace with 401, and doesn't move it into the demo (#187's carry-over)", async () => {
+    // A workspace of its own: retiring the demo's would leave the later tests without one.
+    const workspaceId = await createWorkspace(pool, { name: 'Signed-in plant', fictional: false });
+    const { accountId } = await createAccount(authPool, { username: `signed-${randomUUID().slice(0, 8)}`, displayName: 'Sig Ned', password: 'correct horse battery', mustChangePassword: false });
+    await addMembership(authPool, { accountId, workspaceId: WorkspaceId.parse(workspaceId), roles: ['planner'] });
+    const token = await openSession(authPool, { workspaceId: WorkspaceId.parse(workspaceId), sharedDevice: false, userId: accountId });
+    await psql(db, `UPDATE platform.workspace SET retired_at = now() WHERE id = '${workspaceId}'`);
+    const refused = await request(app.getHttpServer()).get('/api/v1/session').set('Cookie', `shearpath_session=${token}`).expect(401);
+    expect(refused.body.code).toBe('session-required');
+    expect(setCookie(refused)).toBeUndefined();
+    expect(await psql(db, `SELECT workspace_id FROM auth.session WHERE token_hash = decode('${sha256(token)}', 'hex')`)).toBe(`${workspaceId}\n`);
   });
 });
 

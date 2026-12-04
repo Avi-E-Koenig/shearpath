@@ -7,6 +7,16 @@ import { z } from 'zod';
 // nestjs-zod DTOs over the shared contracts: validation, serialization and OpenAPI from one
 // schema (ADR 0012). OpenAPI names each component after its class, hence no Dto suffix.
 export class Session extends createZodDto(contracts.Session) {}
+export class SignInRequest extends createZodDto(contracts.SignInRequest) {}
+export class ChangePasswordRequest extends createZodDto(contracts.ChangePasswordRequest) {}
+export class SwitchWorkspaceRequest extends createZodDto(contracts.SwitchWorkspaceRequest) {}
+export class Member extends createZodDto(contracts.Member) {}
+export class MemberList extends createZodDto(contracts.MemberList) {}
+export class CreateMemberRequest extends createZodDto(contracts.CreateMemberRequest) {}
+export class AddMemberRequest extends createZodDto(contracts.AddMemberRequest) {}
+export class ChangeRolesRequest extends createZodDto(contracts.ChangeRolesRequest) {}
+export class CreatedMember extends createZodDto(contracts.CreatedMember) {}
+export class PasswordReset extends createZodDto(contracts.PasswordReset) {}
 export class Location extends createZodDto(contracts.Location) {}
 export class LocationList extends createZodDto(contracts.LocationList) {}
 export class Balance extends createZodDto(contracts.Balance) {}
@@ -35,7 +45,6 @@ export class Alert extends createZodDto(contracts.Alert) {}
 export class Inbox extends createZodDto(contracts.Inbox) {}
 export class Task extends createZodDto(contracts.Task) {}
 export class OpenTaskList extends createZodDto(contracts.OpenTaskList) {}
-export class ClaimTaskRequest extends createZodDto(contracts.ClaimTaskRequest) {}
 export class DecideRevisionResponse extends createZodDto(contracts.DecideRevisionResponse) {}
 export class WorkOrderRevisionProposalQuery extends createZodDto(contracts.WorkOrderRevisionProposalQuery) {}
 export class WorkOrderRevisionProposal extends createZodDto(contracts.WorkOrderRevisionProposal) {}

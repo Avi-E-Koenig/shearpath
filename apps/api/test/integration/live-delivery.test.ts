@@ -3,6 +3,7 @@ import { databaseConfig, scratchDatabases } from '@shearpath/db';
 import { event, LiveEnvelope } from '@shearpath/contracts';
 import {
   adapterBroadcast,
+  adapterDisconnect,
   type Database,
   deliverLive,
   inUnitOfWork,
@@ -98,6 +99,19 @@ const checkpoint = async () =>
   Number((await events.query<{ seq: string }>(sql`select publication_seq as seq from platform.consumer_checkpoint where consumer = 'live-delivery'`))[0]!.seq);
 
 describe('live delivery through the Socket.IO postgres adapter', () => {
+  it('disconnects the sockets in a room from outside the api, and no others (#197)', async () => {
+    const room = `session:${randomUUID()}`;
+    await listen([room]);
+    await listen([`session:${randomUUID()}`]);
+    const [target, bystander] = sockets.slice(-2) as [Socket, Socket];
+    const dropped = new Promise<string>((resolve) => target.once('disconnect', resolve));
+    const { channel, payload } = adapterDisconnect(room);
+    await app.query(sql`select pg_notify(${channel}, ${payload})`);
+    expect(await dropped).toBe('io server disconnect');
+    await new Promise((resolve) => setTimeout(resolve, 300)); // a disconnect sent with it would have arrived by now
+    expect(bystander.connected).toBe(true);
+  });
+
   it('sends each numbered event, in order, to its topics’ rooms in its own workspace only', async () => {
     const cuttingJobId = randomUUID();
     const stock = await listen([liveRoom(workspace, 'stock')]);

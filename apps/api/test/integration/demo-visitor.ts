@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import type { WorkspaceId } from '@shearpath/platform';
-import request from 'supertest';
+import { actingAgent } from './acting-agent.ts';
 
 // A visitor driving the demo over REST, for the integration tests that need a workspace at demo
 // step 3: the plant from the demo seed, then intake, the two orders and a draft cutting job.
@@ -9,7 +9,7 @@ export type Visitor = Awaited<ReturnType<typeof visitor>>;
 
 /** A visitor on the current demo workspace, with its plant's locations by code. */
 export async function visitor(app: INestApplication) {
-  const agent = request.agent(app.getHttpServer());
+  const agent = actingAgent(app);
   const { workspaceId } = (await agent.get('/api/v1/session').expect(200)).body as { workspaceId: WorkspaceId };
   const locations = (await agent.get('/api/v1/ledger/locations').expect(200)).body as { id: string; code: string }[];
   const at = (code: string) => locations.find((location) => location.code === code)!.id;

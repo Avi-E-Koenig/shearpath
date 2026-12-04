@@ -40,7 +40,7 @@ interface Topic {
 }
 
 export interface LiveClientOptions {
-  /** Re-establishes the workspace cookie (GET /api/v1/session) after a workspace refusal. */
+  /** Re-establishes the session (GET /api/v1/session) after a workspace refusal. */
   rejoinWorkspace(): Promise<void>;
   /** Delay before trying again, by consecutive failures. */
   backoffMs?: (failures: number) => number;
@@ -77,7 +77,7 @@ export class LiveClient {
     socket.on('connect_error', (error: Error) => {
       this.status('offline');
       // A refusal from the gateway's middleware stops socket.io's own reconnection.
-      if (error.message === 'workspace-required' || error.message === 'workspace-retired') {
+      if (['workspace-required', 'workspace-retired', 'session-required', 'password-change-required', 'workspace-choice-required'].includes(error.message)) {
         this.resetCursors();
         this.later(async () => {
           await this.options.rejoinWorkspace();

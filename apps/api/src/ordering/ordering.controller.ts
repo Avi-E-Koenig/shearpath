@@ -18,7 +18,7 @@ import {
   OrderTimeline,
 } from '../http/dtos.ts';
 import { Idempotency, IdempotentCommand } from '../http/idempotency.ts';
-import { InWorkspace, Workspace } from '../http/workspace.ts';
+import { ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '../http/workspace.ts';
 
 /** Ordering's REST surface: one thin layer over the package's commands and queries (ADR 0017). */
 @ApiTags('ordering')
@@ -34,6 +34,7 @@ export class OrderingController {
    * planner (release B).
    */
   @Post('imports')
+  @Roles('planner')
   @HttpCode(201)
   @IdempotentCommand()
   @ApiCreatedResponse({ type: ImportOrdersResponse })
@@ -49,6 +50,7 @@ export class OrderingController {
 
   /** Demo step 2: the order approver accepts a pending order whole. */
   @Post('orders/:id/approve')
+  @Roles('planner')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: DecideOrderResponse })
@@ -66,6 +68,7 @@ export class OrderingController {
 
   /** The order approver rejects a pending order whole; none of it will be planned. */
   @Post('orders/:id/reject')
+  @Roles('planner')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: DecideOrderResponse })
@@ -86,6 +89,7 @@ export class OrderingController {
    * order already in production raises the planner's exception task instead of being rewritten.
    */
   @Post('orders/:id/revisions/:revision/approve')
+  @Roles('planner')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: DecideRevisionResponse })
@@ -107,6 +111,7 @@ export class OrderingController {
 
   /** The order approver rejects a revision pending approval; the order stays at its current revision. */
   @Post('orders/:id/revisions/:revision/reject')
+  @Roles('planner')
   @HttpCode(200)
   @IdempotentCommand()
   @ApiOkResponse({ type: DecideRevisionResponse })
@@ -124,6 +129,7 @@ export class OrderingController {
   }
 
   @Get('orders')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: OrderList })
   @ZodSerializerDto(OrderList)
   orders(@Workspace() workspaceId: WorkspaceId): Promise<OrderList> {
@@ -132,6 +138,7 @@ export class OrderingController {
 
   /** An import's status lookup: its counts and every record's outcome and errors. */
   @Get('imports/:id')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: OrderImport })
   @ApiProblems(404)
   @ZodSerializerDto(OrderImport)
@@ -144,6 +151,7 @@ export class OrderingController {
    * revisions and their tasks), each with what happened, which role did it and when, oldest first.
    */
   @Get('orders/:id/timeline')
+  @Roles(...ANY_BUSINESS_ROLE)
   @ApiOkResponse({ type: OrderTimeline })
   @ApiProblems(404)
   @ZodSerializerDto(OrderTimeline)
