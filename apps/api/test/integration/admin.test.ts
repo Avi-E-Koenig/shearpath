@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { addMembership, createAccount } from '@shearpath/auth';
+import { addMembership, createAccount, deleteAccount, disableAccount } from '@shearpath/auth';
 import type { Role } from '@shearpath/contracts';
 import { psql, scratchDatabases } from '@shearpath/db';
 import { createWorkspace, type Database, type WorkspaceId } from '@shearpath/platform';
@@ -340,6 +340,36 @@ describe('an administrator’s powers end at their workspace (#184)', () => {
     await addMembership(authPool, { accountId: a.ada.accountId, workspaceId: b, roles: ['planner'] });
     const inB = await signInTo(a.ada.username, b);
     expect((await admin(inB).get('/admin/members').expect(403)).body.code).toBe('role-not-held');
+  });
+});
+
+describe('host commands on an account drop its sockets at once (#197)', () => {
+  // LIVE_SESSION_CHECK_SECONDS is an hour here: a socket that drops within seconds was dropped by
+  // the command, through the per-session rooms, not by the api's live-session check.
+  const soon = <T>(promise: Promise<T>) =>
+    Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('still connected after 3 s')), 3000))]);
+
+  it('disabling disconnects every socket of every session of the account, and no one else’s', async () => {
+    const { workspaceId, token } = await administered('Disable plant');
+    const dee = await person([[workspaceId, ['planner']]]);
+    const sockets = [socketWith(await signInTo(dee.username, workspaceId)), socketWith(await signInTo(dee.username, workspaceId))];
+    const bystander = socketWith(token);
+    await Promise.all([...sockets, bystander].map((socket) => socket.connected));
+
+    expect((await disableAccount(authPool, dee.username)).revoked).toHaveLength(2);
+    for (const socket of sockets) expect(await soon(socket.disconnected)).toBe('io server disconnect');
+    expect(await live(token)).toBe(true);
+    expect(await Promise.race([bystander.disconnected, new Promise((resolve) => setTimeout(() => resolve('connected'), 500))])).toBe('connected');
+  });
+
+  it('deleting disconnects the account’s sockets too', async () => {
+    const { workspaceId } = await administered('Delete plant');
+    const del = await person([[workspaceId, ['planner']]]);
+    const socket = socketWith(await signInTo(del.username, workspaceId));
+    await socket.connected;
+
+    expect((await deleteAccount(authPool, del.username)).revoked).toHaveLength(1);
+    expect(await soon(socket.disconnected)).toBe('io server disconnect');
   });
 });
 

@@ -36,7 +36,7 @@ try {
   const result = command === 'disable' ? await disableAccount(auth, username) : await deleteAccount(auth, username);
   const done = command === 'disable' ? 'disabled' : 'deleted';
   console.log(`${done} ${username} (${result.accountId}): ${result.revoked.length} session(s) ended, member of ${result.workspaces.length} workspace(s)`);
-  console.log('open live connections drop at the api\'s next live-session check');
+  if (result.revoked.length > 0) console.log('their open live connections were disconnected on every api replica');
   for (const workspaceId of result.withoutAdministrator) console.warn(`warning: workspace ${workspaceId} has no administrator able to sign in now`);
 } catch (error) {
   if (!(error instanceof DomainRefusal)) throw error;

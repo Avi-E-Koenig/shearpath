@@ -57,6 +57,6 @@ pnpm auth:account staging disable --username ada.admin   # everywhere, at once
 pnpm auth:account staging delete --username ada.admin    # asks for the username again on the terminal
 ```
 
-- **Disable** stops the account in every workspace: it can't sign in, and every session ends. Open live connections drop at the api's next live-session check (`LIVE_SESSION_CHECK_SECONDS`, 30). Its memberships stay. It is never refused, so a compromised administrator can always be stopped; it warns when that leaves a workspace with no administrator able to sign in. There is no command to enable it again yet.
-- **Delete** removes the account, its memberships and its sessions. What it did stays in history under its user id. It is refused if the account is a workspace's last administrator able to sign in: disable it instead, or have another administrator first.
+- **Disable** stops the account in every workspace: it can't sign in, and every session ends. Its open live connections drop at once, on every api replica. Its memberships stay. It is never refused, so a compromised administrator can always be stopped; it warns when that leaves a workspace with no administrator able to sign in. There is no command to enable it again yet.
+- **Delete** removes the account, its memberships and its sessions, and drops its open live connections at once. What it did stays in history under its user id. It is refused if the account is a workspace's last administrator able to sign in: disable it instead, or have another administrator first.
 - Each records an event in every workspace the account belonged to.
