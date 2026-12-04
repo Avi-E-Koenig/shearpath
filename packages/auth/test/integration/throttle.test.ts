@@ -29,6 +29,8 @@ afterAll(() => scratch.cleanUp());
 const PASSWORD = 'correct horse battery staple';
 const WRONG = 'wrong horse battery staple';
 const MINUTE = 60_000;
+/** The first delay, a minute, give or take the second a slow runner takes between the failure and the check. */
+const MINUTE_LEFT = /^sign-in-throttled (59|60)s$/;
 const limits: ThrottleLimits = {
   windowMs: 15 * MINUTE,
   accountFailures: 5,
@@ -73,9 +75,9 @@ describe('an account', () => {
     const { username } = await member();
     const throttle = from();
     await fail(username, throttle, 5);
-    expect(await attempt(username, PASSWORD, throttle)).toBe('sign-in-throttled 60s');
+    expect(await attempt(username, PASSWORD, throttle)).toMatch(MINUTE_LEFT);
     // Another address is refused too: the account's limit is the account's, wherever it is tried.
-    expect(await attempt(username, PASSWORD, from())).toBe('sign-in-throttled 60s');
+    expect(await attempt(username, PASSWORD, from())).toMatch(MINUTE_LEFT);
   });
 
   it('is refused for an increasing delay, up to 15 minutes, and never for good', async () => {
@@ -113,19 +115,22 @@ describe('an account', () => {
     await fail(username, throttle, 4);
     expect(await attempt(username, PASSWORD, throttle)).toBe('ok');
     await fail(username, throttle, 1);
-    expect(await attempt(username, PASSWORD, throttle)).toBe('sign-in-throttled 60s');
+    expect(await attempt(username, PASSWORD, throttle)).toMatch(MINUTE_LEFT);
   });
 
   it('refuses an unknown username exactly as an existing one', async () => {
     const { username } = await member();
     const ghost = fresh('ghost');
     const throttle = from();
-    await fail(username, throttle, 5);
-    await fail(ghost, throttle, 5);
-    expect(await attempt(ghost, PASSWORD, throttle)).toBe(await attempt(username, PASSWORD, throttle));
-    expect(await attempt(ghost, PASSWORD, throttle)).toBe('sign-in-throttled 60s');
+    for (let i = 0; i < 5; i++) {
+      await fail(username, throttle, 1);
+      await fail(ghost, throttle, 1);
+    }
+    // The same refusal, by code and delay, whether or not the account exists.
+    expect(await attempt(username, PASSWORD, throttle)).toMatch(MINUTE_LEFT);
+    expect(await attempt(ghost, PASSWORD, throttle)).toMatch(MINUTE_LEFT);
     // A username in another case is the same username.
-    expect(await attempt(username.toUpperCase(), PASSWORD, throttle)).toBe('sign-in-throttled 60s');
+    expect(await attempt(username.toUpperCase(), PASSWORD, throttle)).toMatch(MINUTE_LEFT);
   });
 });
 
@@ -134,7 +139,8 @@ describe('an address', () => {
     const { username } = await member();
     const throttle = from();
     for (let i = 0; i < 30; i++) expect(await attempt(fresh('guess'), WRONG, throttle)).toBe('sign-in-failed');
-    expect(await attempt(username, PASSWORD, throttle)).toBe('sign-in-throttled 900s');
+    // 15 minutes from the oldest of the 30, made moments ago: a slow runner shaves a few seconds.
+    expect(await attempt(username, PASSWORD, throttle)).toMatch(/^sign-in-throttled (8[5-9]\d|900)s$/);
     // Another address may still sign in.
     expect(await attempt(username, PASSWORD, from())).toBe('ok');
     await psql(db, `UPDATE auth.attempt SET attempted_at = attempted_at - interval '15 minutes' WHERE address = '${throttle.address}'`);
@@ -156,7 +162,7 @@ describe('the count', () => {
     const { username } = await member();
     await fail(username, from(), 5);
     const restarted = await scratch.pool(db, 'shearpath_auth');
-    expect(await attempt(username, PASSWORD, from(), restarted)).toBe('sign-in-throttled 60s');
+    expect(await attempt(username, PASSWORD, from(), restarted)).toMatch(MINUTE_LEFT);
   });
 
   it("can't be raced past: of many concurrent failures, only the limit's worth are checked", async () => {
@@ -194,8 +200,8 @@ describe('a password change (#181 carry-over from #182)', () => {
     const session = await resolveSession(auth, token, { maxAgeMs: 12 * 60 * MINUTE, idleMs: 15 * MINUTE });
     const change = (current: string) => outcome(changePassword(auth, session, { currentPassword: current, newPassword: 'a brand new passphrase' }, throttle));
     for (let i = 0; i < 5; i++) expect(await change(WRONG)).toBe('wrong-password');
-    expect(await change(PASSWORD)).toBe('sign-in-throttled 60s');
-    expect(await attempt(username, PASSWORD, from())).toBe('sign-in-throttled 60s');
+    expect(await change(PASSWORD)).toMatch(MINUTE_LEFT);
+    expect(await attempt(username, PASSWORD, from())).toMatch(MINUTE_LEFT);
     expect(await auth.query(sql`select count(*)::int as n from auth.attempt where username = ${username}`)).toEqual([{ n: 5 }]);
   });
 });

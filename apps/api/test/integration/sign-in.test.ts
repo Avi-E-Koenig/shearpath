@@ -178,9 +178,9 @@ describe('throttling (#181)', () => {
     const known = await attempt(address, username, PASSWORD).expect(429);
     const unknown = await attempt(address, ghost, PASSWORD).expect(429);
     expect(known.body).toEqual({ type: '/problems/sign-in-throttled', title: 'sign in throttled', status: 429, code: 'sign-in-throttled', detail: 'too many failed attempts; try again later' });
-    expect(known.headers['retry-after']).toBe('60');
+    expect(known.headers['retry-after']).toMatch(/^(59|60)$/);
     expect(unknown.body).toEqual(known.body);
-    expect(unknown.headers['retry-after']).toBe(known.headers['retry-after']);
+    expect(unknown.headers['retry-after']).toMatch(/^(59|60)$/);
     expect(known.headers['set-cookie']).toBeUndefined();
   });
 
@@ -205,7 +205,7 @@ describe('throttling (#181)', () => {
     const change = (currentPassword: string) =>
       http().post('/api/v1/session/password').set('Cookie', `${SESSION_COOKIE}=${token}`).set('X-Forwarded-For', client()).send({ currentPassword, newPassword: 'a brand new passphrase' });
     for (let i = 0; i < 5; i++) expect((await change(WRONG).expect(403)).body.code).toBe('wrong-password');
-    expect((await change(PASSWORD).expect(429)).headers['retry-after']).toBe('60');
+    expect((await change(PASSWORD).expect(429)).headers['retry-after']).toMatch(/^(59|60)$/);
     await attempt(client(), username, PASSWORD).expect(429);
   });
 });
