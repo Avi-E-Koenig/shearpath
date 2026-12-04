@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.3.0](https://github.com/Avi-E-Koenig/shearpath/compare/v0.2.0...v0.3.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* GET /session's workspaceId can be null for a signed-in account still picking its workspace.
+* DEMO_MODE now defaults to off; staging (and any demo deploy) must set DEMO_MODE=true. GET /session returns more fields.
+* AUTH_DB_PASSWORD is required. Rerun the cluster bootstrap with it before applying 20261203180000_auth_accounts.
+* API requests without an Acting-Role header are refused, and the claim and acknowledge requests no longer take a role in the body.
+
+### Features
+
+* accounts, memberships, the shearpath_auth role and the bootstrap command ([#179](https://github.com/Avi-E-Koenig/shearpath/issues/179)) ([#189](https://github.com/Avi-E-Koenig/shearpath/issues/189)) ([b1f635e](https://github.com/Avi-E-Koenig/shearpath/commit/b1f635eef5c24ae76c81ed4762fdcd2efce1801c))
+* Admin view in the web app ([#185](https://github.com/Avi-E-Koenig/shearpath/issues/185)) ([#194](https://github.com/Avi-E-Koenig/shearpath/issues/194)) ([a558942](https://github.com/Avi-E-Koenig/shearpath/commit/a55894297064334c29fbbaa17ea7d16d8f690b65))
+* administrator member endpoints and account host commands ([#184](https://github.com/Avi-E-Koenig/shearpath/issues/184)) ([#193](https://github.com/Avi-E-Koenig/shearpath/issues/193)) ([83c2559](https://github.com/Avi-E-Koenig/shearpath/commit/83c2559e93041837c81c8d7200aad9df5bfac59d))
+* every request names its acting role, checked per endpoint ([#178](https://github.com/Avi-E-Koenig/shearpath/issues/178)) ([#188](https://github.com/Avi-E-Koenig/shearpath/issues/188)) ([fb77563](https://github.com/Avi-E-Koenig/shearpath/commit/fb775635e2e97809632c8e04f638afa07f392736))
+* password sign-in and sign-out, idle expiry, prod refuses DEMO_MODE ([#180](https://github.com/Avi-E-Koenig/shearpath/issues/180)) ([#190](https://github.com/Avi-E-Koenig/shearpath/issues/190)) ([44b9e0d](https://github.com/Avi-E-Koenig/shearpath/commit/44b9e0dd0fd2c0dc9f7053ec803fd45dd341de01))
+* record the signed-in user on actions ([#183](https://github.com/Avi-E-Koenig/shearpath/issues/183)) ([#192](https://github.com/Avi-E-Koenig/shearpath/issues/192)) ([b853488](https://github.com/Avi-E-Koenig/shearpath/commit/b853488731fdfe70c0ec5bfe40d81ebbb6e78775))
+* server-side demo sessions replace the workspace cookie ([#177](https://github.com/Avi-E-Koenig/shearpath/issues/177)) ([#187](https://github.com/Avi-E-Koenig/shearpath/issues/187)) ([6081332](https://github.com/Avi-E-Koenig/shearpath/commit/608133207c95c6fb0472b958c990c7c2c5b51b21))
+* sign-in throttling in Postgres ([#181](https://github.com/Avi-E-Koenig/shearpath/issues/181)) ([#195](https://github.com/Avi-E-Koenig/shearpath/issues/195)) ([9047ae9](https://github.com/Avi-E-Koenig/shearpath/commit/9047ae970f01770c8dacbb526e00b159cf1ca9dd))
+* temporary-password change, password change, workspace picker and switching ([#182](https://github.com/Avi-E-Koenig/shearpath/issues/182)) ([#191](https://github.com/Avi-E-Koenig/shearpath/issues/191)) ([3358abb](https://github.com/Avi-E-Koenig/shearpath/commit/3358abb66fb1ad435f43bd6b6cf127e5ded3694e))
+
+
+### Bug Fixes
+
+* [#176](https://github.com/Avi-E-Koenig/shearpath/issues/176) deep-review findings ([#200](https://github.com/Avi-E-Koenig/shearpath/issues/200)) ([1658c51](https://github.com/Avi-E-Koenig/shearpath/commit/1658c51c69a236c68a36c36e0d40bde7f762222c))
+* auth follow-ups from the [#176](https://github.com/Avi-E-Koenig/shearpath/issues/176) review ([#198](https://github.com/Avi-E-Koenig/shearpath/issues/198)) ([#202](https://github.com/Avi-E-Koenig/shearpath/issues/202)) ([b1268fe](https://github.com/Avi-E-Koenig/shearpath/commit/b1268feb78bc159a17a27e7a9ef2bab8512cdfb4))
+* disconnect a disabled account's sockets at once ([#197](https://github.com/Avi-E-Koenig/shearpath/issues/197)) ([#201](https://github.com/Avi-E-Koenig/shearpath/issues/201)) ([d94bf2c](https://github.com/Avi-E-Koenig/shearpath/commit/d94bf2cd8756f23543e744b33081076b7ab8e986))
+* keep the new session when a live reload races a session change ([#203](https://github.com/Avi-E-Koenig/shearpath/issues/203), [#204](https://github.com/Avi-E-Koenig/shearpath/issues/204)) ([#205](https://github.com/Avi-E-Koenig/shearpath/issues/205)) ([57d0437](https://github.com/Avi-E-Koenig/shearpath/commit/57d0437d92b75fde685a95fbc96a976c2c68915e))
+
 ## [0.2.0](https://github.com/Avi-E-Koenig/shearpath/compare/v0.1.10...v0.2.0) (2026-12-03)
 
 
