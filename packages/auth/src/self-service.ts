@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { rolesIn } from './accounts.ts';
 import { checkPassword, hashPassword, verifyPassword } from './passwords.ts';
 import { openSession, revokeAccountSessions, revokeSession, type Session, type SessionToken } from './sessions.ts';
+import { beginAttempt, type Throttle } from './throttle.ts';
 
 // What a signed-in person does for themselves (#182): change their password, temporary or not,
 // and pick or switch workspace. Each ends the session it came from and opens a new one.
@@ -24,16 +25,22 @@ function signedIn(session: Session | undefined): Session & { userId: string } {
  * must follow the password rule and differ from it. It clears the temporary flag, and ends every
  * session of the account, this one included: the browser gets a fresh session in the same
  * workspace, and anyone else holding a session must sign in with the new password (ADR 0022).
+ * A wrong current password counts as a failed sign-in for the account and the address (#181), so
+ * a session someone left open can't be used to guess the password: once throttled, the change is
+ * refused like a sign-in (429 sign-in-throttled) before the password is checked.
  */
 export async function changePassword(
   auth: Database,
   session: Session | undefined,
   input: { currentPassword: string; newPassword: string },
+  throttle: Throttle,
 ): Promise<Replaced> {
   const { userId, workspaceId, sharedDevice } = signedIn(session);
   const rows = await auth.query(sql`select username, password_hash from auth.account where id = ${userId}`);
   const account = z.object({ username: z.string(), password_hash: z.string() }).parse(rows[0]);
+  const attempt = await beginAttempt(auth, account.username, throttle);
   if (!(await verifyPassword(account.password_hash, input.currentPassword))) refuse(403, 'wrong-password', 'the current password is wrong');
+  await attempt.succeeded();
   checkPassword(input.newPassword, account.username);
   if (input.newPassword === input.currentPassword) refuse(422, 'password-unchanged', 'the new password must differ from the current one');
 

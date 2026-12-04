@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { Username } from './accounts.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
 import { openSession, revokeSession, type SessionToken } from './sessions.ts';
+import { beginAttempt, type Throttle } from './throttle.ts';
 
-// Password sign-in (ADR 0022), as shearpath_auth. Throttling comes in #181.
+// Password sign-in (ADR 0022), as shearpath_auth, throttled per username and address (#181).
 
 /**
  * A hash nobody's password matches, verified when the username is unknown, so an unknown username
@@ -27,12 +28,16 @@ export interface SignedIn {
  * before (`replacing`), if any: in the account's workspace, or, for an account in several, in none
  * yet, so that it picks one next. A wrong username or password is one refusal, 401 sign-in-failed,
  * which doesn't say whether the account exists. Only someone with the right password learns that
- * the account is disabled or has no workspace (403).
+ * the account is disabled or has no workspace (403). Too many failures for the username or the
+ * address refuse the attempt before its password is checked (429 sign-in-throttled), alike for
+ * an unknown username.
  */
 export async function signIn(
   auth: Database,
   input: { username: unknown; password: unknown; sharedDevice: boolean; replacing?: unknown },
+  throttle: Throttle,
 ): Promise<SignedIn> {
+  const attempt = await beginAttempt(auth, input.username, throttle);
   const password = typeof input.password === 'string' ? input.password : '';
   const username = Username.safeParse(input.username);
   const rows = username.success
@@ -41,6 +46,7 @@ export async function signIn(
   const account = rows.length > 0 ? Account.parse(rows[0]) : undefined;
   const matches = await verifyPassword(account?.password_hash ?? (await decoyHash()), password);
   if (!account || !matches) return refuse(401, 'sign-in-failed', 'the username or password is wrong');
+  await attempt.succeeded();
   if (account.disabled) refuse(403, 'account-disabled', 'this account is disabled; an administrator can enable it');
 
   const memberships = await auth.query<{ workspace_id: string }>(sql`

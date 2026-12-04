@@ -159,6 +159,57 @@ describe('sign-in', () => {
   });
 });
 
+describe('throttling (#181)', () => {
+  const WRONG = 'wrong horse battery staple';
+  let next = 0;
+  /** A client address of its own, as the proxy forwards it, so tests don't count each other's failures. */
+  const client = () => `203.0.113.${++next}`;
+  const attempt = (address: string, username: string, password: string) =>
+    http().post('/api/v1/session/sign-in').set('X-Forwarded-For', address).send({ username, password });
+
+  it('answers 429 with Retry-After after 5 failures, even to the right password, and the same for an unknown username', async () => {
+    const { username } = await person();
+    const ghost = `ghost-${randomUUID().slice(0, 8)}`;
+    const address = client();
+    for (let i = 0; i < 5; i++) {
+      await attempt(address, username, WRONG).expect(401);
+      await attempt(address, ghost, WRONG).expect(401);
+    }
+    const known = await attempt(address, username, PASSWORD).expect(429);
+    const unknown = await attempt(address, ghost, PASSWORD).expect(429);
+    expect(known.body).toEqual({ type: '/problems/sign-in-throttled', title: 'sign in throttled', status: 429, code: 'sign-in-throttled', detail: 'too many failed attempts; try again later' });
+    expect(known.headers['retry-after']).toMatch(/^(59|60)$/);
+    expect(unknown.body).toEqual(known.body);
+    expect(unknown.headers['retry-after']).toMatch(/^(59|60)$/);
+    expect(known.headers['set-cookie']).toBeUndefined();
+  });
+
+  it("counts failures by the client's address as the proxy forwarded it, never a hop the client wrote", async () => {
+    const address = client();
+    // The client wrote the first hop; nginx appended the address it saw, which is the one trusted.
+    await attempt(`10.9.8.7, ${address}`, `ghost-${randomUUID().slice(0, 8)}`, WRONG).expect(401);
+    expect((await psql(db, `SELECT host(address) FROM auth.attempt WHERE address IN ('10.9.8.7', '${address}')`)).trim()).toBe(address);
+  });
+
+  it('limits an address to 30 failures in 15 minutes, across usernames', async () => {
+    const { username } = await person();
+    const address = client();
+    for (let i = 0; i < 30; i++) await attempt(address, `guess-${i}-${randomUUID().slice(0, 8)}`, WRONG).expect(401);
+    expect((await attempt(address, username, PASSWORD).expect(429)).headers['retry-after']).toMatch(/^(899|900)$/);
+    await attempt(client(), username, PASSWORD).expect(200);
+  });
+
+  it('counts a wrong current password at a password change against the account', async () => {
+    const { username } = await person();
+    const token = await signedIn(username);
+    const change = (currentPassword: string) =>
+      http().post('/api/v1/session/password').set('Cookie', `${SESSION_COOKIE}=${token}`).set('X-Forwarded-For', client()).send({ currentPassword, newPassword: 'a brand new passphrase' });
+    for (let i = 0; i < 5; i++) expect((await change(WRONG).expect(403)).body.code).toBe('wrong-password');
+    expect((await change(PASSWORD).expect(429)).headers['retry-after']).toMatch(/^(59|60)$/);
+    await attempt(client(), username, PASSWORD).expect(429);
+  });
+});
+
 describe('sign-out', () => {
   it('revokes the session at once and clears the cookie', async () => {
     const { username } = await person();

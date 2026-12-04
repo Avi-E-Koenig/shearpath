@@ -11,7 +11,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ApiCookieAuth, ApiHeader } from '@nestjs/swagger';
 import { ACTING_ROLE_HEADER, type Actor, BUSINESS_ROLES, demoActor, Role } from '@shearpath/contracts';
-import { type Administrator, resolveSession, type Session } from '@shearpath/auth';
+import { type Administrator, resolveSession, type Session, type Throttle } from '@shearpath/auth';
 import { type Database, type WorkspaceId, workspaceStatus } from '@shearpath/platform';
 import type { Request } from 'express';
 import { loadConfig } from '../config.ts';
@@ -45,6 +45,22 @@ export function sessionSettings() {
     limits: { maxAgeMs: config.SESSION_MAX_AGE_HOURS * 3_600_000, idleMs: config.SESSION_IDLE_MINUTES * 60_000 },
     secure: config.SESSION_COOKIE_SECURE,
     demoMode: config.DEMO_MODE,
+  };
+}
+
+/** Where a sign-in or password check comes from, and the throttling limits it meets (#181). */
+export function throttleOf(request: Request): Throttle {
+  const config = loadConfig();
+  return {
+    address: request.ip ?? request.socket.remoteAddress ?? '0.0.0.0',
+    limits: {
+      windowMs: config.SIGN_IN_WINDOW_MINUTES * 60_000,
+      accountFailures: config.SIGN_IN_ACCOUNT_FAILURES,
+      addressFailures: config.SIGN_IN_ADDRESS_FAILURES,
+      baseDelayMs: config.SIGN_IN_BASE_DELAY_SECONDS * 1000,
+      maxDelayMs: config.SIGN_IN_MAX_DELAY_MINUTES * 60_000,
+      retentionMs: config.SIGN_IN_ATTEMPT_RETENTION_HOURS * 3_600_000,
+    },
   };
 }
 

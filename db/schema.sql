@@ -970,6 +970,8 @@ ALTER TABLE ONLY public.schema_migrations
 
 CREATE INDEX attempt_address_attempted_at_idx ON auth.attempt USING btree (address, attempted_at);
 
+CREATE INDEX attempt_attempted_at_idx ON auth.attempt USING btree (attempted_at);
+
 CREATE INDEX attempt_username_attempted_at_idx ON auth.attempt USING btree (username, attempted_at);
 
 CREATE INDEX membership_workspace_id_idx ON auth.membership USING btree (workspace_id);

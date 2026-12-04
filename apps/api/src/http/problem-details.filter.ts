@@ -1,4 +1,5 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { SignInThrottled } from '@shearpath/auth';
 import type { Problem } from '@shearpath/contracts';
 import { DomainRefusal, IdempotencyKeyReused, SerializationRetriesExhausted } from '@shearpath/platform';
 import type { Response } from 'express';
@@ -83,6 +84,8 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
     const body = toProblem(error);
     if (body.status >= 500) this.logger.error(loggable(error));
-    host.switchToHttp().getResponse<Response>().status(body.status).type('application/problem+json').json(body);
+    const response = host.switchToHttp().getResponse<Response>();
+    if (error instanceof SignInThrottled) response.setHeader('Retry-After', String(error.retryAfterSeconds));
+    response.status(body.status).type('application/problem+json').json(body);
   }
 }
