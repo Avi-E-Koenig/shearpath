@@ -1,8 +1,6 @@
 // Sign-in throttling in prod mode (#181): after 5 failures for a username, the sign-in page says
 // in plain words that there were too many attempts, alike for a username nobody has. Needs no
-// account: it signs in as a new, unknown username each run. Run against a stack out of demo mode,
-// by `pnpm test:e2e:prod` (see admin.spec.ts):
-//   DEMO_MODE=false docker compose up -d --force-recreate --wait api
+// account: it signs in as a new, unknown username each run. Run by `pnpm test:e2e:prod`.
 // Each run adds 5 failures to the browser's address, of the 30 it may have in 15 minutes.
 import { expect, test } from '@playwright/test';
 

@@ -62,7 +62,7 @@ pnpm db:setup dev      # a fresh machine's one migration command: local password
 SEED_ALLOWED=true pnpm db:seed dev   # the demo workspace and its plant, after the stack is built (dev and staging only)
 docker compose up      # the whole stack; `pnpm stack:smoke` does the last two steps and checks every service is healthy
 pnpm test:e2e          # browser tests (Playwright, Chromium) against the running stack; after `pnpm stack:smoke`
-pnpm test:e2e:prod     # the Admin view's browser test, against a stack out of demo mode (see e2e/tests/admin.spec.ts)
+pnpm test:e2e:prod     # the @prod browser tests (sign-in, picker, throttling, Admin view): api out of demo mode, admins bootstrapped per run (scripts/e2e-prod.sh)
 ```
 
 The browser tests live in `e2e/` and need the stack, so `pnpm check` only typechecks and lints them. Run `pnpm --filter @shearpath/e2e exec playwright install chromium` once to fetch the browser. They default to `http://127.0.0.1:8420`; set `E2E_BASE_URL` to point them elsewhere. A failed run leaves its report in `e2e/playwright-report/` (open it with `pnpm --filter @shearpath/e2e exec playwright show-report`).
