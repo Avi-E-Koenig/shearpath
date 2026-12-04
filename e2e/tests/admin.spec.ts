@@ -1,9 +1,9 @@
 // The Admin view in prod mode (#185): an administrator creates an account, changes its roles,
 // resets its password and removes it, while the member's own browser sees its sessions end. Run
-// against a stack out of demo mode, with an administrator of a workspace, by `pnpm test:e2e:prod`:
+// against a stack out of demo mode, with an administrator of a workspace, by `pnpm test:e2e:prod`,
+// which sets that up (scripts/e2e-prod.sh). Against an administrator of your own instead:
 //   DEMO_MODE=false docker compose up -d --force-recreate --wait api
-//   pnpm auth:bootstrap dev --workspace … --username … --display-name …   (once)
-//   E2E_ADMIN_USERNAME=… E2E_ADMIN_PASSWORD=… [E2E_ADMIN_WORKSPACE=…] pnpm test:e2e:prod
+//   E2E_ADMIN_USERNAME=… E2E_ADMIN_PASSWORD=… [E2E_ADMIN_WORKSPACE=…] pnpm --filter @shearpath/e2e test:e2e:prod
 // The accounts it creates stay (removing a member keeps the account): each run's are new.
 import { type Browser, expect, type Page, test } from '@playwright/test';
 

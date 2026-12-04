@@ -65,6 +65,11 @@ jobs:
       - name: Browser tests
         run: pnpm test:e2e
 
+      # The @prod specs (#185, #186): api out of demo mode, with two administrators bootstrapped
+      # for this run through `pnpm auth:bootstrap`'s own prompt and a password generated here.
+      - name: Prod-mode browser tests
+        run: pnpm test:e2e:prod
+
       - name: Upload the Playwright report and traces on failure
         if: failure()
         uses: actions/upload-artifact@v7
