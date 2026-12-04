@@ -58,22 +58,24 @@ services:
       DB_PASSWORD: ${APP_DB_PASSWORD:?}
       # A second pool as shearpath_auth: sign-in, sessions and accounts only (ADR 0022).
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?}
+      # Settings with no value here pass through from the shell or .env when set, and stay unset in
+      # the container otherwise, so config.ts holds their one default (#198); never as "", which zod refuses.
       # Secure unless set: staging and prod serve https. The local stack serves plain http on
       # 127.0.0.1, where a Secure cookie isn't kept everywhere, so `pnpm env:init` turns it off in .env.
-      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
-      SESSION_MAX_AGE_HOURS: ${SESSION_MAX_AGE_HOURS:-12}
-      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-15}
-      LIVE_SESSION_CHECK_SECONDS: ${LIVE_SESSION_CHECK_SECONDS:-30}
-      # Sign-in throttling (#181); config.ts holds the defaults. Only nginx reaches the api: one trusted hop.
-      SIGN_IN_WINDOW_MINUTES: ${SIGN_IN_WINDOW_MINUTES:-15}
-      SIGN_IN_ACCOUNT_FAILURES: ${SIGN_IN_ACCOUNT_FAILURES:-5}
-      SIGN_IN_BASE_DELAY_SECONDS: ${SIGN_IN_BASE_DELAY_SECONDS:-60}
-      SIGN_IN_MAX_DELAY_MINUTES: ${SIGN_IN_MAX_DELAY_MINUTES:-15}
-      SIGN_IN_ADDRESS_FAILURES: ${SIGN_IN_ADDRESS_FAILURES:-30}
-      SIGN_IN_ATTEMPT_RETENTION_HOURS: ${SIGN_IN_ATTEMPT_RETENTION_HOURS:-24}
-      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      SESSION_COOKIE_SECURE:
+      SESSION_MAX_AGE_HOURS:
+      SESSION_IDLE_MINUTES:
+      LIVE_SESSION_CHECK_SECONDS:
+      # Sign-in throttling (#181). Only nginx reaches the api: one trusted hop, config.ts's default.
+      SIGN_IN_WINDOW_MINUTES:
+      SIGN_IN_ACCOUNT_FAILURES:
+      SIGN_IN_BASE_DELAY_SECONDS:
+      SIGN_IN_MAX_DELAY_MINUTES:
+      SIGN_IN_ADDRESS_FAILURES:
+      SIGN_IN_ATTEMPT_RETENTION_HOURS:
+      TRUST_PROXY_HOPS:
       # Off unless set (ADR 0022): `pnpm env:init` turns it on in a local .env. Prod refuses it.
-      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_MODE:
       SHEARPATH_ENV: ${SHEARPATH_ENV:-dev}
     depends_on: *needs-postgres
     healthcheck:
