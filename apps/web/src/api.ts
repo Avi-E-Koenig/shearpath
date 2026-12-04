@@ -88,19 +88,40 @@ export async function startSession(): Promise<Session> {
   return session;
 }
 
+/** How many requests that replace or end this page's session are in flight. */
+let changingSession = 0;
+
+/**
+ * Sends a request that replaces or ends this page's session (#204). The server revokes the old
+ * session and drops its live socket before this response, with the new session's cookie, arrives:
+ * a reload then (the live client rejoining, or a REST 401) would abort the request and lose that
+ * cookie. So while one is in flight the page doesn't reload on its own; the caller reloads after.
+ */
+async function changingSessionWith<T>(request: () => Promise<T>): Promise<T> {
+  changingSession++;
+  try {
+    return await request();
+  } finally {
+    changingSession--;
+  }
+}
+
+/** Whether a request that replaces or ends this page's session is in flight: the page's own reload waits for it. */
+export const sessionChanging = () => changingSession > 0;
+
 /** Signs in: a new session, in the account's workspace. The page reloads into it. */
 export const signIn = (username: string, password: string, sharedDevice: boolean) =>
-  post<Session>('/session/sign-in', { username, password, sharedDevice });
+  changingSessionWith(() => post<Session>('/session/sign-in', { username, password, sharedDevice }));
 
 /** Changes the password, a temporary one included. Every session of the account ends; this page gets a new one. */
 export const changePassword = (currentPassword: string, newPassword: string) =>
-  post<Session>('/session/password', { currentPassword, newPassword });
+  changingSessionWith(() => post<Session>('/session/password', { currentPassword, newPassword }));
 
 /** Picks, or switches to, a workspace: a new session there. The page reloads into it. */
-export const switchWorkspace = (workspaceId: string) => post<Session>('/session/workspace', { workspaceId });
+export const switchWorkspace = (workspaceId: string) => changingSessionWith(() => post<Session>('/session/workspace', { workspaceId }));
 
 /** Ends the session at once. The page reloads: to the sign-in page, or a new demo session. */
-export const signOut = () => post<void>('/session/sign-out');
+export const signOut = () => changingSessionWith(() => post<void>('/session/sign-out'));
 
 /** Whether the session still pins the workspace this page joined; a demo reset moves it. */
 export async function stillJoined(): Promise<boolean> {
@@ -121,7 +142,8 @@ let rejoining = false;
  * (ADR 0015). Without a session to join, the reload shows the sign-in page.
  */
 export async function rejoinWorkspace(): Promise<void> {
-  if (rejoining) return;
+  // A session change in flight reloads the page itself, once its new cookie has arrived (#204).
+  if (rejoining || sessionChanging()) return;
   rejoining = true;
   try {
     await startSession();

@@ -6,6 +6,7 @@
 //   E2E_ADMIN_USERNAME=… E2E_ADMIN_PASSWORD=… [E2E_ADMIN_WORKSPACE=…] pnpm --filter @shearpath/e2e test:e2e:prod
 // The accounts it creates stay (removing a member keeps the account): each run's are new.
 import { type Browser, expect, type Page, test } from '@playwright/test';
+import { reloadingAfter } from './reloads.ts';
 
 const admin = {
   username: process.env.E2E_ADMIN_USERNAME ?? '',
@@ -17,13 +18,13 @@ async function signIn(page: Page, username: string, password: string, workspace?
   await page.goto('/');
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await reloadingAfter(page, () => page.getByRole('button', { name: 'Sign in' }).click());
   const picker = page.getByRole('heading', { name: 'Choose a workspace' });
   const signedIn = page.getByTestId('account');
   await expect(picker.or(signedIn).first()).toBeVisible();
   if (await picker.isVisible()) {
     if (!workspace) throw new Error('the administrator is in several workspaces: set E2E_ADMIN_WORKSPACE');
-    await page.getByRole('button', { name: workspace, exact: true }).click();
+    await reloadingAfter(page, () => page.getByRole('button', { name: workspace, exact: true }).click());
   }
 }
 
@@ -52,7 +53,7 @@ test.describe('the Admin view @prod', () => {
     const page = await context.newPage();
     const logged: string[] = [];
     page.on('console', (message) => logged.push(message.text()));
-    const username = `e2e.${Date.now().toString(36)}`;
+    const username = `e2e.${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
 
     await signIn(page, admin.username, admin.password, admin.workspace);
     await page.getByLabel('Role').selectOption('administrator');
