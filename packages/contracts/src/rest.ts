@@ -70,7 +70,7 @@ export const MemberList = z.object({ members: z.array(Member) });
 export type MemberList = z.infer<typeof MemberList>;
 
 /** POST /admin/members: a new account, with a temporary password the server chooses. */
-export const CreateMemberRequest = z.object({ username: z.string().max(200), displayName: z.string().max(200), roles: MemberRoles });
+export const CreateMemberRequest = z.object({ username: z.string().max(200), displayName: z.string().max(100), roles: MemberRoles });
 export type CreateMemberRequest = z.infer<typeof CreateMemberRequest>;
 
 /** POST /admin/members/existing: an account that already exists, by username. */

@@ -152,6 +152,29 @@ describe('sign-in', () => {
     await lots(first).expect(401);
   });
 
+  it("disconnects the replaced session's open socket at once, as sign-out does (#199)", async () => {
+    const { username } = await person();
+    const first = await signedIn(username);
+    const browser = socketWith(first);
+    await browser.connected;
+    await http().post('/api/v1/session/sign-in').set('Cookie', `${SESSION_COOKIE}=${first}`).send({ username, password: PASSWORD }).expect(200);
+    // Through the session's room: the periodic check isn't due for an hour.
+    expect(await browser.disconnected).toBe('io server disconnect');
+  });
+
+  it('counts only workspaces that still serve requests: a retired one alone is 403 no-workspace, and beside an active one it goes straight in (#199)', async () => {
+    const retired = await scratch.workspace(db);
+    const { username, accountId } = await person(['planner'], retired);
+    await retireWorkspace(appPool, retired, workspace);
+    const refused = await http().post('/api/v1/session/sign-in').send({ username, password: PASSWORD }).expect(403);
+    expect(refused.body).toMatchObject({ code: 'no-workspace' });
+    expect(refused.headers['set-cookie']).toBeUndefined();
+
+    await addMembership(authPool, { accountId, workspaceId: workspace, roles: ['operator'] });
+    const signedInto = await http().post('/api/v1/session/sign-in').send({ username, password: PASSWORD }).expect(200);
+    expect(signedInto.body).toMatchObject({ workspaceId: workspace, roles: ['operator'], workspaces: [{ id: workspace, name: expect.any(String) }] });
+  });
+
   it("refuses a sign-in from another site's page", async () => {
     const { username } = await person();
     const refused = await http().post('/api/v1/session/sign-in').set('Origin', 'https://elsewhere.example').send({ username, password: PASSWORD }).expect(403);

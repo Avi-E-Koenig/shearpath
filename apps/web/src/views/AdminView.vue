@@ -253,6 +253,7 @@ onMounted(load);
           v-model="creating.displayName"
           name="new-display-name"
           autocomplete="off"
+          maxlength="100"
           required
         >
       </label>

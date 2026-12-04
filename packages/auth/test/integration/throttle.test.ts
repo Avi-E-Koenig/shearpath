@@ -17,6 +17,8 @@ import {
 // limit, alike for unknown usernames, and with wrong current passwords at a change counted too.
 
 const scratch = scratchDatabases();
+/** Every workspace serves requests: sign-in's own tests retire none. */
+const everyActive = async <T>(ids: T[]) => ids;
 let db: string;
 let auth: Database;
 
@@ -62,7 +64,7 @@ async function outcome(run: Promise<unknown>): Promise<string> {
   }
 }
 const attempt = (username: string, password: string, throttle: Throttle, pool = auth) =>
-  outcome(signIn(pool, { username, password, sharedDevice: true }, throttle));
+  outcome(signIn(pool, { username, password, sharedDevice: true }, throttle, everyActive));
 const fail = async (username: string, throttle: Throttle, times: number) => {
   for (let i = 0; i < times; i++) expect(await attempt(username, WRONG, throttle)).toBe('sign-in-failed');
 };
@@ -190,7 +192,7 @@ describe('a password change (#181 carry-over from #182)', () => {
   it("counts a wrong current password against the account, so a session left open can't guess it", async () => {
     const { username } = await member();
     const throttle = from();
-    const { token } = await signIn(auth, { username, password: PASSWORD, sharedDevice: false }, throttle);
+    const { token } = await signIn(auth, { username, password: PASSWORD, sharedDevice: false }, throttle, everyActive);
     const session = await resolveSession(auth, token, { maxAgeMs: 12 * 60 * MINUTE, idleMs: 15 * MINUTE });
     const change = (current: string) => outcome(changePassword(auth, session, { currentPassword: current, newPassword: 'a brand new passphrase' }, throttle));
     for (let i = 0; i < 5; i++) expect(await change(WRONG)).toBe('wrong-password');
@@ -202,7 +204,7 @@ describe('a password change (#181 carry-over from #182)', () => {
   it("has the account's failures cleared by a successful change, as by a sign-in", async () => {
     const { username } = await member();
     const throttle = from();
-    const { token } = await signIn(auth, { username, password: PASSWORD, sharedDevice: false }, throttle);
+    const { token } = await signIn(auth, { username, password: PASSWORD, sharedDevice: false }, throttle, everyActive);
     const session = await resolveSession(auth, token, { maxAgeMs: 12 * 60 * MINUTE, idleMs: 15 * MINUTE });
     for (let i = 0; i < 4; i++) {
       expect(await outcome(changePassword(auth, session, { currentPassword: WRONG, newPassword: 'a brand new passphrase' }, throttle))).toBe('wrong-password');

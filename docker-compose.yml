@@ -58,8 +58,9 @@ services:
       DB_PASSWORD: ${APP_DB_PASSWORD:?}
       # A second pool as shearpath_auth: sign-in, sessions and accounts only (ADR 0022).
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?}
-      # The stack serves plain http on 127.0.0.1, where a Secure cookie is not kept everywhere.
-      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      # Secure unless set: staging and prod serve https. The local stack serves plain http on
+      # 127.0.0.1, where a Secure cookie isn't kept everywhere, so `pnpm env:init` turns it off in .env.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       SESSION_MAX_AGE_HOURS: ${SESSION_MAX_AGE_HOURS:-12}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-15}
       LIVE_SESSION_CHECK_SECONDS: ${LIVE_SESSION_CHECK_SECONDS:-30}

@@ -83,12 +83,21 @@ async function start(failures = 0): Promise<void> {
   }
 }
 
-/** Switches workspace without the password: a new session there, and the page starts over in it. */
-async function switchTo(id: string) {
+/** Why the last workspace switch failed, if it did: shown beside the switch. */
+const switchError = ref<string>();
+
+/**
+ * Switches workspace without the password: a new session there, and the page starts over in it.
+ * A refusal leaves the current workspace as it was, selected again, and says why (as the picker does).
+ */
+async function switchTo(select: HTMLSelectElement) {
+  switchError.value = undefined;
   try {
-    await switchWorkspace(id);
-  } finally {
+    await switchWorkspace(select.value);
     window.location.reload();
+  } catch (failure) {
+    select.value = workspace.value ?? '';
+    switchError.value = failure instanceof ApiError ? failure.message : 'switching workspace failed; try again';
   }
 }
 
@@ -134,7 +143,7 @@ onMounted(() => start());
         Workspace
         <select
           :value="workspace"
-          @change="switchTo(($event.target as HTMLSelectElement).value)"
+          @change="switchTo($event.target as HTMLSelectElement)"
         >
           <option
             v-for="w in session.workspaces"
@@ -145,6 +154,11 @@ onMounted(() => start());
           </option>
         </select>
       </label>
+      <span
+        v-if="switchError"
+        role="alert"
+        data-testid="switch-error"
+      >{{ switchError }}</span>
       <span data-testid="account">{{ session.account.displayName }}</span>
       <button
         v-if="phase === 'ready'"

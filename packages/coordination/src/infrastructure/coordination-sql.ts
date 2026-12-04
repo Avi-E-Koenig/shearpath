@@ -150,14 +150,14 @@ export async function markClaimed(tx: WorkspaceTx, taskId: string, claimant: Act
 }
 
 /**
- * Resolves a task its claimant holds: the same role and, signed in, the same account (#183). A demo
- * claim has no account, so any visitor in the role may resolve it, as before. False otherwise.
+ * Resolves a task claimed by the acting role. False if it wasn't claimed by that role. The claimant's
+ * account (#183) is a record beside the claim, not a lock: another holder of the role may finish a
+ * task someone else claimed, so a claim can't get stuck with a person who left (#199).
  */
 export async function markResolved(tx: WorkspaceTx, taskId: string, by: Actor, resolution: string): Promise<boolean> {
   const rows = await tx.query(sql`
     update coordination.task set state = 'resolved', resolved_at = now(), resolution = ${resolution}
     where id = ${taskId} and state = 'claimed' and claimed_by_role = ${by.role}
-      and claimed_by_user_id is not distinct from ${by.userId}::uuid
     returning id
   `);
   return rows.length === 1;

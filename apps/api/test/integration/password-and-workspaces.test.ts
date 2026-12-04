@@ -193,10 +193,11 @@ describe('the workspace picker', () => {
     const { username } = await person([open, closed]);
     await retireWorkspace(appPool, closed, open);
     const { token, body } = await signIn(username, CHOSEN);
-    expect(body.workspaces).toEqual([{ id: open, name: 'Open plant' }]);
+    // The one workspace left serving goes straight in: no picker with one entry (#199).
+    expect(body).toMatchObject({ workspaceId: open, workspaces: [{ id: open, name: 'Open plant' }] });
     expect((await switchTo(token, closed).expect(409)).body.code).toBe('workspace-retired');
-    // Refused before anything changed: the session still picks.
-    expect((await session(token).expect(200)).body.workspaceId).toBeNull();
+    // Refused before anything changed: the session stays where it was.
+    expect((await session(token).expect(200)).body.workspaceId).toBe(open);
   });
 });
 

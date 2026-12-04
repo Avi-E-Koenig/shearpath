@@ -2,6 +2,7 @@ import { Role } from '@shearpath/contracts';
 import { type Database, type Queryable, sql, WorkspaceId } from '@shearpath/platform';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { idOf, idsOf } from './rows.ts';
 
 // Server-side sessions (ADR 0022), as shearpath_auth: the browser holds a random 256-bit token, the
 // database only its SHA-256 hash.
@@ -119,7 +120,7 @@ export async function resolveSession(
  */
 export async function liveSessionIds(db: Database, ids: readonly string[], limits: SessionLimits): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await db.query<{ id: string }>(sql`
+  const rows = await db.query(sql`
     select s.id from auth.session s left join auth.account a on a.id = s.user_id
     where s.id = any(${[...ids]}::uuid[])
       and s.revoked_at is null
@@ -128,27 +129,26 @@ export async function liveSessionIds(db: Database, ids: readonly string[], limit
       and (s.user_id is null or a.disabled_at is null)
       and not coalesce(a.must_change_password, false)
   `);
-  return new Set(rows.map((row) => row.id));
+  return new Set(idsOf(rows));
 }
 
 /** Revokes every live session of an account, at once (a password change): their ids, for their sockets. */
 export async function revokeAccountSessions(db: Queryable, accountId: string): Promise<string[]> {
-  const rows = await db.query<{ id: string }>(sql`
+  return idsOf(await db.query(sql`
     update auth.session set revoked_at = now() where user_id = ${accountId} and revoked_at is null returning id
-  `);
-  return rows.map((row) => row.id);
+  `));
 }
 
 /** Revokes the session a token names, at once. Returns its id, or undefined if there was none live. */
 export async function revokeSession(db: Queryable, token: unknown): Promise<string | undefined> {
   const parsed = SessionToken.safeParse(token);
   if (!parsed.success) return undefined;
-  const rows = await db.query<{ id: string }>(sql`
+  const rows = await db.query(sql`
     update auth.session set revoked_at = now()
     where token_hash = decode(${hashOf(parsed.data)}, 'hex') and revoked_at is null
     returning id
   `);
-  return rows[0]?.id;
+  return idOf(rows);
 }
 
 /**

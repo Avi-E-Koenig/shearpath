@@ -3,6 +3,7 @@ import { type Database, inUnitOfWork, type Queryable, recordEvent, refuse, sql, 
 import { z } from 'zod';
 import { DisplayName, MembershipRoles, Username } from './accounts.ts';
 import { hashPassword, temporaryPassword } from './passwords.ts';
+import { idOf, idsOf } from './rows.ts';
 
 // The administrator's powers (#184, ADR 0022): their own workspace's members, and nothing beyond it.
 // Every query names the administrator's workspace; shearpath_auth's policies don't. Each change is
@@ -65,21 +66,20 @@ async function memberOrRefuse(db: Queryable, admin: Administrator, accountId: st
  * both pass.
  */
 async function keepAnAdministrator(tx: Queryable, workspaceId: WorkspaceId): Promise<void> {
-  const rows = await tx.query<{ count: number }>(sql`
+  const rows = await tx.query(sql`
     select count(*)::int as count from auth.membership m join auth.account a on a.id = m.account_id
     where m.workspace_id = ${workspaceId} and 'administrator' = any(m.roles) and a.disabled_at is null
   `);
-  if (rows[0]!.count === 0) refuse(409, 'last-administrator', 'the workspace must keep an administrator; make someone else one first');
+  if (z.object({ count: z.number() }).parse(rows[0]).count === 0) refuse(409, 'last-administrator', 'the workspace must keep an administrator; make someone else one first');
 }
 
 /** Ends the member's sessions in this workspace only. */
 async function revokeInWorkspace(tx: Queryable, accountId: string, workspaceId: WorkspaceId): Promise<string[]> {
-  const rows = await tx.query<{ id: string }>(sql`
+  return idsOf(await tx.query(sql`
     update auth.session set revoked_at = now()
     where user_id = ${accountId} and workspace_id = ${workspaceId} and revoked_at is null
     returning id
-  `);
-  return rows.map((row) => row.id);
+  `));
 }
 
 const rolesOrRefuse = (roles: readonly string[]) => {
@@ -104,24 +104,24 @@ export async function createMember(
   const username = Username.safeParse(input.username);
   if (!username.success) return refuse(422, 'invalid-account', username.error.issues[0]!.message);
   const displayName = DisplayName.safeParse(input.displayName);
-  if (!displayName.success) return refuse(422, 'invalid-account', 'a display name is 1 to 200 characters');
+  if (!displayName.success) return refuse(422, 'invalid-account', 'a display name is 1 to 100 characters');
   const roles = rolesOrRefuse(input.roles);
   const password = temporaryPassword();
   const hash = await hashPassword(password);
   const member = await inWorkspace(auth, admin, async (tx) => {
     const taken = await tx.query(sql`select 1 from auth.account where username = ${username.data}`);
     if (taken.length > 0) refuse(409, 'username-taken', `the username ${username.data} is taken`);
-    const [row] = await tx.query<{ id: string }>(sql`
+    const accountId = idOf(await tx.query(sql`
       insert into auth.account (username, display_name, password_hash, must_change_password)
       values (${username.data}, ${displayName.data}, ${hash}, true)
       returning id
-    `);
-    await tx.query(sql`insert into auth.membership (account_id, workspace_id, roles) values (${row!.id}, ${admin.workspaceId}, ${roles})`);
+    `))!;
+    await tx.query(sql`insert into auth.membership (account_id, workspace_id, roles) values (${accountId}, ${admin.workspaceId}, ${roles})`);
     await recordEvent(
       tx,
-      event('MemberAdded', 1, { accountId: row!.id, username: username.data, displayName: displayName.data, roles, newAccount: true, by: by(admin) }),
+      event('MemberAdded', 1, { accountId, username: username.data, displayName: displayName.data, roles, newAccount: true, by: by(admin) }),
     );
-    return memberOrRefuse(tx, admin, row!.id);
+    return memberOrRefuse(tx, admin, accountId);
   });
   return { member, temporaryPassword: password };
 }
@@ -135,10 +135,10 @@ export async function addExistingMember(auth: Database, admin: Administrator, in
   const roles = rolesOrRefuse(input.roles);
   return inWorkspace(auth, admin, async (tx) => {
     const rows = username.success
-      ? await tx.query<{ id: string; display_name: string }>(sql`select id, display_name from auth.account where username = ${username.data}`)
+      ? await tx.query(sql`select id, display_name from auth.account where username = ${username.data}`)
       : [];
     if (!rows[0]) return refuse(404, 'account-not-found', 'no account has that username');
-    const { id, display_name: displayName } = rows[0];
+    const { id, display_name: displayName } = z.object({ id: z.uuid(), display_name: z.string() }).parse(rows[0]);
     try {
       await tx.query(sql`insert into auth.membership (account_id, workspace_id, roles) values (${id}, ${admin.workspaceId}, ${roles})`);
     } catch (error) {
@@ -209,9 +209,9 @@ export async function resetPassword(auth: Database, admin: Administrator, accoun
       refuse(403, 'account-in-other-workspaces', 'the account also belongs to a workspace you do not administer; only an administrator of all its workspaces can reset its password');
     }
     await tx.query(sql`update auth.account set password_hash = ${hash}, must_change_password = true where id = ${accountId}`);
-    const revoked = (await tx.query<{ id: string }>(sql`
+    const revoked = idsOf(await tx.query(sql`
       update auth.session set revoked_at = now() where user_id = ${accountId} and revoked_at is null returning id
-    `)).map((row) => row.id);
+    `));
     await recordEvent(tx, event('MemberPasswordReset', 1, { accountId, by: by(admin) }));
     return { temporaryPassword: password, revoked };
   });

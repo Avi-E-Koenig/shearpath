@@ -111,6 +111,8 @@ export class AdminController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: PasswordReset })
+  // 403 account-in-other-workspaces is documented with the role guard's 403 (@Roles), which every
+  // administrator endpoint carries: listing it here again would only repeat that response (#199).
   @ApiProblems(404, 409)
   @ZodSerializerDto(PasswordReset)
   async reset(@ActingAdministrator() admin: Administrator, @Param('accountId', ParseUUIDPipe) accountId: string): Promise<PasswordReset> {
