@@ -18,5 +18,6 @@ export { checkPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword
 export { liveSessionIds, moveDemoSession, openSession, resolveSession, revokeAccountSessions, revokeSession, type Session, type SessionLimits, SessionToken } from './sessions.ts';
 export { changePassword, type Replaced, switchWorkspace } from './self-service.ts';
 export { signIn, type SignedIn } from './sign-in.ts';
+export { accountDelayMs, addressDelayMs, attemptKey, beginAttempt, type Attempt, SignInThrottled, type Throttle, type ThrottleLimits } from './throttle.ts';
 export { addExistingMember, type Administrator, changeRoles, createMember, listMembers, removeMember, resetPassword, type Revoking } from './administration.ts';
 export { deleteAccount, disableAccount, type HostResult } from './host.ts';

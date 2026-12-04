@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.ts';
-import { sessionSettings } from '../src/http/workspace.ts';
+import type { Request } from 'express';
+import { sessionSettings, throttleOf } from '../src/http/workspace.ts';
 
 describe('session settings', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -23,6 +24,36 @@ describe('session settings', () => {
     vi.stubEnv('SESSION_COOKIE_SECURE', 'false');
     vi.stubEnv('DEMO_MODE', 'yes');
     expect(() => sessionSettings()).toThrow();
+  });
+});
+
+describe('sign-in throttling settings (#181)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const request = { ip: '203.0.113.9', socket: {} } as Request;
+  const NAMES = ['SIGN_IN_WINDOW_MINUTES', 'SIGN_IN_ACCOUNT_FAILURES', 'SIGN_IN_ADDRESS_FAILURES', 'SIGN_IN_BASE_DELAY_SECONDS', 'SIGN_IN_MAX_DELAY_MINUTES', 'SIGN_IN_ATTEMPT_RETENTION_HOURS'];
+
+  it("defaults to #176's values: 5 per account and 30 per address in 15 minutes, 1 to 15 minutes' delay, pruned after a day", () => {
+    NAMES.forEach((name) => vi.stubEnv(name, undefined));
+    expect(throttleOf(request)).toEqual({
+      address: '203.0.113.9',
+      limits: { windowMs: 15 * 60_000, accountFailures: 5, addressFailures: 30, baseDelayMs: 60_000, maxDelayMs: 15 * 60_000, retentionMs: 24 * 3_600_000 },
+    });
+  });
+
+  it('takes every value from the environment, and refuses a count that is not a positive whole number', () => {
+    ['10', '3', '50', '30', '5', '48'].forEach((value, i) => vi.stubEnv(NAMES[i]!, value));
+    expect(throttleOf(request).limits).toEqual({ windowMs: 10 * 60_000, accountFailures: 3, addressFailures: 50, baseDelayMs: 30_000, maxDelayMs: 5 * 60_000, retentionMs: 48 * 3_600_000 });
+    vi.stubEnv('SIGN_IN_ACCOUNT_FAILURES', '0');
+    expect(() => throttleOf(request)).toThrow();
+    vi.stubEnv('SIGN_IN_ACCOUNT_FAILURES', '2.5');
+    expect(() => throttleOf(request)).toThrow();
+  });
+
+  it('trusts one proxy hop for the client address unless told otherwise', () => {
+    vi.stubEnv('TRUST_PROXY_HOPS', undefined);
+    expect(loadConfig().TRUST_PROXY_HOPS).toBe(1);
+    vi.stubEnv('TRUST_PROXY_HOPS', '0');
+    expect(loadConfig().TRUST_PROXY_HOPS).toBe(0);
   });
 });
 

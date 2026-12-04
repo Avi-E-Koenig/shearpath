@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { AdminController } from './admin/admin.controller.ts';
 import { CoordinationController } from './coordination/coordination.controller.ts';
+import { loadConfig } from './config.ts';
 import { AuthDatabaseModule, DatabaseModule } from './database.ts';
 import { HealthController } from './health.controller.ts';
 import { SameOriginGuard } from './http/origin.ts';
@@ -46,6 +47,8 @@ export class AppModule {}
 /** What main.ts and the tests both apply, so the tests see the routes as served. */
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix('api/v1');
+  // The client's address, for sign-in throttling (#181): the one the trusted proxies saw.
+  (app.getHttpAdapter().getInstance() as { set(name: string, value: unknown): void }).set('trust proxy', loadConfig().TRUST_PROXY_HOPS);
   app.use(cookieParser());
   useLiveAdapter(app);
   app.enableShutdownHooks();

@@ -20,7 +20,7 @@ import { ZodSerializerDto } from 'nestjs-zod';
 import { AUTH_DATABASE, DATABASE } from '../database.ts';
 import { ApiProblems, ChangePasswordRequest, Session, SignInRequest, SwitchWorkspaceRequest } from '../http/dtos.ts';
 import { NoDemoWorkspace, SessionRequired, WorkspaceRetired } from '../http/errors.ts';
-import { cookieSession, heldRoles, LEGACY_WORKSPACE_COOKIE, SESSION_COOKIE, sessionSettings } from '../http/workspace.ts';
+import { cookieSession, heldRoles, LEGACY_WORKSPACE_COOKIE, SESSION_COOKIE, sessionSettings, throttleOf } from '../http/workspace.ts';
 import { LiveGateway } from '../live/live.gateway.ts';
 
 const demoView = (workspaceId: WorkspaceId): Session => ({
@@ -102,31 +102,32 @@ export class SessionController {
   /**
    * Signs in with a username and password, in demo mode too: a new session replacing the one the
    * browser held, in the account's workspace, or in none yet if it has several (pick one next).
-   * Throttling comes in #181.
+   * Throttled per username and address (#181): 429 with Retry-After, alike for unknown usernames.
    */
   @Post('sign-in')
   @HttpCode(200)
   @ApiOkResponse({ type: Session })
-  @ApiProblems(400, 401, 403)
+  @ApiProblems(400, 401, 403, 429)
   @ZodSerializerDto(Session)
   async signIn(@Body() body: SignInRequest, @Req() request: Request, @Res({ passthrough: true }) response: Response): Promise<Session> {
-    const signedIn = await signIn(this.auth, { ...body, replacing: tokenOf(request) });
+    const signedIn = await signIn(this.auth, { ...body, replacing: tokenOf(request) }, throttleOf(request));
     return this.replaced({ token: signedIn.token, revoked: [] }, response);
   }
 
   /**
    * Changes the signed-in account's password, a temporary one included: the only thing a session
    * may do while its password is temporary. Ends every session of the account, on every replica;
-   * the browser gets a new one in the same workspace.
+   * the browser gets a new one in the same workspace. A wrong current password counts as a failed
+   * sign-in for the account (#181), and is throttled like one.
    */
   @Post('password')
   @HttpCode(200)
   @ApiOkResponse({ type: Session })
-  @ApiProblems(400, 401, 403, 422)
+  @ApiProblems(400, 401, 403, 422, 429)
   @ZodSerializerDto(Session)
   async changePassword(@Body() body: ChangePasswordRequest, @Req() request: Request, @Res({ passthrough: true }) response: Response): Promise<Session> {
     const session = await cookieSession(this.auth, tokenOf(request));
-    return this.replaced(await changePassword(this.auth, session, body), response);
+    return this.replaced(await changePassword(this.auth, session, body, throttleOf(request)), response);
   }
 
   /**
