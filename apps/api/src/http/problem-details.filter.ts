@@ -66,13 +66,19 @@ export function toProblem(error: unknown): Problem {
 
 /**
  * What of an unexpected error goes to the log: its message and stack, never the rest. A PostgreSQL
- * error's `detail` can quote a failing row, and an account's row holds a password hash (#184).
+ * error's `detail` can quote a failing row, and an account's row holds a password hash (#184). Its
+ * `cause` chain is kept the same way, name and message only (#198), so a SerializationRetriesExhausted
+ * still shows the PostgreSQL error behind it.
  */
-function loggable(error: unknown): unknown {
+export function loggable(error: unknown, depth = 0): unknown {
   if (!(error instanceof Error)) return error;
   const logged = new Error(error.message);
   logged.name = error.name;
-  logged.stack = error.stack;
+  if (depth === 0) logged.stack = error.stack;
+  else logged.stack = `${error.name}: ${error.message}`;
+  if (error.cause !== undefined && depth < 5) {
+    logged.cause = error.cause instanceof Error ? loggable(error.cause, depth + 1) : '(not an Error)';
+  }
   return logged;
 }
 

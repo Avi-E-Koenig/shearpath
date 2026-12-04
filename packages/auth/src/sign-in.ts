@@ -55,6 +55,9 @@ export async function signIn(
   const account = rows.length > 0 ? Account.parse(rows[0]) : undefined;
   const matches = await verifyPassword(account?.password_hash ?? (await decoyHash()), password);
   if (!account || !matches) return refuse(401, 'sign-in-failed', 'the username or password is wrong');
+  // Deliberate (#198): the right password clears the username's failures even when the account is
+  // disabled. Harmless: a disabled account can't sign in whatever its count, and only someone with
+  // its password gets here.
   await attempt.succeeded();
   if (account.disabled) refuse(403, 'account-disabled', 'this account is disabled; ask whoever runs this environment to enable it');
 
