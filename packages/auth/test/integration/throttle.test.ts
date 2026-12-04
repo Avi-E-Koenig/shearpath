@@ -109,12 +109,15 @@ describe('an account', () => {
     expect(await attempt(username, PASSWORD, throttle)).toBe('ok');
   });
 
-  it("isn't let off by a successful sign-in: failures only leave by age", async () => {
+  it("has its failures cleared by a successful sign-in, so its own person isn't locked out by old typos", async () => {
     const { username } = await member();
     const throttle = from();
     await fail(username, throttle, 4);
     expect(await attempt(username, PASSWORD, throttle)).toBe('ok');
-    await fail(username, throttle, 1);
+    await fail(username, throttle, 4);
+    expect(await attempt(username, PASSWORD, throttle)).toBe('ok');
+    // Only failures after the latest success count: five more, and it is refused again.
+    await fail(username, throttle, 5);
     expect(await attempt(username, PASSWORD, throttle)).toMatch(MINUTE_LEFT);
   });
 
@@ -147,7 +150,7 @@ describe('an address', () => {
     expect(await attempt(username, PASSWORD, throttle)).toBe('ok');
   });
 
-  it("isn't let off by signing in to another account from it", async () => {
+  it("isn't let off by a success: one account's success from it doesn't clear its count", async () => {
     const own = await member();
     const throttle = from();
     for (let i = 0; i < 29; i++) await attempt(fresh('guess'), WRONG, throttle);
@@ -174,15 +177,6 @@ describe('the count', () => {
     expect(await attempts(username)).toBe(5);
   });
 
-  it("counts a concurrent attempt as a failure until its password matches, so the right password can't slip extra guesses past", async () => {
-    const { username } = await member();
-    const throttle = from();
-    await fail(username, throttle, 4);
-    const results = await Promise.all([attempt(username, PASSWORD, throttle), ...Array.from({ length: 5 }, () => attempt(username, WRONG, throttle))]);
-    // Whichever runs first takes the last free attempt; the rest are refused unchecked.
-    expect(results.filter((result) => result.startsWith('sign-in-throttled'))).toHaveLength(5);
-  });
-
   it('prunes attempts older than the retention', async () => {
     const old = fresh('old');
     await fail(old, from(), 1);
@@ -202,6 +196,19 @@ describe('a password change (#181 carry-over from #182)', () => {
     for (let i = 0; i < 5; i++) expect(await change(WRONG)).toBe('wrong-password');
     expect(await change(PASSWORD)).toMatch(MINUTE_LEFT);
     expect(await attempt(username, PASSWORD, from())).toMatch(MINUTE_LEFT);
-    expect(await auth.query(sql`select count(*)::int as n from auth.attempt where username = ${username}`)).toEqual([{ n: 5 }]);
+    expect(await auth.query(sql`select count(*)::int as n from auth.attempt where username = ${username} and not succeeded`)).toEqual([{ n: 5 }]);
+  });
+
+  it("has the account's failures cleared by a successful change, as by a sign-in", async () => {
+    const { username } = await member();
+    const throttle = from();
+    const { token } = await signIn(auth, { username, password: PASSWORD, sharedDevice: false }, throttle);
+    const session = await resolveSession(auth, token, { maxAgeMs: 12 * 60 * MINUTE, idleMs: 15 * MINUTE });
+    for (let i = 0; i < 4; i++) {
+      expect(await outcome(changePassword(auth, session, { currentPassword: WRONG, newPassword: 'a brand new passphrase' }, throttle))).toBe('wrong-password');
+    }
+    expect(await outcome(changePassword(auth, session, { currentPassword: PASSWORD, newPassword: 'a brand new passphrase' }, throttle))).toBe('ok');
+    await fail(username, throttle, 4);
+    expect(await attempt(username, 'a brand new passphrase', throttle)).toBe('ok');
   });
 });

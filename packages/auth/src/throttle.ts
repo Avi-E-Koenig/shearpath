@@ -4,7 +4,9 @@ import { z } from 'zod';
 // Sign-in throttling (ADR 0022, #181): failed password checks are counted in auth.attempt, so every
 // api replica sees the same counts. An account (by the username tried, whether or not it exists)
 // is refused for an increasing delay after too many failures; an address, while it has too many.
-// No lock is permanent: failures age out of the window, and a refused attempt isn't counted.
+// No lock is permanent: failures age out of the window, and a refused attempt isn't counted. A
+// success clears the account's failures (the right password, at sign-in or a password change), but
+// never an address's: those only age out, so an attacker's own account can't reset them.
 
 export interface ThrottleLimits {
   /** How far back failures count. */
@@ -44,7 +46,7 @@ export class SignInThrottled extends DomainRefusal {
 
 /** An attempt under way: it counts as a failure until it succeeds. */
 export interface Attempt {
-  /** The password matched: the attempt is not a failure after all. */
+  /** The password matched: the attempt is a success, which clears the account's failures before it. */
   succeeded(): Promise<void>;
 }
 
@@ -97,6 +99,8 @@ export async function beginAttempt(auth: Database, username: unknown, { address,
              (extract(epoch from now() - max(attempted_at)) * 1000)::bigint as since_latest_ms
       from auth.attempt
       where username = ${key} and not succeeded and attempted_at > now() - make_interval(secs => ${window})
+        -- A success clears the account's failures before it, but never an address's.
+        and id > coalesce((select max(id) from auth.attempt where username = ${key} and succeeded), 0)
     `);
     const account = Counts.parse(counts);
     const ages = await tx.query<{ age_ms: string }>(sql`
@@ -121,7 +125,10 @@ export async function beginAttempt(auth: Database, username: unknown, { address,
   await auth.query(sql`delete from auth.attempt where attempted_at < now() - make_interval(secs => ${seconds(limits.retentionMs)})`);
   return {
     succeeded: async () => {
-      await auth.query(sql`delete from auth.attempt where id = ${outcome.id}`);
+      await auth.transaction('read committed', async (tx) => {
+        await tx.query(sql`delete from auth.attempt where id = ${outcome.id}`);
+        await tx.query(sql`insert into auth.attempt (username, address, succeeded) values (${key}, ${address}::inet, true)`);
+      });
     },
   };
 }
