@@ -1,7 +1,7 @@
 import type { DemoRole, LiveTopic } from '@shearpath/contracts';
 import { io } from 'socket.io-client';
 import { onScopeDispose, type Ref, ref, shallowRef, watch } from 'vue';
-import { rejoinWorkspace, stillJoined } from '../api.ts';
+import { rejoinWorkspace, sessionChanging, stillJoined } from '../api.ts';
 import { LiveClient, type LiveStatus } from './live-client.ts';
 
 // Vue's view of live updates: one LiveClient for the page, and live resources that reload over
@@ -34,7 +34,8 @@ export function followWorkspace() {
       if (event.type === 'WorkspaceRetired') void rejoinWorkspace();
     },
     requery: async () => {
-      if (!(await stillJoined())) window.location.reload();
+      // Not while a session change is in flight: it reloads itself once its new cookie arrives (#204).
+      if (!(await stillJoined()) && !sessionChanging()) window.location.reload();
     },
   });
 }

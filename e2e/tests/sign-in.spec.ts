@@ -4,6 +4,7 @@
 // set up through the administrators' API, never SQL. Run by `pnpm test:e2e:prod`
 // (scripts/e2e-prod.sh), which bootstraps the two administrators, one per workspace.
 import { type APIRequestContext, type BrowserContext, expect, type Page, request, test } from '@playwright/test';
+import { reloadingAfter } from './reloads.ts';
 
 const PASSWORD = 'my own chosen e2e passphrase';
 const north = { username: process.env.E2E_ADMIN_USERNAME ?? '', password: process.env.E2E_ADMIN_PASSWORD ?? '' };
@@ -37,7 +38,7 @@ async function signIn(page: Page, username: string, password: string, { sharedDe
   const shared = page.getByRole('checkbox', { name: /This is a shared device/ });
   await expect(shared, 'a shared device is the default').toBeChecked();
   await shared.setChecked(sharedDevice);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await reloadingAfter(page, () => page.getByRole('button', { name: 'Sign in' }).click());
 }
 
 /** Replaces the temporary password with the member's own, the only thing it allows. */
@@ -46,7 +47,7 @@ async function choosePassword(page: Page, temporary: string) {
   await page.getByLabel('Temporary password').fill(temporary);
   await page.getByLabel('New password (12 to 128 characters)').fill(PASSWORD);
   await page.getByLabel('New password again').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Change password' }).click();
+  await reloadingAfter(page, () => page.getByRole('button', { name: 'Change password' }).click());
 }
 
 /** The name of the workspace an administrator's session is in. */
@@ -90,7 +91,7 @@ test.describe('prod-mode sign-in @prod', () => {
 
     const before = await sessionCookie(context);
     expect(before).toMatchObject({ httpOnly: true, sameSite: 'Lax' });
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await reloadingAfter(page, () => page.getByRole('button', { name: 'Sign out' }).click());
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -121,7 +122,7 @@ test.describe('prod-mode sign-in @prod', () => {
     const picker = page.getByRole('region', { name: 'Choose a workspace' });
     await expect(picker).toBeVisible();
     await expect(picker.getByRole('button')).toHaveText([northName, southName]);
-    await picker.getByRole('button', { name: southName, exact: true }).click();
+    await reloadingAfter(page, () => picker.getByRole('button', { name: southName, exact: true }).click());
 
     // In South, as its supervisor; the header can switch to North.
     await expect(page.getByTestId('account')).toHaveText('E2E Member');
@@ -129,15 +130,58 @@ test.describe('prod-mode sign-in @prod', () => {
     await expect(workspace.locator('option:checked')).toHaveText(southName);
     await expect(page.getByRole('combobox', { name: 'Role' })).toHaveValue('supervisor');
 
-    await workspace.selectOption({ label: northName });
+    await reloadingAfter(page, () => workspace.selectOption({ label: northName }));
     await expect(workspace.locator('option:checked')).toHaveText(northName);
     await expect(page.getByRole('combobox', { name: 'Role' })).toHaveValue('planner');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
 
     // Signing in again goes to the picker again: the choice belongs to a session, not the account.
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await reloadingAfter(page, () => page.getByRole('button', { name: 'Sign out' }).click());
     await signIn(page, username, PASSWORD);
     await expect(picker).toBeVisible();
+  });
+
+  test('a switch keeps its new session when the old one’s live socket drops first (#204)', async ({ page, context }) => {
+    const { username, temporary } = await member(northApi, southApi);
+    const northName = await workspaceName(northApi);
+    const southName = await workspaceName(southApi);
+
+    await signIn(page, username, temporary);
+    await choosePassword(page, temporary);
+    await reloadingAfter(page, () => page.getByRole('region', { name: 'Choose a workspace' }).getByRole('button', { name: northName, exact: true }).click());
+    await expect(page.getByTestId('live-status')).toHaveText('live');
+
+    // Hold the switch's response, with the new session's cookie, until the old session's socket has
+    // been dropped and its reconnect refused: the order a busy server or network can give. The open
+    // socket predates the listener, so the sockets it sees are reconnects; the gateway refuses one
+    // with a session-required frame.
+    const old = await sessionCookie(context);
+    let refused = false;
+    page.on('websocket', (socket) =>
+      socket.on('framereceived', (frame) => {
+        if (String(frame.payload).includes('session-required')) refused = true;
+      }),
+    );
+    let held = 0;
+    await page.route('**/api/v1/session/workspace', async (route) => {
+      const response = await route.fetch();
+      // route.fetch() stores the new cookie in the browser at once; a browser only gets it with the
+      // response, so put the old one back until the held response is fulfilled.
+      await context.addCookies([old!]);
+      await expect.poll(() => refused, { timeout: 10_000 }).toBe(true);
+      // Long enough for the live client to rejoin and, unguarded, reload over the request.
+      await page.waitForTimeout(2000);
+      held++;
+      await route.fulfill({ response });
+    });
+    const workspace = page.getByRole('combobox', { name: 'Workspace' });
+    await reloadingAfter(page, () => workspace.selectOption({ label: southName }));
+    expect(held).toBe(1);
+
+    await expect(workspace.locator('option:checked')).toHaveText(southName);
+    await expect(page.getByTestId('account')).toHaveText('E2E Member');
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+    await expect(page.getByTestId('live-status')).toHaveText('live');
   });
 
   test('a refused workspace switch says why, and leaves the member where they were (#199)', async ({ page }) => {
@@ -147,7 +191,7 @@ test.describe('prod-mode sign-in @prod', () => {
 
     await signIn(page, username, temporary);
     await choosePassword(page, temporary);
-    await page.getByRole('region', { name: 'Choose a workspace' }).getByRole('button', { name: northName, exact: true }).click();
+    await reloadingAfter(page, () => page.getByRole('region', { name: 'Choose a workspace' }).getByRole('button', { name: northName, exact: true }).click());
     const workspace = page.getByRole('combobox', { name: 'Workspace' });
     await expect(workspace.locator('option:checked')).toHaveText(northName);
 
