@@ -22,8 +22,8 @@ export default defineConfig({
   // Chromium only for now; other browsers are out of scope (#84). The demo reset retires the
   // workspace every other test uses, so its project runs alone, after the others.
   // The demo workspace is shared too, and the demo story revises the latest O-101 in it, so
-  // `pnpm test:e2e` runs the Vue app's specs and then web-next's, which import orders as well
-  // (#211), never side by side. (A project dependency would also run the other project's
+  // `pnpm test:e2e` (scripts/e2e-demo.sh) runs the Vue app's specs and then web-next's, which import
+  // orders as well (#211), never side by side, and the reset after them even when one fails. (A project dependency would also run the other project's
   // @prod and @live specs: dependencies ignore --grep.)
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: [/demo-reset/, /next\//] },

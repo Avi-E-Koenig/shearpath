@@ -1,5 +1,6 @@
 // A view's section (#211): a titled panel, a region named by its heading, with its actions beside
 // the title.
+import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -29,3 +30,17 @@ export function Refusal({ message }: { message?: string }) {
     </Typography>
   );
 }
+
+/** A table that scrolls sideways on a narrow screen rather than squeezing its columns. */
+export function Scroll({ children }: { children: ReactNode }) {
+  return <Box sx={{ overflowX: 'auto' }}>{children}</Box>;
+}
+
+/**
+ * Touch-sized controls for the views used on a tablet at the machines and racks (#212): buttons,
+ * inputs and selects at least 44 px tall. Spread into a section's `sx`.
+ */
+export const touchTargets = {
+  '& .MuiButton-root': { minHeight: 44, px: 2 },
+  '& .MuiInputBase-root': { minHeight: 44 },
+} as const;
