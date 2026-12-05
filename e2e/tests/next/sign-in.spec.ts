@@ -34,14 +34,15 @@ test.describe('web-next sign-in @prod', () => {
     await expect(page.getByRole('checkbox', { name: /This is a shared device/ }), 'a shared device is the default').toBeChecked();
 
     await reloadingAfter(page, () => fillAndSubmit(page, admin.username, admin.password, { sharedDevice: false }));
-    await expect(page).toHaveURL(/\/$/);
+    // An administrator-only session's one view.
+    await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByTestId('account')).toHaveText('E2E Admin North');
     const session = (await (await page.request.get('/api/v1/session')).json()) as { sharedDevice: boolean; roles: string[] };
     expect(session).toMatchObject({ sharedDevice: false, roles: ['administrator'] });
     // A deep link to the sign-in page, with a session, goes straight on.
     await page.goto('/sign-in');
     await expect(page.getByTestId('account')).toHaveText('E2E Admin North');
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/admin$/);
 
     await reloadingAfter(page, () => page.getByRole('button', { name: 'Sign out' }).click());
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -103,9 +104,10 @@ test('in demo mode, web-next lands in a demo session with no sign-in', async ({ 
   await page.goto('/');
   await expect(page.getByText('Demo', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/planner$/);
   // A deep link to the sign-in page goes straight on to the demo.
   await page.goto('/sign-in');
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Demo');
+  await expect(page).toHaveURL(/\/planner$/);
+  await expect(page.getByText('Demo', { exact: true }).first()).toBeVisible();
   expect(logged).toEqual([]);
 });

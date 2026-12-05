@@ -1,51 +1,54 @@
-// The visitor's session (ADR 0022) and the requests that replace or end it.
+// The visitor's session (ADR 0022), and the requests that replace or end it. Each of those keeps
+// the #204 guard (changingSessionWith) and is followed by a fresh page load in the new session.
 import { useQuery } from '@tanstack/react-query';
-import { api, data, type Schemas } from './client';
+import { api, changingSessionWith, data, type Schemas, type Session, startSession } from './client';
 import { ApiError } from './problem';
 
-export type Session = Schemas['Session'];
+export type { Session };
 
 export const sessionKey = ['session'] as const;
 
-/**
- * The session: in demo mode, GET /session joins the current demo workspace if needed. Out of demo
- * mode without a live session it answers 401, which resolves here to `null`: the page signs in.
- */
+/** The session, or `null` without one (401): the page signs in. */
 export async function fetchSession(): Promise<Session | null> {
   try {
-    return await data(api.GET('/api/v1/session'));
+    return await startSession();
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;
   }
 }
 
-/** The session as a query; it never refetches by itself, since a change of session reloads the page. */
-export const useSession = () => useQuery({ queryKey: sessionKey, queryFn: fetchSession, staleTime: Infinity, retry: false });
-
-/** How many requests that replace or end this page's session are in flight. */
-let changingSession = 0;
-
 /**
- * Sends a request that replaces or ends this page's session (#204). The server revokes the old
- * session and drops its live socket before this response, with the new session's cookie, arrives:
- * a reload then would abort the request and lose that cookie. So while one is in flight the page
- * doesn't reload on its own; the caller reloads after.
+ * The session as a query. It never refetches by itself, since a change of session loads the page
+ * afresh; when the api can't be reached it tries again, ever more slowly, until it can.
  */
-async function changingSessionWith<T>(request: () => Promise<T>): Promise<T> {
-  changingSession++;
-  try {
-    return await request();
-  } finally {
-    changingSession--;
-  }
-}
+export const useSession = () =>
+  useQuery({
+    queryKey: sessionKey,
+    queryFn: fetchSession,
+    staleTime: Infinity,
+    retry: (_, error) => !(error instanceof ApiError),
+    retryDelay: (failures) => Math.min(1000 * 2 ** failures, 15_000),
+  });
 
-/** Whether a request that replaces or ends this page's session is in flight: the page's own reload waits for it. */
-export const sessionChanging = () => changingSession > 0;
+/** Where the session says the person must be: signing in, choosing their password, picking a workspace, or in the app. */
+export type Screen = 'sign-in' | 'choose-password' | 'choose-workspace' | 'app';
+
+export function screenOf(session: Session | null): Screen {
+  if (!session) return 'sign-in';
+  if (session.mustChangePassword) return 'choose-password';
+  if (session.workspaceId === null) return 'choose-workspace';
+  return 'app';
+}
 
 /** Signs in: a new session, in the account's workspace. The page then loads afresh in it. */
 export const signIn = (body: Schemas['SignInRequest']) => changingSessionWith(() => data(api.POST('/api/v1/session/sign-in', { body })));
+
+/** Changes the password, a temporary one included. Every session of the account ends; this page gets a new one. */
+export const changePassword = (body: Schemas['ChangePasswordRequest']) => changingSessionWith(() => data(api.POST('/api/v1/session/password', { body })));
+
+/** Picks, or switches to, a workspace: a new session there. The page then loads afresh in it. */
+export const switchWorkspace = (workspaceId: string) => changingSessionWith(() => data(api.POST('/api/v1/session/workspace', { body: { workspaceId } })));
 
 /** Ends the session at once. The page then loads afresh: the sign-in page, or a new demo session. */
 export const signOut = () => changingSessionWith(() => data(api.POST('/api/v1/session/sign-out')));

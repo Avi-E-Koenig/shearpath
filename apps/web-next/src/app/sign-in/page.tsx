@@ -6,7 +6,6 @@
 // included, goes straight on.
 import LoginIcon from '@mui/icons-material/Login';
 import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -15,24 +14,20 @@ import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { failureMessage } from '../../api/problem';
-import { signIn, useSession } from '../../api/session';
-import { AppHeader } from '../../components/AppHeader';
+import { signIn } from '../../api/session';
+import { AppHeader } from '../../shell/AppHeader';
+import { Centered } from '../../shell/Centered';
+import { useScreen } from '../../shell/screen';
 
 export default function SignInPage() {
-  const router = useRouter();
-  const session = useSession();
+  const { session, ready } = useScreen('sign-in');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [sharedDevice, setSharedDevice] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    if (session.data) router.replace('/');
-  }, [session.data, router]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -52,9 +47,9 @@ export default function SignInPage() {
   return (
     <>
       <AppHeader />
-      <Box component="main" sx={{ display: 'flex', justifyContent: 'center', px: 2, py: { xs: 4, sm: 8 } }}>
+      <Centered>
         <Paper sx={{ width: '100%', maxWidth: 380, p: { xs: 3, sm: 4 } }}>
-          {session.data === null ? (
+          {ready ? (
             <Stack component="form" spacing={2} aria-labelledby="sign-in-title" onSubmit={submit}>
               <Typography id="sign-in-title" variant="h1" component="h1">
                 Sign in
@@ -98,7 +93,7 @@ export default function SignInPage() {
             </Stack>
           )}
         </Paper>
-      </Box>
+      </Centered>
     </>
   );
 }
