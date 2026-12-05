@@ -1,5 +1,5 @@
-import { ViewPlaceholder } from '../ViewPlaceholder';
+import { OperatorView } from '../../../operator/OperatorView';
 
 export default function OperatorPage() {
-  return <ViewPlaceholder title="Operator" />;
+  return <OperatorView />;
 }
