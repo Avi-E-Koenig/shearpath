@@ -5,6 +5,7 @@ import { api, data, type Schemas } from './api/client';
 export type Order = Schemas['OrderList'][number];
 export type Lot = Schemas['LotList'][number];
 export type Job = Schemas['CuttingJob'];
+export type StationT = Awaited<ReturnType<typeof stationsQuery.queryFn>>[number];
 export type Location = Awaited<ReturnType<typeof locationsQuery.queryFn>>[number];
 
 export const shortId = (id: string) => id.slice(0, 8);
@@ -33,3 +34,6 @@ export const codeOf = (locations: readonly Location[] | undefined, id: string) =
 
 /** The sheets a released job uses: its released candidate's. */
 export const releasedSheets = (job: Job) => job.candidates.find((candidate) => candidate.id === job.releasedCandidateId)?.sheets;
+
+/** The plant's stations, like its locations: read once. */
+export const stationsQuery = { queryKey: ['stations'], queryFn: () => data(api.GET('/api/v1/production/stations')), staleTime: Infinity } as const;

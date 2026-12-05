@@ -15,8 +15,8 @@ test('/ opens the first role’s view, and the role switch moves to each role’
   for (const [name, path] of [['warehouse', '/warehouse'], ['operator', '/operator'], ['supervisor', '/supervisor'], ['planner', '/planner']] as const) {
     await role.selectOption(name);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
-    // Ported views (#211, #212) show their first section; the others are still placeholders titled by their role.
-    const ported = { planner: 'Orders', warehouse: 'Intake' } as Record<string, string>;
+    // Ported views (#211 to #213) show their first section; the others are still placeholders titled by their role.
+    const ported = { planner: 'Orders', warehouse: 'Intake', operator: 'Your station' } as Record<string, string>;
     if (ported[name]) await expect(page.getByRole('region', { name: ported[name] })).toBeVisible();
     else await expect(page.getByRole('heading', { level: 2 })).toHaveText(name[0]!.toUpperCase() + name.slice(1));
     await expect(role).toHaveValue(name);
@@ -29,7 +29,7 @@ test('/ opens the first role’s view, and the role switch moves to each role’
 test('a deep link acts in its role, and one the session can’t use goes to its first role’s view', async ({ page }) => {
   await page.goto('/operator');
   await expect(page.getByRole('combobox', { name: 'Role' })).toHaveValue('operator');
-  await expect(page.getByRole('heading', { name: 'Operator' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your station' })).toBeVisible();
 
   // A demo session holds the four business roles, not the administrator's.
   await page.goto('/admin');

@@ -119,7 +119,8 @@ function Entry({ task, kind, label, text, at, children }: { task?: Task; kind: s
       sx={{
         borderLeft: urgent ? 8 : 4,
         borderColor: stripe(task),
-        bgcolor: urgent ? 'warning.light' : 'background.default',
+        // Changed instructions stand out on a pale amber, as in the Vue inbox.
+        bgcolor: urgent ? 'rgba(232, 163, 23, 0.16)' : 'background.default',
         fontWeight: urgent ? 600 : undefined,
         borderRadius: 0.5,
         px: 1.25,

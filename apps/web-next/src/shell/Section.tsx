@@ -6,12 +6,25 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useId } from 'react';
 
-export function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+export function Section({
+  title,
+  actions,
+  children,
+  label,
+  level = 'h2',
+}: {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  /** The region's name when it isn't the title. */
+  label?: string;
+  level?: 'h2' | 'h3';
+}) {
   const id = useId();
   return (
-    <Paper component="section" aria-labelledby={id} sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0 }}>
+    <Paper component="section" {...(label ? { 'aria-label': label } : { 'aria-labelledby': id })} sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0 }}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1.5 }}>
-        <Typography id={id} variant="h2" sx={{ flexGrow: 1 }}>
+        <Typography id={id} variant="h2" component={level} sx={{ flexGrow: 1 }}>
           {title}
         </Typography>
         {actions}
