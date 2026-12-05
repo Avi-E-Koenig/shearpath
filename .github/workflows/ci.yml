@@ -41,7 +41,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Install, then typecheck, lint, test and build every workspace package with Turborepo's
-      # capped concurrency (ADR 0016).
+      # capped concurrency (ADR 0016); web-next's API types are generated from openapi.json first.
       - name: pnpm check
         run: pnpm check
 
@@ -58,7 +58,8 @@ jobs:
       - name: Compose stack smoke test
         run: pnpm stack:smoke
 
-      # Browser tests against the stack the smoke test left running (#84). Chromium only.
+      # Browser tests against the stack the smoke test left running (#84). Chromium only. The `next`
+      # project runs web-next's specs on its own port, 8421, until the cutover (ADR 0023).
       - name: Install Chromium for Playwright
         run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
 

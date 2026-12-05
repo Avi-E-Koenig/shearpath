@@ -26,5 +26,6 @@ Decisions that are hard to reverse, would surprise a new reader, and came from a
 | [0020](0020-database-roles-and-forced-rls.md) | Separate database roles, with row-level security forced on every workspace table | Accepted (amended) |
 | [0021](0021-secrets-from-the-environment.md) | Secrets come only from the environment: GitHub secrets for CI and deploys, a generated `.env` locally | Accepted |
 | [0022](0022-self-hosted-accounts-and-sessions.md) | Prod uses self-hosted accounts and server-side sessions; staging keeps the open demo | Accepted |
+| [0023](0023-nextjs-mui-static-frontend.md) | The web app is a Next.js + MUI static export, built beside the Vue app and then cut over | Accepted |
 
 Smaller and product-level decisions, including open ones, live in the [knowledge vault's decisions index](<../../vault/Decisions Index.md>).
