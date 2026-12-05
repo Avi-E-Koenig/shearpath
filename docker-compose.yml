@@ -25,6 +25,9 @@ services:
     image: nginx:1.29
     ports:
       - "127.0.0.1:${PROXY_PORT:-8420}:80"
+      # web-next, the Next.js app being built to replace web (ADR 0023), with the same /api and
+      # /socket.io: a second origin until the cutover (#216).
+      - "127.0.0.1:${PROXY_NEXT_PORT:-8421}:81"
     volumes:
       - ./docker/proxy/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     depends_on:
@@ -32,16 +35,27 @@ services:
         condition: service_healthy
       web:
         condition: service_healthy
-    # Both routes, so a healthy proxy also proves it reaches web and api.
+      web-next:
+        condition: service_healthy
+    # Every route, so a healthy proxy also proves it reaches web, web-next and api.
     healthcheck:
       <<: *health
-      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ && curl -fsS -o /dev/null http://127.0.0.1/api/v1/health"]
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ && curl -fsS -o /dev/null http://127.0.0.1:81/ && curl -fsS -o /dev/null http://127.0.0.1/api/v1/health"]
     restart: unless-stopped
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
+    restart: unless-stopped
+
+  web-next:
+    build:
+      context: .
+      dockerfile: apps/web-next/Dockerfile
     healthcheck:
       <<: *health
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]

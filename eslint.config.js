@@ -1,10 +1,12 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import pluginVue from 'eslint-plugin-vue';
+import nextPlugin from '@next/eslint-plugin-next';
+import reactHooks from 'eslint-plugin-react-hooks';
 import boundaries from './eslint/boundaries.js';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/', '**/dist/', '**/.turbo/', 'spikes/', 'benchmarks/', 'vault/', 'graphify-out/', 'e2e/playwright-report/', 'e2e/test-results/', 'e2e/mcp-output/'] },
+  { ignores: ['**/node_modules/', '**/dist/', '**/.turbo/', 'spikes/', 'benchmarks/', 'vault/', 'graphify-out/', 'e2e/playwright-report/', 'e2e/test-results/', 'e2e/mcp-output/', 'apps/web-next/.next/', 'apps/web-next/out/', 'apps/web-next/next-env.d.ts', 'apps/web-next/src/api/schema.gen.ts'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -15,8 +17,15 @@ export default tseslint.config(
     rules: { 'no-undef': 'off' },
   },
   {
+    // The Next.js app (ADR 0023): the hooks rules, and Next's own, for a static export.
+    files: ['apps/web-next/**/*.{ts,tsx}'],
+    extends: [reactHooks.configs.flat.recommended, nextPlugin.configs.recommended],
+    // An App Router app: there is no pages/ directory for this rule to check links against.
+    rules: { '@next/next/no-html-link-for-pages': 'off' },
+  },
+  {
     // ADR 0016 and architecture.md §2: packages reached only through their published APIs.
-    files: ['{apps,packages}/**/*.{ts,mts,cts,js,mjs,cjs,vue}'],
+    files: ['{apps,packages}/**/*.{ts,tsx,mts,cts,js,mjs,cjs,vue}'],
     plugins: { shearpath: boundaries },
     rules: { 'shearpath/package-boundaries': 'error' },
   },

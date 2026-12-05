@@ -1,0 +1,52 @@
+'use client';
+// The app's MUI theme (#208): a compact, industrial-dashboard look, light mode only for now. Steel
+// blue for actions, safety amber for what needs attention, flat surfaces with hairline borders,
+// and dense controls by default; tablet-first views raise their own touch targets.
+import { createTheme } from '@mui/material/styles';
+
+const steel = { main: '#1f4e79', light: '#3a6fa0', dark: '#143654', contrastText: '#ffffff' };
+const amber = { main: '#e8a317', light: '#f2c056', dark: '#a8740c', contrastText: '#1b1f24' };
+const ink = '#1b1f24';
+const line = '#d5dae1';
+
+export const theme = createTheme({
+  cssVariables: true,
+  palette: {
+    mode: 'light',
+    primary: steel,
+    secondary: amber,
+    warning: amber,
+    error: { main: '#c62828' },
+    success: { main: '#2e7d32' },
+    background: { default: '#eef1f4', paper: '#ffffff' },
+    text: { primary: ink, secondary: '#56606d' },
+    divider: line,
+  },
+  shape: { borderRadius: 4 },
+  spacing: 6,
+  typography: {
+    fontFamily: '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif',
+    fontSize: 13,
+    h1: { fontSize: '1.6rem', fontWeight: 700, letterSpacing: '-0.01em' },
+    h2: { fontSize: '1.3rem', fontWeight: 700 },
+    h3: { fontSize: '1.1rem', fontWeight: 600 },
+    h6: { fontSize: '0.95rem', fontWeight: 700, letterSpacing: '0.02em' },
+    overline: { fontWeight: 700, letterSpacing: '0.08em' },
+    button: { textTransform: 'none', fontWeight: 600 },
+  },
+  components: {
+    MuiAppBar: {
+      defaultProps: { elevation: 0, color: 'default' },
+      styleOverrides: { root: { backgroundColor: ink, color: '#ffffff', borderBottom: `3px solid ${amber.main}` } },
+    },
+    MuiPaper: {
+      defaultProps: { elevation: 0 },
+      styleOverrides: { root: { border: `1px solid ${line}` } },
+    },
+    MuiButton: { defaultProps: { disableElevation: true, size: 'small' } },
+    MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
+    MuiNativeSelect: { defaultProps: { size: 'small' } },
+    MuiTable: { defaultProps: { size: 'small' } },
+    MuiAlert: { styleOverrides: { root: { alignItems: 'center' } } },
+  },
+});

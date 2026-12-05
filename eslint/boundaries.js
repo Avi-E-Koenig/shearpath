@@ -8,13 +8,13 @@
 //   so a new context gets these rules without editing this file.
 // - A context may depend on any other package's published API: the kernel, solver-adapter and
 //   the other contexts.
-// - web may depend only on the client-side packages.
+// - web and web-next may depend only on the client-side packages.
 // - `@shearpath/db`, the migration tooling and database test harness, is for tests only: any
 //   package's test/ folder may import it, and nothing else may.
 import path from 'node:path';
 
 const SCOPE = '@shearpath/';
-const APPS = new Set(['api', 'solver-worker', 'web']);
+const APPS = new Set(['api', 'solver-worker', 'web', 'web-next']);
 
 /** What each non-context package may import from the workspace. */
 const LIMITED = {
@@ -37,7 +37,7 @@ function owner(file, cwd) {
 
 /** Workspace names `from` may import, or null for any package (never an app, checked separately). */
 function allowedFor(from) {
-  if (from.kind === 'apps') return from.name === 'web' ? WEB : null;
+  if (from.kind === 'apps') return from.name === 'web' || from.name === 'web-next' ? WEB : null;
   return LIMITED[from.name] ?? null;
 }
 

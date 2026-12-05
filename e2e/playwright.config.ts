@@ -5,6 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 // The proxy binds 127.0.0.1 only (docker-compose.yml), so the default avoids `localhost`
 // resolving to ::1 first.
 const baseURL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${process.env.PROXY_PORT ?? '8420'}`;
+// web-next (ADR 0023) on its own port until the cutover (#216): the specs in tests/next/ run there.
+const nextBaseURL = process.env.E2E_NEXT_BASE_URL ?? `http://127.0.0.1:${process.env.PROXY_NEXT_PORT ?? '8421'}`;
 
 export default defineConfig({
   testDir: 'tests',
@@ -19,7 +21,8 @@ export default defineConfig({
   // Chromium only for now; other browsers are out of scope (#84). The demo reset retires the
   // workspace every other test uses, so its project runs alone, after the others.
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /demo-reset/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: [/demo-reset/, /next\//] },
+    { name: 'next', use: { ...devices['Desktop Chrome'], baseURL: nextBaseURL }, testMatch: /next\/.*\.spec\.ts/ },
     { name: 'reset', use: { ...devices['Desktop Chrome'] }, testMatch: /demo-reset/, dependencies: ['chromium'] },
   ],
 });

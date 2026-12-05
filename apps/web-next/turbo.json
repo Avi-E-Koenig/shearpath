@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "generate": {
+      "inputs": ["$TURBO_ROOT$/apps/api/openapi.json", "package.json"],
+      "outputs": ["src/api/schema.gen.ts"]
+    },
+    "typecheck": { "dependsOn": ["generate"] },
+    "lint": { "dependsOn": ["generate"] },
+    "test": { "dependsOn": ["generate"] },
+    "build": { "dependsOn": ["generate"], "outputs": ["out/**"] }
+  }
+}
