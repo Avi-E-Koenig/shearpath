@@ -16,13 +16,14 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { api, data } from '../api/client';
 import { InboxPanel } from '../coordination/InboxPanel';
 import { useLive } from '../live/live';
 import { jobsQuery, loadLineage, lotsQuery, type Order, ordersQuery, profilesQuery, shortId } from '../plant';
 import { useAction } from '../shell/action';
-import { Refusal, Section } from '../shell/Section';
+import { Columns } from '../shell/Columns';
+import { Refusal, Scroll, Section } from '../shell/Section';
 import { EmptyState, ListSkeleton } from '../shell/states';
 import { JobDetail } from './JobDetail';
 
@@ -34,38 +35,21 @@ const pendingText = (order: Order) =>
   `revision ${order.pendingRevision.revision} pending: ${order.pendingRevision.items.map((item) => `${item.previousQuantity} → ${item.quantity}`).join(', ')}`;
 const statusColor = { pending_approval: 'warning', accepted: 'success', rejected: 'default' } as const;
 
-/**
- * The view's sections: one column on a tablet or phone (the inbox first), two on a desktop. Each
- * column is `display: contents` below `lg`, so its sections take their place in the one column.
- */
+/** The view's sections: on a tablet or phone, one column with the inbox first (as in the Vue view). */
 export function PlannerView() {
   const [selected, setSelected] = useState<string>();
-  const column = { display: { xs: 'contents', lg: 'flex' }, flexDirection: 'column', gap: 2, minWidth: 0, '& > *': { minWidth: 0 } } as const;
   return (
-    <Box sx={{ display: 'flex', flexDirection: { xs: 'column', lg: 'row' }, gap: 2, alignItems: { xs: 'stretch', lg: 'flex-start' } }}>
-      <Box sx={{ ...column, flex: { lg: '7 1 0' } }}>
-        <Box sx={{ order: 1 }}>
-          <OrdersSection />
-        </Box>
-        <Box sx={{ order: 2 }}>
-          <PlanSection onCreated={setSelected} />
-        </Box>
-      </Box>
-      <Box sx={{ ...column, flex: { lg: '5 1 0' } }}>
-        <Box sx={{ order: 0 }}>
-          <InboxPanel role="planner" />
-        </Box>
-        <Box sx={{ order: 3 }}>
-          <JobsSection selected={selected} onSelect={setSelected} />
-        </Box>
-      </Box>
-    </Box>
+    <Columns
+      left={[
+        { order: 1, node: <OrdersSection /> },
+        { order: 2, node: <PlanSection onCreated={setSelected} /> },
+      ]}
+      right={[
+        { order: 0, node: <InboxPanel role="planner" /> },
+        { order: 3, node: <JobsSection selected={selected} onSelect={setSelected} /> },
+      ]}
+    />
   );
-}
-
-/** A table that scrolls sideways on a narrow screen rather than squeezing its columns. */
-function Scroll({ children }: { children: ReactNode }) {
-  return <Box sx={{ overflowX: 'auto' }}>{children}</Box>;
 }
 
 function OrdersSection() {

@@ -70,9 +70,14 @@ test('the planner imports and decides orders, plans a job from a new lot, and re
   const before = await pending.count();
   await page.getByRole('button', { name: 'Import demo orders' }).click();
   await expect(pending).toHaveCount(before + 2);
-  const extra = (await pending.locator('td:first-child').allTextContents()).filter((id) => id.startsWith('O-102')).at(-1)!;
-  await orders.locator(`tr[data-order="${extra}"]`).getByRole('button', { name: 'Reject', exact: true }).click();
-  await expect(orders.locator(`tr[data-order="${extra}"]`)).toContainText('rejected');
+  // Both are rejected: an order left pending would be picked up by the demo story, which finds its
+  // own orders as the ones awaiting approval.
+  const extras = (await pending.locator('td:first-child').allTextContents()).slice(-2);
+  for (const extra of extras) {
+    await orders.locator(`tr[data-order="${extra}"]`).getByRole('button', { name: 'Reject', exact: true }).click();
+    await expect(orders.locator(`tr[data-order="${extra}"]`)).toContainText('rejected');
+  }
+  const extra = extras.find((id) => id.startsWith('O-102'))!;
   await expect(page.getByLabel(new RegExp(`^${extra} `))).toHaveCount(0);
   await expect(page.getByLabel(new RegExp(`^${panels} `))).toHaveValue('');
 

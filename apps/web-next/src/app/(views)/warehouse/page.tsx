@@ -1,5 +1,5 @@
-import { ViewPlaceholder } from '../ViewPlaceholder';
+import { WarehouseView } from '../../../warehouse/WarehouseView';
 
 export default function WarehousePage() {
-  return <ViewPlaceholder title="Warehouse" />;
+  return <WarehouseView />;
 }

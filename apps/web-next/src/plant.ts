@@ -5,6 +5,7 @@ import { api, data, type Schemas } from './api/client';
 export type Order = Schemas['OrderList'][number];
 export type Lot = Schemas['LotList'][number];
 export type Job = Schemas['CuttingJob'];
+export type Location = Awaited<ReturnType<typeof locationsQuery.queryFn>>[number];
 
 export const shortId = (id: string) => id.slice(0, 8);
 
@@ -21,3 +22,14 @@ export const loadLineage = (order: string, sourceSystem: string) =>
 
 /** A time of day to the second, for inboxes and timelines. */
 export const timeOfDay = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/** The plant's locations: fixed for the demo, so read once. */
+export const locationsQuery = { queryKey: ['locations'], queryFn: () => data(api.GET('/api/v1/ledger/locations')), staleTime: Infinity } as const;
+export const transfersQuery = { queryKey: ['transfers'], queryFn: () => data(api.GET('/api/v1/ledger/transfers')) } as const;
+export const balancesQuery = { queryKey: ['balances'], queryFn: () => data(api.GET('/api/v1/ledger/balances')) } as const;
+
+/** A location's code, from the loaded locations; its id's start until they load. */
+export const codeOf = (locations: readonly Location[] | undefined, id: string) => locations?.find((location) => location.id === id)?.code ?? shortId(id);
+
+/** The sheets a released job uses: its released candidate's. */
+export const releasedSheets = (job: Job) => job.candidates.find((candidate) => candidate.id === job.releasedCandidateId)?.sheets;
