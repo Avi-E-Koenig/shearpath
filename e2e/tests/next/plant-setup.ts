@@ -95,3 +95,68 @@ export async function itemsAt(page: Page, code: string) {
   const balances = await call<{ itemId: string; locationId: string }[]>(page, 'get', '/ledger/balances', 'warehouse');
   return new Set(balances.filter((balance) => balance.locationId === at).map((balance) => balance.itemId));
 }
+
+/** Step 5 as the guillotine, as planned: the released job's cut. The new part groups' item ids at guillotine-out, by pieces. */
+export async function reportCut(page: Page, job: Job) {
+  const before = await itemsAt(page, 'guillotine-out');
+  const sheets = job.candidates.find((candidate) => candidate.id === job.releasedCandidateId)!;
+  await call(page, 'post', '/production/reports', 'operator', {
+    operation: 'cut',
+    cuttingJobId: job.id,
+    stationId: await stationIdOf(page, 'guillotine'),
+    scrapLocationId: await locationIdOf(page, 'scrap'),
+    sheetsConsumed: sheets.sheets,
+    parts: job.workOrders.map((workOrder) => ({ workOrderId: workOrder.workOrderId, quantity: workOrder.quantity })),
+    scrapStrips: sheets.layout?.sheets.reduce((strips, sheet) => strips + sheet.waste.length, 0) ?? 0,
+  });
+  return { panels: await newPartsAt(page, 'guillotine-out', before, 8), blanks: await newPartsAt(page, 'guillotine-out', before, 6) };
+}
+
+type Task = { id: string; kind: string; title: string; subject: { id: string } };
+const tasksFor = async (page: Page, role: string, query = '') =>
+  (await call<{ tasks: Task[] }>(page, 'get', `/coordination/inbox?role=${role}${query}`, role)).tasks;
+
+/**
+ * Release B as the planner, after the cut: the upstream system's O-101 revision 2 (8 → 6) is
+ * approved, the exception claimed, and work order revision 2 released, splitting the 8 where they lie.
+ */
+export async function reviseMidProduction(page: Page, orderId: string, orderItemId: string) {
+  const order = (
+    await call<{ id: string; sourceOrderId: string; sourceSystem: string; customer: string; items: { sourceLineId: string; material: string; thicknessMm: number; widthMm: number; lengthMm: number; rotationAllowed: boolean }[] }[]>(
+      page,
+      'get',
+      '/ordering/orders',
+      'planner',
+    )
+  ).find((found) => found.id === orderId)!;
+  const items = order.items.map((item) => ({
+    sourceLineId: item.sourceLineId,
+    material: item.material,
+    thickness: item.thicknessMm,
+    width: item.widthMm,
+    length: item.lengthMm,
+    unit: 'mm',
+    quantity: 6,
+    rotationAllowed: item.rotationAllowed,
+  }));
+  await call(page, 'post', '/ordering/imports', 'planner', { sourceSystem: order.sourceSystem, orders: [{ sourceOrderId: order.sourceOrderId, sourceRevision: '2', customer: order.customer, items }] });
+  await call(page, 'post', `/ordering/orders/${order.id}/revisions/2/approve`, 'planner', {});
+  let task: Task | undefined;
+  await expect
+    .poll(async () => {
+      task = (await tasksFor(page, 'planner')).find((found) => found.kind === 'order-revision-exception' && found.subject.id === order.id);
+      return Boolean(task);
+    })
+    .toBe(true);
+  await call(page, 'post', `/coordination/tasks/${task!.id}/claim`, 'planner', {});
+  await call(page, 'post', '/planning/work-order-revisions', 'planner', { orderItemId, quantity: 6 });
+  return order.sourceOrderId;
+}
+
+/** Folding's open task about `sourceOrderId`'s changed instructions, and the planner's surplus task. */
+export async function revisionTasks(page: Page, sourceOrderId: string) {
+  const folding = await stationIdOf(page, 'folding');
+  const acknowledgment = (await tasksFor(page, 'operator', `&stationId=${folding}`)).find((task) => task.kind === 'revision-acknowledgment' && task.title.includes(sourceOrderId));
+  const surplus = (await tasksFor(page, 'planner')).find((task) => task.kind === 'surplus-decision' && task.title.includes(sourceOrderId));
+  return { acknowledgment, surplus };
+}
