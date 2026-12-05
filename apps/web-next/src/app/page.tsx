@@ -1,51 +1,32 @@
 'use client';
-// The app's entry (ADR 0022): the session first. Without one, the sign-in page; with one, the app
-// shell, whose role views follow in #208's later tickets.
-import Alert from '@mui/material/Alert';
+// The app's entry: the session first (ADR 0022). Signing in, choosing a password or picking a
+// workspace each has its own screen; in the app, `/` goes to the first held role's view (roles.ts).
 import Container from '@mui/material/Container';
-import Paper from '@mui/material/Paper';
-import Skeleton from '@mui/material/Skeleton';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { useSession } from '../api/session';
-import { AppHeader } from '../components/AppHeader';
+import { resolveRoute } from '../roles';
+import { AppHeader } from '../shell/AppHeader';
+import { useScreen } from '../shell/screen';
+import { EmptyState, ViewSkeleton } from '../shell/states';
 
 export default function Home() {
   const router = useRouter();
-  const session = useSession();
+  const { session, ready } = useScreen('app');
+  const resolution = ready && session.data ? resolveRoute(session.data.roles, undefined) : undefined;
+  const target = resolution && 'redirect' in resolution ? resolution.redirect : undefined;
 
   useEffect(() => {
-    if (session.data === null) router.replace('/sign-in');
-  }, [session.data, router]);
+    if (target) router.replace(target);
+  }, [target, router]);
 
-  const workspace = session.data?.workspaces.find((w) => w.id === session.data?.workspaceId);
   return (
     <>
-      <AppHeader session={session.data ?? undefined} />
+      <AppHeader session={session.data} inApp={ready} />
       <Container component="main" maxWidth="lg" sx={{ py: 3 }}>
-        {session.isError ? (
-          <Alert severity="error">The server can&apos;t be reached right now. Reload the page to try again.</Alert>
-        ) : !session.data ? (
-          <Stack spacing={1} aria-busy="true" aria-label="Loading">
-            <Skeleton variant="text" width="40%" height={36} />
-            <Skeleton variant="rounded" height={120} />
-          </Stack>
+        {resolution && 'none' in resolution ? (
+          <EmptyState title="Your roles have no view here yet.">An administrator can give you a role in this workspace.</EmptyState>
         ) : (
-          <Paper sx={{ p: 3 }}>
-            <Typography variant="overline" color="text.secondary">
-              Workspace
-            </Typography>
-            <Typography variant="h1" gutterBottom>
-              {workspace?.name ?? (session.data.account ? 'Shearpath' : 'Demo')}
-            </Typography>
-            <Typography color="text.secondary">
-              {session.data.mustChangePassword || session.data.workspaceId === null
-                ? 'Choosing your password or a workspace isn’t in this new app yet: finish signing in on the current one.'
-                : 'The role views are on their way to this new app. Until then, they’re in the current one.'}
-            </Typography>
-          </Paper>
+          <ViewSkeleton />
         )}
       </Container>
     </>
