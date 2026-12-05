@@ -19,13 +19,27 @@ export function ViewSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/** An empty list or view: what would show here, and how it gets here. */
-export function EmptyState({ title, children, icon }: { title: string; children: ReactNode; icon?: ReactNode }) {
+/** A list's placeholder while it loads: `rows` table-like lines. */
+export function ListSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', borderStyle: 'dashed', bgcolor: 'transparent' }}>
-      <Stack spacing={1} sx={{ alignItems: 'center' }}>
-        {icon ?? <InboxOutlinedIcon color="disabled" fontSize="large" />}
-        <Typography variant="h3" component="p">
+    <Stack spacing={0.5} aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, row) => (
+        <Skeleton key={row} variant="rounded" height={26} />
+      ))}
+    </Stack>
+  );
+}
+
+/**
+ * An empty list or view: what would show here, and how it gets here. `compact` for a list inside a
+ * section: no icon, less room.
+ */
+export function EmptyState({ title, children, icon, compact }: { title: string; children: ReactNode; icon?: ReactNode; compact?: boolean }) {
+  return (
+    <Paper variant="outlined" sx={{ p: compact ? 1.5 : 4, textAlign: 'center', borderStyle: 'dashed', bgcolor: 'transparent' }}>
+      <Stack spacing={compact ? 0.5 : 1} sx={{ alignItems: 'center' }}>
+        {!compact && (icon ?? <InboxOutlinedIcon color="disabled" fontSize="large" />)}
+        <Typography variant={compact ? 'body1' : 'h3'} component="p" sx={compact ? { fontWeight: 600 } : undefined}>
           {title}
         </Typography>
         <Typography color="text.secondary" sx={{ maxWidth: 520 }}>

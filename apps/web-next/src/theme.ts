@@ -28,8 +28,8 @@ export const theme = createTheme({
     fontFamily: '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif',
     fontSize: 13,
     h1: { fontSize: '1.6rem', fontWeight: 700, letterSpacing: '-0.01em' },
-    h2: { fontSize: '1.3rem', fontWeight: 700 },
-    h3: { fontSize: '1.1rem', fontWeight: 600 },
+    h2: { fontSize: '1.15rem', fontWeight: 700 },
+    h3: { fontSize: '1rem', fontWeight: 700 },
     h6: { fontSize: '0.95rem', fontWeight: 700, letterSpacing: '0.02em' },
     overline: { fontWeight: 700, letterSpacing: '0.08em' },
     button: { textTransform: 'none', fontWeight: 600 },
@@ -47,6 +47,27 @@ export const theme = createTheme({
     MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
     MuiNativeSelect: { defaultProps: { size: 'small' } },
     MuiTable: { defaultProps: { size: 'small' } },
+    // Dense, scannable tables: a quiet header band, hairline rows, numbers that line up.
+    MuiTableCell: {
+      styleOverrides: {
+        root: { borderBottomColor: line, fontVariantNumeric: 'tabular-nums' },
+        sizeSmall: { padding: '5px 10px' },
+        head: {
+          backgroundColor: '#f4f6f8',
+          color: '#56606d',
+          fontSize: '0.72rem',
+          fontWeight: 700,
+          letterSpacing: '0.04em',
+          textTransform: 'uppercase',
+          whiteSpace: 'nowrap',
+        },
+      },
+    },
+    MuiTableRow: { styleOverrides: { root: { '&:last-child td': { borderBottom: 0 }, '&:hover td': { backgroundColor: '#f8fafb' } } } },
+    MuiChip: { defaultProps: { size: 'small' }, styleOverrides: { root: { fontWeight: 600, borderRadius: 4 } } },
+    MuiListItemButton: {
+      styleOverrides: { root: { '&.Mui-selected': { backgroundColor: '#e3ecf5', boxShadow: `inset 3px 0 0 ${steel.main}` } } },
+    },
     MuiAlert: { styleOverrides: { root: { alignItems: 'center' } } },
   },
 });
