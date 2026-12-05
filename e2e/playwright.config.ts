@@ -27,7 +27,7 @@ export default defineConfig({
   // @prod and @live specs: dependencies ignore --grep.)
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: [/demo-reset/, /next\//] },
-    { name: 'next', use: { ...devices['Desktop Chrome'], baseURL: nextBaseURL }, testMatch: [/next\/.*\.spec\.ts/, /\/(shell|sign-in)\.spec\.ts$/] },
+    { name: 'next', use: { ...devices['Desktop Chrome'], baseURL: nextBaseURL }, testMatch: [/next\/.*\.spec\.ts/, /\/(shell|sign-in|admin)\.spec\.ts$/] },
     { name: 'reset', use: { ...devices['Desktop Chrome'] }, testMatch: /demo-reset/, dependencies: ['chromium'] },
   ],
 });
