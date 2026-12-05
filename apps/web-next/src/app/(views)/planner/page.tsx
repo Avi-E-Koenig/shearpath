@@ -1,5 +1,5 @@
-import { ViewPlaceholder } from '../ViewPlaceholder';
+import { PlannerView } from '../../../planner/PlannerView';
 
 export default function PlannerPage() {
-  return <ViewPlaceholder title="Planner" />;
+  return <PlannerView />;
 }
