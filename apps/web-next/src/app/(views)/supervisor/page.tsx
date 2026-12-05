@@ -1,5 +1,5 @@
-import { ViewPlaceholder } from '../ViewPlaceholder';
+import { SupervisorView } from '../../../supervisor/SupervisorView';
 
 export default function SupervisorPage() {
-  return <ViewPlaceholder title="Supervisor" />;
+  return <SupervisorView />;
 }
