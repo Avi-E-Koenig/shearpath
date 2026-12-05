@@ -38,10 +38,12 @@ export default function Home() {
               Workspace
             </Typography>
             <Typography variant="h1" gutterBottom>
-              {workspace?.name ?? 'Demo'}
+              {workspace?.name ?? (session.data.account ? 'Shearpath' : 'Demo')}
             </Typography>
             <Typography color="text.secondary">
-              The role views are on their way to this new app. Until then, they&apos;re in the current one.
+              {session.data.mustChangePassword || session.data.workspaceId === null
+                ? 'Choosing your password or a workspace isn’t in this new app yet: finish signing in on the current one.'
+                : 'The role views are on their way to this new app. Until then, they’re in the current one.'}
             </Typography>
           </Paper>
         )}
