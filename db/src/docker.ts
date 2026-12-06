@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import { promisify } from 'node:util';
 import type { DatabaseConfig } from '@shearpath/platform';
 import { dbRoot, type LoginRole, login, migrationsDir, repoRoot, SECRET_NAMES, secret } from './paths.ts';
@@ -83,32 +84,86 @@ export function dbmate(database: string, args: string[], dir = migrationsDir): P
   );
 }
 
+/** Labels withDbmate's containers with their owner, `host:pid`, so a later call can find orphans. */
+export const DBMATE_SESSION_LABEL = 'shearpath.dbmate-session';
+/** A withDbmate container exits this long after its last dbmate call ends, never during one. */
+export const DBMATE_IDLE_SECONDS = 60;
+
+const processAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/**
+ * Removes withDbmate containers whose owning process on this host is gone: the idle timeout ends
+ * them anyway, this ends them now. Containers of live processes, or of other hosts, stay.
+ */
+export async function removeOrphanedDbmateContainers(): Promise<string[]> {
+  const { stdout } = await run('docker', [
+    'ps', '--all', '--filter', `label=${DBMATE_SESSION_LABEL}`, '--format', `{{.ID}} {{.Label "${DBMATE_SESSION_LABEL}"}}`,
+  ]);
+  const orphans = stdout
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split(' '))
+    .filter(([, owner = '']) => {
+      const [host, pid] = owner.split(':');
+      return host === hostname() && !processAlive(Number(pid));
+    })
+    .map(([id]) => id!);
+  if (orphans.length) await run('docker', ['rm', '--force', ...orphans]).catch(() => undefined);
+  return orphans;
+}
+
 /**
  * Runs `work` with one dbmate container kept up for `database`, for callers that run dbmate many
  * times: each `docker compose run` starts a container (~0.5 s), an exec into a running one ~0.1 s
- * (#249). The returned function runs dbmate in it like `dbmate` above; the container goes at the end,
- * or after an hour if this process dies first.
+ * (#249). The returned function runs dbmate in it like `dbmate` above. The container holds the
+ * migrator's DATABASE_URL, so it goes at the end; if this process dies first, it exits
+ * DBMATE_IDLE_SECONDS after its last dbmate call, and the next withDbmate removes it at once.
  */
 export async function withDbmate<T>(
   database: string,
   work: (dbmate: (args: string[], dir?: string) => Promise<string>) => Promise<T>,
+  { idleSeconds = DBMATE_IDLE_SECONDS } = {},
 ): Promise<T> {
+  await removeOrphanedDbmateContainers();
   const url = `postgres://shearpath_migrator:${secret('MIGRATOR_DB_PASSWORD')}@postgres:5432/${database}?sslmode=disable`;
+  // /tmp/hb is touched around every dbmate call; the loop exits once it is older than the idle
+  // limit and no dbmate is running, and --rm then removes the container.
+  const watchdog = `touch /tmp/hb; while sleep 5; do pidof dbmate >/dev/null && continue; [ $(( $(date +%s) - $(stat -c %Y /tmp/hb) )) -lt ${idleSeconds} ] || exit 0; done`;
   const id = (
     await compose(
-      ['--progress', 'quiet', 'run', '--detach', '--rm', '--no-deps', '-T', '-e', 'DATABASE_URL', '--entrypoint', 'sleep', 'dbmate', '3600'],
+      [
+        '--progress', 'quiet', 'run', '--detach', '--rm', '--no-deps', '-T', '-e', 'DATABASE_URL',
+        '--label', `${DBMATE_SESSION_LABEL}=${hostname()}:${process.pid}`, '--entrypoint', 'sh', 'dbmate', '-c', watchdog,
+      ],
       { DATABASE_URL: url },
     )
   ).trim();
   const exec = async (args: string[], dir = migrationsDir) => {
     if (!dir.startsWith(dbRoot)) throw new Error(`${dir} is not under db/, so the dbmate container can't see it`);
+    const command = ['dbmate', '--migrations-dir', `/db/${dir.slice(dbRoot.length)}`, ...args];
     try {
-      const { stdout } = await run('docker', ['exec', id, 'dbmate', '--migrations-dir', `/db/${dir.slice(dbRoot.length)}`, ...args], {
-        maxBuffer: 16 * 1024 * 1024,
-      });
+      const { stdout } = await run(
+        'docker',
+        ['exec', id, 'sh', '-c', 'touch /tmp/hb; "$@"; status=$?; touch /tmp/hb; exit $status', 'sh', ...command],
+        { maxBuffer: 16 * 1024 * 1024 },
+      );
       return stdout;
     } catch (error) {
       const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+      if (/No such container|is not running/.test(stderr ?? '')) {
+        // eslint-disable-next-line preserve-caught-error -- the caught error may hold a password
+        throw new Error(
+          `the dbmate container ${id} is gone (it exits ${idleSeconds} s after its last call, or was removed), so ${args.join(' ')} did not run:\n${redact(stderr ?? '')}`,
+        );
+      }
       // eslint-disable-next-line preserve-caught-error -- the caught error may hold a password
       throw new Error(redact(`dbmate ${args.join(' ')} failed:\n${stdout ?? ''}${stderr ?? ''}`));
     }

@@ -105,38 +105,62 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # The Docker layer cache (#249, .github/ci/compose.build-cache.yml) needs the Actions cache
-      # service's variables, which only actions get: this hands them to the later run steps.
-      - name: Expose the Actions cache to Docker builds
+      # service's variables, which only actions get. They go out as this step's outputs, the token
+      # masked, and only the step that builds takes them in its env: not the whole job.
+      - name: Read the Actions cache service's variables
+        id: actions-cache
         uses: actions/github-script@v9
         with:
           script: |
-            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
-              if (process.env[name]) core.exportVariable(name, process.env[name]);
-            }
+            const token = process.env.ACTIONS_RUNTIME_TOKEN ?? '';
+            if (token) core.setSecret(token);
+            core.setOutput('runtime-token', token);
+            core.setOutput('results-url', process.env.ACTIONS_RESULTS_URL ?? '');
+            core.setOutput('cache-url', process.env.ACTIONS_CACHE_URL ?? '');
+            core.setOutput('cache-service-v2', process.env.ACTIONS_CACHE_SERVICE_V2 ?? '');
 
       # Set up and migrate the dev database with the one documented command, build and start the
       # whole Compose stack, wait for every service to be healthy, and check the proxy's routes
-      # (ADR 0008). The builds use the layer cache.
+      # (ADR 0008). The builds read the layer cache; only a push to staging writes it, from this
+      # job alone, so pull requests read staging's layers and never evict them with copies of their
+      # own (the repository's cache holds 10 GB).
       - name: Compose stack smoke test
         run: pnpm stack:smoke
         env:
-          COMPOSE_FILE: docker-compose.yml:.github/ci/compose.build-cache.yml
+          COMPOSE_FILE: docker-compose.yml:.github/ci/compose.build-cache.yml${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' && ':.github/ci/compose.build-cache-write.yml' || '' }}
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.actions-cache.outputs.runtime-token }}
+          ACTIONS_RESULTS_URL: ${{ steps.actions-cache.outputs.results-url }}
+          ACTIONS_CACHE_URL: ${{ steps.actions-cache.outputs.cache-url }}
+          ACTIONS_CACHE_SERVICE_V2: ${{ steps.actions-cache.outputs.cache-service-v2 }}
 
       # Browser tests against the stack the smoke test left running (#84). Chromium only.
       # Chromium from the Actions cache (#249), keyed on the installed Playwright's version; the
       # install still runs, to add the system packages and to download on a miss.
       - name: Find the Playwright version
         id: playwright
-        run: echo "version=$(pnpm --filter @shearpath/e2e exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          set -o pipefail
+          v=$(pnpm --filter @shearpath/e2e exec playwright --version | awk '{print $2}')
+          [ -n "$v" ] || { echo "::error::no Playwright version, so no cache key"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright's browsers
-        uses: actions/cache@v6
+      - name: Restore Playwright's browsers
+        id: playwright-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
 
       - name: Install Chromium for Playwright
         run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
+
+      # Like the layer cache, only a push to staging saves it.
+      - name: Save Playwright's browsers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/staging' && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
 
       - name: Browser tests
         run: pnpm test:e2e
@@ -208,28 +232,43 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # The Docker layer cache (#249, .github/ci/compose.build-cache.yml) needs the Actions cache
-      # service's variables, which only actions get: this hands them to the later run steps.
-      - name: Expose the Actions cache to Docker builds
+      # service's variables, which only actions get. They go out as this step's outputs, the token
+      # masked, and only the step that builds takes them in its env: not the whole job.
+      - name: Read the Actions cache service's variables
+        id: actions-cache
         uses: actions/github-script@v9
         with:
           script: |
-            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
-              if (process.env[name]) core.exportVariable(name, process.env[name]);
-            }
+            const token = process.env.ACTIONS_RUNTIME_TOKEN ?? '';
+            if (token) core.setSecret(token);
+            core.setOutput('runtime-token', token);
+            core.setOutput('results-url', process.env.ACTIONS_RESULTS_URL ?? '');
+            core.setOutput('cache-url', process.env.ACTIONS_CACHE_URL ?? '');
+            core.setOutput('cache-service-v2', process.env.ACTIONS_CACHE_SERVICE_V2 ?? '');
 
+      # Reads the layer cache; stack-e2e alone writes it, on a push to staging.
       - name: Start the stack
         run: pnpm stack:smoke
         env:
           COMPOSE_FILE: docker-compose.yml:.github/ci/compose.build-cache.yml
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.actions-cache.outputs.runtime-token }}
+          ACTIONS_RESULTS_URL: ${{ steps.actions-cache.outputs.results-url }}
+          ACTIONS_CACHE_URL: ${{ steps.actions-cache.outputs.cache-url }}
+          ACTIONS_CACHE_SERVICE_V2: ${{ steps.actions-cache.outputs.cache-service-v2 }}
 
       # Chromium from the Actions cache (#249), keyed on the installed Playwright's version; the
       # install still runs, to add the system packages and to download on a miss.
       - name: Find the Playwright version
         id: playwright
-        run: echo "version=$(pnpm --filter @shearpath/e2e exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          set -o pipefail
+          v=$(pnpm --filter @shearpath/e2e exec playwright --version | awk '{print $2}')
+          [ -n "$v" ] || { echo "::error::no Playwright version, so no cache key"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright's browsers
-        uses: actions/cache@v6
+      - name: Restore Playwright's browsers
+        id: playwright-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
