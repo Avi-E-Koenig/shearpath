@@ -72,7 +72,10 @@ describe('running a solve', () => {
   const run = (mode: string, extra = {}) =>
     runSolve({ instance: demo, settings: interactive, command: fake(mode), memoryMb: 64, plan: quick, checkEveryMs: 20, graceSeconds: 1, ...extra });
 
-  it('measures the run, the first layout and, for the solver itself, its peak memory as a floor (#124)', async () => {
+  // The peak comes from /proc, which only Linux has; elsewhere it stays unknown.
+  const linux = process.platform === 'linux';
+
+  it.runIf(linux)('measures the run, the first layout and, for the solver itself, its peak memory as a floor (#124)', async () => {
     const direct: SolverCommand = (args) => ({ ...fake('improve-then-hang')(args), isSolver: true });
     const result = await run('improve-then-hang', { command: direct });
     expect(result).toMatchObject({ kind: 'certificate', metrics: { memoryLimitMb: 64 } });
@@ -82,6 +85,19 @@ describe('running a solve', () => {
     expect(metrics.runSeconds).toBeGreaterThanOrEqual(quick.windowSeconds);
     // A Node process: tens of MB at least, read from its VmHWM just before the quiet stop killed it.
     expect(metrics.peakMemoryMb).toBeGreaterThan(10);
+  });
+
+  it.runIf(linux)('measures the peak of a solver that exits before the first timed sample (#124)', async () => {
+    const direct: SolverCommand = (args) => ({ ...fake('finish')(args), isSolver: true });
+    const result = await run('finish', { command: direct, checkEveryMs: 60_000 });
+    expect(result).toMatchObject({ kind: 'certificate', stopReason: 'finished' });
+    expect((result as Extract<typeof result, { kind: 'certificate' }>).metrics.peakMemoryMb).toEqual(expect.any(Number));
+  });
+
+  it.skipIf(linux)('leaves the peak unknown outside Linux, with no /proc to read it from (#124)', async () => {
+    const direct: SolverCommand = (args) => ({ ...fake('finish')(args), isSolver: true });
+    const result = await run('finish', { command: direct });
+    expect((result as Extract<typeof result, { kind: 'certificate' }>).metrics.peakMemoryMb).toBeUndefined();
   });
 
   it('leaves the peak unknown when the command is a wrapper around the solver, and the first layout when there was none', async () => {

@@ -75,6 +75,9 @@ async function run(options: RunOptions, dir: string): Promise<RunResult> {
   const elapsed = () => (performance.now() - started) / 1000;
   const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   const peak = peakMemorySampler(isSolver ? child.pid : undefined);
+  // Sampled at once and on every line it prints, as well as on the timer, so a solver that ends
+  // before the first tick, or exits on its memory limit between two, still leaves a floor.
+  peak.sample();
 
   let stoppedBy: 'quiet' | 'cap' | 'caller' | undefined;
   // On the worker's clock, as the quiet-period check reads it: the solver's own clock starts later.
@@ -84,6 +87,7 @@ async function run(options: RunOptions, dir: string): Promise<RunResult> {
   let output = '';
   const read = progressReader();
   const onOutput = (chunk: Buffer) => {
+    peak.sample();
     const text = chunk.toString();
     output = (output + text).slice(-20_000);
     for (const event of read(text)) {

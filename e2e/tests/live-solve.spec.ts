@@ -53,7 +53,9 @@ test('a live re-solve of the two-order demo job produces a solver candidate', { 
   expect(solve!.firstLayoutSeconds).toBeGreaterThanOrEqual(0);
   expect(solve!.firstLayoutSeconds).toBeLessThanOrEqual(solve!.runSeconds);
   expect(solve!.memoryLimitMb).toBeGreaterThan(0);
-  expect(solve!.peakMemoryMb).toBeGreaterThan(0);
+  // Sampled as the solver starts, so even a solve faster than the 250 ms timer has one; a floor in
+  // whole MB rounded down, so it can be 0 MB.
+  expect(solve!.peakMemoryMb).toBeGreaterThanOrEqual(0);
   expect(job.candidates.map((candidate: { source: string; sheets: number }) => [candidate.source, candidate.sheets])).toEqual([
     ['precomputed', 2],
     ['solver', 2],

@@ -99,6 +99,8 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
       );
     }, renewEvery);
 
+    // Hoisted so a throw after the solver ran (saving the result, say) still logs what it measured.
+    let metrics: SolveMetrics | undefined;
     try {
       const memory = solveMemory(claimed.settings, this.config);
       if (memory.kind === 'too-large') {
@@ -129,7 +131,7 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
         this.stopping.abort();
         return;
       }
-      const { metrics } = result;
+      metrics = result.metrics;
       if (result.kind === 'nothing') {
         const outcome = await abandonSolveAttempt(this.db, { ...claimed, reason: result.reason, metrics });
         this.logger.warn(`${job}: ${result.reason} after ${metrics.runSeconds} s; ${outcome}`);
@@ -153,7 +155,10 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
       this.logAttempt(claimed, metrics, saved.outcome);
     } catch (error) {
       this.logger.error(`${job}: failed: ${(error as Error).stack ?? error}`);
-      await abandonSolveAttempt(this.db, { ...claimed, reason: 'an error in the worker' }).catch(() => undefined);
+      const outcome = await abandonSolveAttempt(this.db, { ...claimed, reason: 'an error in the worker', metrics }).catch(
+        () => 'not recorded',
+      );
+      if (metrics) this.logAttempt(claimed, metrics, outcome);
     } finally {
       clearInterval(renewal);
       this.stopping.signal.removeEventListener('abort', stop);
