@@ -212,6 +212,32 @@ describe('subscribing', () => {
     expect(await subscribe({ topic: 'stock', cursor: boundary + 50, role: 'planner' })).toEqual({ outcome: 'requery', boundary });
   });
 
+  it('says unavailable when the replay read fails, and leaves the room so no live event lands past the gap', async () => {
+    const { connected, subscribe, live } = browser();
+    await connected;
+    // The subscribe reads twice: the workspace check, then the replay. Only the replay fails.
+    const transaction = appPool.transaction.bind(appPool);
+    const reads = vi
+      .spyOn(appPool, 'transaction')
+      .mockImplementationOnce(transaction)
+      .mockRejectedValueOnce(new Error('replay read lost'));
+    const start = await highest();
+    try {
+      expect(await subscribe({ topic: 'stock', cursor: start, role: 'planner' })).toEqual({ outcome: 'unavailable' });
+      expect(reads).toHaveBeenCalledTimes(2);
+    } finally {
+      reads.mockRestore();
+    }
+
+    // Left the room: an event published now doesn't reach the socket.
+    await record(workspace, 1);
+    await publish();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(live).toEqual([]);
+    // A retry subscribes as usual, and gets the event by replay.
+    expect(await subscribe({ topic: 'stock', cursor: start, role: 'planner' })).toMatchObject({ outcome: 'joined', boundary: start + 1 });
+  });
+
   it('gets every event recorded during subscription setup to the client, by replay or live', async () => {
     for (let attempt = 0; attempt < 15; attempt++) {
       const start = await highest();
