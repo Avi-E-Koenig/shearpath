@@ -1,5 +1,5 @@
-import { ViewPlaceholder } from '../ViewPlaceholder';
+import { AdminView } from '../../../admin/AdminView';
 
 export default function AdminPage() {
-  return <ViewPlaceholder title="Admin" />;
+  return <AdminView />;
 }

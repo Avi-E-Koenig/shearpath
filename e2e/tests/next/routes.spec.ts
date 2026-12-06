@@ -15,10 +15,9 @@ test('/ opens the first role’s view, and the role switch moves to each role’
   for (const [name, path] of [['warehouse', '/warehouse'], ['operator', '/operator'], ['supervisor', '/supervisor'], ['planner', '/planner']] as const) {
     await role.selectOption(name);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
-    // Ported views (#211 to #214) show their first section; the others are still placeholders titled by their role.
-    const ported = { planner: 'Orders', warehouse: 'Intake', operator: 'Your station', supervisor: 'Open tasks' } as Record<string, string>;
-    if (ported[name]) await expect(page.getByRole('region', { name: ported[name] })).toBeVisible();
-    else await expect(page.getByRole('heading', { level: 2 })).toHaveText(name[0]!.toUpperCase() + name.slice(1));
+    // Each view shows its first section.
+    const first = { planner: 'Orders', warehouse: 'Intake', operator: 'Your station', supervisor: 'Open tasks' }[name];
+    await expect(page.getByRole('region', { name: first })).toBeVisible();
     await expect(role).toHaveValue(name);
   }
   // One page and one live client throughout.
