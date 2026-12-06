@@ -7,16 +7,9 @@
 ARG SOLVER_COMMIT=43e3071eb34a06451f9823452b581f77d537359e
 FROM ghcr.io/avi-e-koenig/shearpath-solver:${SOLVER_COMMIT} AS solver
 
-# trixie, as the solver image, so the binary finds the C and C++ runtimes it was built against.
-FROM node:24-trixie-slim
-ARG SOLVER_COMMIT
+FROM node:24-trixie-slim AS build
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
-COPY --from=solver /usr/local/bin/packingsolver_rectangleguillotine /usr/local/bin/
-# Fails the build if the binary needs a library this image lacks.
-RUN ! ldd /usr/local/bin/packingsolver_rectangleguillotine | grep 'not found'
-# Recorded with every candidate the worker saves (Solver Version Pin).
-ENV SOLVER_COMMIT=${SOLVER_COMMIT}
 WORKDIR /repo
 
 # Dependencies first, keyed on the lockfile alone, so a source change doesn't refetch them.
@@ -26,6 +19,19 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store pnpm f
 COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --offline --frozen-lockfile --prod --filter "@shearpath/solver-worker..."
+# The fetch above holds every workspace's dependencies; keep only the worker's (#258).
+RUN node scripts/docker/prune-virtual-store.ts /repo apps/solver-worker
+
+# trixie, as the solver image, so the binary finds the C and C++ runtimes it was built against.
+# Only the repository with the worker's dependencies: no package manager and none of its caches.
+FROM node:24-trixie-slim
+ARG SOLVER_COMMIT
+COPY --from=solver /usr/local/bin/packingsolver_rectangleguillotine /usr/local/bin/
+# Fails the build if the binary needs a library this image lacks.
+RUN ! ldd /usr/local/bin/packingsolver_rectangleguillotine | grep 'not found'
+# Recorded with every candidate the worker saves (Solver Version Pin).
+ENV SOLVER_COMMIT=${SOLVER_COMMIT}
+COPY --from=build /repo /repo
 
 USER node
 WORKDIR /repo/apps/solver-worker
