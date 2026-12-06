@@ -1,6 +1,9 @@
-// Loading and empty states (#208): a skeleton in the shape of what's coming, so the screen doesn't
-// jump, and an empty list that says what would appear there and how it gets there.
+// Loading, empty and unreachable states (#208, #263): a skeleton in the shape of what's coming, so
+// the screen doesn't jump; an empty list that says what would appear there and how it gets there;
+// and, when the server can't be reached, an error with a Retry in place of an endless skeleton.
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
@@ -47,5 +50,22 @@ export function EmptyState({ title, children, icon, compact }: { title: string; 
         </Typography>
       </Stack>
     </Paper>
+  );
+}
+
+/** The server didn't answer the session request (unreachable, or a 404 or 5xx): say so, with a Retry. */
+export function Unreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Alert
+      severity="error"
+      sx={{ width: '100%', maxWidth: 520, mx: 'auto' }}
+      action={
+        <Button color="inherit" size="small" onClick={onRetry}>
+          Retry
+        </Button>
+      }
+    >
+      The server can&apos;t be reached right now.
+    </Alert>
   );
 }

@@ -5,14 +5,22 @@ import { PasswordForm } from '../../shell/PasswordForm';
 import { AppHeader } from '../../shell/AppHeader';
 import { Centered } from '../../shell/Centered';
 import { useScreen } from '../../shell/screen';
-import { ViewSkeleton } from '../../shell/states';
+import { Unreachable, ViewSkeleton } from '../../shell/states';
 
 export default function ChoosePasswordPage() {
-  const { session, ready } = useScreen('choose-password');
+  const { session, ready, unreachable, retry } = useScreen('choose-password');
   return (
     <>
       <AppHeader session={session.data} />
-      <Centered>{ready && session.data?.account ? <PasswordForm required username={session.data.account.username} back="/" /> : <ViewSkeleton />}</Centered>
+      <Centered>
+        {ready && session.data?.account ? (
+          <PasswordForm required username={session.data.account.username} back="/" />
+        ) : unreachable ? (
+          <Unreachable onRetry={retry} />
+        ) : (
+          <ViewSkeleton />
+        )}
+      </Centered>
     </>
   );
 }

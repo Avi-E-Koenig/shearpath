@@ -20,9 +20,10 @@ import { signIn } from '../../api/session';
 import { AppHeader } from '../../shell/AppHeader';
 import { Centered } from '../../shell/Centered';
 import { useScreen } from '../../shell/screen';
+import { Unreachable } from '../../shell/states';
 
 export default function SignInPage() {
-  const { session, ready } = useScreen('sign-in');
+  const { ready, unreachable, retry } = useScreen('sign-in');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [sharedDevice, setSharedDevice] = useState(true);
@@ -82,8 +83,8 @@ export default function SignInPage() {
                 Sign in
               </Button>
             </Stack>
-          ) : session.isError ? (
-            <Alert severity="error">The server can&apos;t be reached right now. Reload the page to try again.</Alert>
+          ) : unreachable ? (
+            <Unreachable onRetry={retry} />
           ) : (
             <Stack spacing={2} aria-busy="true" aria-label="Loading">
               <Skeleton variant="text" width="50%" height={40} />

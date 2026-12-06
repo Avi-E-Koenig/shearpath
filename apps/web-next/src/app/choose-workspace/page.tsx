@@ -12,10 +12,10 @@ import { switchWorkspace } from '../../api/session';
 import { AppHeader } from '../../shell/AppHeader';
 import { Centered } from '../../shell/Centered';
 import { useScreen } from '../../shell/screen';
-import { ViewSkeleton } from '../../shell/states';
+import { Unreachable, ViewSkeleton } from '../../shell/states';
 
 export default function ChooseWorkspacePage() {
-  const { session, ready } = useScreen('choose-workspace');
+  const { session, ready, unreachable, retry } = useScreen('choose-workspace');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -51,6 +51,8 @@ export default function ChooseWorkspacePage() {
               {error && <Alert severity="error">{error}</Alert>}
             </Stack>
           </Paper>
+        ) : unreachable ? (
+          <Unreachable onRetry={retry} />
         ) : (
           <ViewSkeleton />
         )}
