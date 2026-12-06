@@ -498,6 +498,7 @@ describe('demo step 3 over REST: cutting job, release and reservation (architect
     const twice = await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-again-${id}`).send({}).expect(409);
     expect(twice.body.code).toBe('solve-in-progress');
     await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-bad-${id}`).send({ timeLimitSeconds: 0 }).expect(400);
+    await agent.post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/solve`).set('Idempotency-Key', `step3-solve-bad-minimum-${id}`).send({ minimumSeconds: 3601 }).expect(400);
 
     const released = await agent
       .post(`/api/v1/planning/cutting-jobs/${cuttingJobId}/release`)

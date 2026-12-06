@@ -14,6 +14,11 @@ export interface SolveSettings {
   readonly stopMethod: 'auto' | 'quiet' | 'fixed';
   /** The hard cap on one attempt's run time, if the planner set one; otherwise the job's size sets it. */
   readonly timeLimitSeconds?: number;
+  /**
+   * For `auto`: no quiet stop before this many seconds, in place of the job's size class's minimum
+   * run. It still shrinks to fit under the cap.
+   */
+  readonly minimumSeconds?: number;
 }
 
 export type SolveRequest = Partial<SolveSettings>;
@@ -24,7 +29,21 @@ export function solveSettings(request: SolveRequest): SolveSettings {
     mode: request.mode ?? 'interactive',
     stopMethod: request.stopMethod ?? 'auto',
     ...(request.timeLimitSeconds !== undefined && { timeLimitSeconds: request.timeLimitSeconds }),
+    ...(request.minimumSeconds !== undefined && { minimumSeconds: request.minimumSeconds }),
   };
+}
+
+/**
+ * Why these settings contradict themselves, if they do: only `auto` has a minimum run, and a
+ * minimum the planner set can't be longer than the cap they set.
+ */
+export function settingsConflict(settings: SolveSettings): string | undefined {
+  if (settings.minimumSeconds === undefined) return undefined;
+  if (settings.stopMethod !== 'auto') return `the stop method ${settings.stopMethod} has no minimum run; minimumSeconds needs auto`;
+  if (settings.timeLimitSeconds !== undefined && settings.minimumSeconds > settings.timeLimitSeconds) {
+    return `the minimum run (${settings.minimumSeconds} s) is longer than the time limit (${settings.timeLimitSeconds} s)`;
+  }
+  return undefined;
 }
 
 /** The job as the solver sees it, snapshotted when the solve is requested, with the profile's cuts. */

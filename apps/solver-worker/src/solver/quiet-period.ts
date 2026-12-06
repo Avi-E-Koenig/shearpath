@@ -26,13 +26,13 @@ function bySize(expectedSheets: number) {
 }
 
 /**
- * The plan for a job of this size under these settings. A cap the planner set wins over the
- * table's, and the minimum run shrinks to fit under it.
+ * The plan for a job of this size under these settings. A cap or minimum run the planner set wins
+ * over the table's, and the minimum run shrinks to fit under the cap.
  */
 export function stopPlan(expectedSheets: number, settings: SolveSettings): StopPlan {
   const size = bySize(expectedSheets);
   const capSeconds = settings.timeLimitSeconds ?? size.capSeconds;
-  const minimumSeconds = settings.stopMethod === 'auto' ? Math.min(size.minimumSeconds, capSeconds) : 0;
+  const minimumSeconds = settings.stopMethod === 'auto' ? Math.min(settings.minimumSeconds ?? size.minimumSeconds, capSeconds) : 0;
   return { windowSeconds: size.windowSeconds, factor: 1, minimumSeconds, capSeconds, quiet: settings.stopMethod !== 'fixed' };
 }
 

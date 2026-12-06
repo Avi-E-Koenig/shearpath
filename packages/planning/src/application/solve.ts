@@ -4,7 +4,7 @@ import { getLot } from '@shearpath/inventory';
 import { itemsForPlanning } from '@shearpath/ordering';
 import { type Database, refuse, inUnitOfWork, recordEvent, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from '@shearpath/platform';
 import { type Certificate, CertificateFormatError, inSolverUnits, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
-import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, solveSettings, type StopReason } from '../domain/solve.ts';
+import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, settingsConflict, solveSettings, type StopReason } from '../domain/solve.ts';
 import { insertCandidate, selectCuttingJob, selectCuttingProfile, selectWorkOrders } from '../infrastructure/planning-sql.ts';
 import {
   extendLease,
@@ -38,6 +38,9 @@ export async function requestSolve(
   const job = (await selectCuttingJob(tx, command.cuttingJobId)) ?? refuse(404, 'cutting-job-not-found', 'no such cutting job');
   if (job.status !== 'draft') refuse(409, 'cutting-job-already-released', 'a released cutting job keeps its layout; it is not solved again');
   if (await selectOpenSolveJob(tx, job.id)) refuse(409, 'solve-in-progress', 'the cutting job already has a solve queued or running');
+  const settings = solveSettings(command.settings ?? {});
+  const conflict = settingsConflict(settings);
+  if (conflict) refuse(422, 'solve-settings-conflict', conflict);
 
   const profile = (await selectCuttingProfile(tx, job.cuttingProfileRevisionId))!;
   // A profile may hold hundredths of a millimetre; the solver cuts in tenths, so it couldn't be asked.
@@ -68,7 +71,6 @@ export async function requestSolve(
     firstCut: profile.firstCut,
   };
   refuseWhatTheTrimLeavesNoRoomFor(instance);
-  const settings = solveSettings(command.settings ?? {});
   const solveJobId = await insertSolveJob(tx, { cuttingJobId: job.id, instance, settings, maxAttempts: MAX_SOLVE_ATTEMPTS });
   await recordEvent(tx, event('SolveRequested', 1, { cuttingJobId: job.id, solveJobId }));
   return { solveJobId, settings };

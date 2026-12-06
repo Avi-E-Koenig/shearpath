@@ -129,6 +129,18 @@ describe('requesting a live solve (demo step 3, re-solve)', () => {
 });
 
 describe('what a solve may be asked of', () => {
+  it('stores a minimum run the planner set, and refuses one the settings contradict', async () => {
+    const { draftJob } = await database();
+    const contradicted = await draftJob();
+    const ask = (settings: Parameters<typeof requestSolve>[1]['settings']) => contradicted.run((tx) => requestSolve(tx, { cuttingJobId: contradicted.cuttingJobId, settings }));
+    expect(await refusalOf(ask({ stopMethod: 'fixed', minimumSeconds: 30 }))).toBe('solve-settings-conflict');
+    expect(await refusalOf(ask({ minimumSeconds: 61, timeLimitSeconds: 60 }))).toBe('solve-settings-conflict');
+    const { settings, solveJobId } = await ask({ minimumSeconds: 60, timeLimitSeconds: 60 });
+    expect(settings).toEqual({ mode: 'interactive', stopMethod: 'auto', minimumSeconds: 60, timeLimitSeconds: 60 });
+    const { solves } = await contradicted.run((tx) => getCuttingJob(tx, contradicted.cuttingJobId));
+    expect(solves).toContainEqual(expect.objectContaining({ id: solveJobId, settings }));
+  });
+
   it('refuses a solve when every sheet of the lot is reserved', async () => {
     const { draftJob } = await database();
     const draft = await draftJob();
