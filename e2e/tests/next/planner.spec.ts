@@ -97,6 +97,33 @@ test('the planner imports and decides orders, plans a job from a new lot, and re
   await expect(job.getByRole('button', { name: 'Solve again' })).toHaveCount(0);
 });
 
+test('a finished solve shows its run time, first layout and peak memory as a floor (#124)', async ({ page }) => {
+  const lotId = await intake(page);
+  await expect(page.locator(`select:has(option[value="${lotId}"])`)).toHaveCount(1);
+  const { panels, blanks } = await importAndApprove(page);
+  const job = await planAndRelease(page, lotId, panels, blanks);
+  // A real solve's numbers depend on the machine (the @live spec checks those): the job's response
+  // gets fixed ones, one solve measured in full and one whose peak went unmeasured.
+  const measured = { runSeconds: 31.254, firstLayoutSeconds: 0.053, memoryLimitMb: 1024, peakMemoryMb: 87 };
+  const unmeasured = { runSeconds: 120.004, memoryLimitMb: 2048 };
+  await page.route(/\/api\/v1\/planning\/cutting-jobs\/[0-9a-f-]{36}$/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { solves: Record<string, unknown>[] };
+    const [solve] = body.solves;
+    if (solve) {
+      body.solves = [
+        { ...solve, state: 'done', ...measured },
+        { ...solve, id: '00000000-0000-4000-8000-000000000124', state: 'failed', failure: 'the solver found no layout (time-limit)', ...unmeasured },
+      ];
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await job.getByRole('button', { name: 'Solve again' }).click();
+  const lines = job.getByTestId('solve-measurements');
+  await expect(lines).toHaveText(['ran 31.3 s · first layout at 0.05 s · peak memory ≥ 87 MB of 1024 MB', 'ran 120.0 s · memory limit 2048 MB']);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('the mid-production change: the revision, the exception and its work order revision, and the surplus', async ({ page }) => {
   test.setTimeout(60_000);
   const lotId = await intake(page);

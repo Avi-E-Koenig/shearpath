@@ -47,6 +47,13 @@ test('a live re-solve of the two-order demo job produces a solver candidate', { 
 
   const job = await get(`/planning/cutting-jobs/${cuttingJobId}`);
   expect(job.solves).toEqual([expect.objectContaining({ id: solveJobId, state: 'done', solverCommit: expect.stringMatching(/^[0-9a-f]{40}$/) })]);
+  // What the attempt measured (#124): the solver binary's own peak, sampled inside the worker's container.
+  const [solve] = job.solves as { runSeconds: number; firstLayoutSeconds: number; memoryLimitMb: number; peakMemoryMb: number }[];
+  expect(solve!.runSeconds).toBeGreaterThan(0);
+  expect(solve!.firstLayoutSeconds).toBeGreaterThanOrEqual(0);
+  expect(solve!.firstLayoutSeconds).toBeLessThanOrEqual(solve!.runSeconds);
+  expect(solve!.memoryLimitMb).toBeGreaterThan(0);
+  expect(solve!.peakMemoryMb).toBeGreaterThan(0);
   expect(job.candidates.map((candidate: { source: string; sheets: number }) => [candidate.source, candidate.sheets])).toEqual([
     ['precomputed', 2],
     ['solver', 2],

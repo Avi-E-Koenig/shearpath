@@ -18,6 +18,7 @@ import { jobQuery, jobsQuery, shortId } from '../plant';
 import { useAction } from '../shell/action';
 import { Refusal } from '../shell/Section';
 import { ListSkeleton } from '../shell/states';
+import { describeMeasurements } from './solve-measurements';
 
 export function JobDetail({ jobId }: { jobId: string }) {
   const queries = useQueryClient();
@@ -88,13 +89,21 @@ export function JobDetail({ jobId }: { jobId: string }) {
         Solves
       </Typography>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-        {current.solves.map((run) => (
-          <Typography component="li" variant="body2" key={run.id}>
-            {run.state}
-            {run.stopReason && ` (${run.stopReason})`}
-            {run.failure && ` — ${run.failure}`}
-          </Typography>
-        ))}
+        {current.solves.map((run) => {
+          const measured = describeMeasurements(run);
+          return (
+            <Typography component="li" variant="body2" key={run.id} data-solve={run.id}>
+              {run.state}
+              {run.stopReason && ` (${run.stopReason})`}
+              {run.failure && ` — ${run.failure}`}
+              {measured && (
+                <Typography component="span" variant="body2" color="text.secondary" data-testid="solve-measurements" sx={{ display: 'block' }}>
+                  {measured}
+                </Typography>
+              )}
+            </Typography>
+          );
+        })}
         {current.solves.length === 0 && (
           <Typography component="li" variant="body2" color="text.secondary">
             none yet
