@@ -101,7 +101,7 @@ export class PlanningController {
   @HttpCode(202)
   @IdempotentCommand()
   @ApiAcceptedResponse({ type: RequestSolveResponse })
-  @ApiProblems(404, 409, 422)
+  @ApiProblems(404, 409)
   @ZodSerializerDto(RequestSolveResponse)
   async solve(
     @Workspace() workspaceId: WorkspaceId,

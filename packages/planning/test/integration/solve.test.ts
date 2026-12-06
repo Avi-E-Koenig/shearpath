@@ -135,6 +135,8 @@ describe('what a solve may be asked of', () => {
     const ask = (settings: Parameters<typeof requestSolve>[1]['settings']) => contradicted.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: contradicted.cuttingJobId, settings }));
     expect(await refusalOf(ask({ stopMethod: 'fixed', minimumSeconds: 30 }))).toBe('solve-settings-conflict');
     expect(await refusalOf(ask({ minimumSeconds: 61, timeLimitSeconds: 60 }))).toBe('solve-settings-conflict');
+    // The demo job is small: its size class caps it at 120 s unless the planner sets a time limit.
+    expect(await refusalOf(ask({ minimumSeconds: 121 }))).toBe('solve-settings-conflict');
     const roomy = (settings: Parameters<typeof requestSolve>[1]['settings'], largestSolveMb: number) =>
       contradicted.run((tx) => requestSolve(tx, { largestSolveMb, cuttingJobId: contradicted.cuttingJobId, settings }));
     expect(await refusalOf(roomy({ memoryMb: 1025 }, 1024))).toBe('solve-memory-too-large');

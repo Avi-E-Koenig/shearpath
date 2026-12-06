@@ -80,3 +80,16 @@ describe('demo mode in prod (ADR 0022)', () => {
     expect(loadConfig().DEMO_MODE).toBe(false);
   });
 });
+
+describe("the solver workers' memory (#125)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('takes any size Compose reads, and refuses to start with one it wouldn’t', () => {
+    for (const size of ['2560m', '2g', '2gb', '1024MB', String(2 ** 31)]) {
+      vi.stubEnv('SOLVER_WORKER_MEMORY', size);
+      expect(loadConfig().SOLVER_WORKER_MEMORY).toBe(size);
+    }
+    vi.stubEnv('SOLVER_WORKER_MEMORY', 'lots');
+    expect(() => loadConfig()).toThrow(/SOLVER_WORKER_MEMORY/);
+  });
+});

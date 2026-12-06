@@ -1,3 +1,4 @@
+import { workerMemoryMb } from '@shearpath/planning';
 import { z } from 'zod';
 
 /**
@@ -41,7 +42,10 @@ const Config = z
     SHEARPATH_ENV: z.string().default('dev'),
     // The solver workers' container limit and solves at once, as Compose gives them the workers:
     // a solve asking for more memory than they leave one solve is refused (#125).
-    SOLVER_WORKER_MEMORY: z.string().default('2560m'),
+    SOLVER_WORKER_MEMORY: z
+      .string()
+      .default('2560m')
+      .refine((value) => workerMemoryMb(value) !== undefined, 'SOLVER_WORKER_MEMORY must look like 2560m, 2g or 2gb'),
     SOLVER_CONCURRENCY: z.coerce.number().int().positive().default(1),
     DB_NAME: z.string().optional(),
   })

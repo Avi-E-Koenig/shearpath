@@ -4,8 +4,8 @@ import type { Config } from '../config.ts';
 /**
  * The memory limit one solve runs under: what its request set, or the worker's default. More than
  * the container leaves one solve would risk an OOM kill of the worker and every solve it runs, so
- * such a solve is failed, not run. The api refuses those requests; this catches a job queued
- * before the workers' limit was lowered.
+ * such a solve is failed, not run, whichever set it. The api refuses such requests and the worker's
+ * config refuses such a default; this catches a job queued before the workers' limit was lowered.
  */
 export function solveMemory(
   settings: SolveSettings,
@@ -13,7 +13,7 @@ export function solveMemory(
 ): { readonly kind: 'ok'; readonly mb: number } | { readonly kind: 'too-large'; readonly reason: string } {
   const mb = settings.memoryMb ?? config.SOLVER_MEMORY_MB;
   const largest = largestSolveMb(config.SOLVER_WORKER_MEMORY, config.SOLVER_CONCURRENCY);
-  if (settings.memoryMb !== undefined && mb > largest) {
+  if (mb > largest) {
     return { kind: 'too-large', reason: `the solve asked for ${mb} MB of memory; the solver workers give one solve at most ${largest} MB` };
   }
   return { kind: 'ok', mb };
