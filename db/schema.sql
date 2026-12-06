@@ -534,6 +534,10 @@ CREATE TABLE planning.solve_job (
     failure text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
+    run_seconds numeric(9,3),
+    first_layout_seconds numeric(9,3),
+    memory_limit_mb integer,
+    peak_memory_mb integer,
     CONSTRAINT solve_job_attempts_check CHECK ((attempts >= 0)),
     CONSTRAINT solve_job_check CHECK ((attempts <= max_attempts)),
     CONSTRAINT solve_job_check1 CHECK (((state = 'running'::text) = (lease_expires_at IS NOT NULL))),
@@ -542,8 +546,12 @@ CREATE TABLE planning.solve_job (
     CONSTRAINT solve_job_check4 CHECK (((state = 'failed'::text) = (failure IS NOT NULL))),
     CONSTRAINT solve_job_check5 CHECK (((state = ANY (ARRAY['done'::text, 'failed'::text])) = (finished_at IS NOT NULL))),
     CONSTRAINT solve_job_failure_check CHECK (((length(failure) >= 1) AND (length(failure) <= 2000))),
+    CONSTRAINT solve_job_first_layout_seconds_check CHECK (((first_layout_seconds >= (0)::numeric) AND (first_layout_seconds <= run_seconds))),
     CONSTRAINT solve_job_instance_check CHECK ((jsonb_typeof(instance) = 'object'::text)),
     CONSTRAINT solve_job_max_attempts_check CHECK ((max_attempts > 0)),
+    CONSTRAINT solve_job_memory_limit_mb_check CHECK ((memory_limit_mb > 0)),
+    CONSTRAINT solve_job_peak_memory_mb_check CHECK ((peak_memory_mb >= 0)),
+    CONSTRAINT solve_job_run_seconds_check CHECK ((run_seconds >= (0)::numeric)),
     CONSTRAINT solve_job_settings_check CHECK ((jsonb_typeof(settings) = 'object'::text)),
     CONSTRAINT solve_job_solver_commit_check CHECK ((solver_commit ~ '^[0-9a-f]{40}$'::text)),
     CONSTRAINT solve_job_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text]))),
@@ -1516,6 +1524,14 @@ GRANT UPDATE(solver_commit) ON TABLE planning.solve_job TO shearpath_solver;
 GRANT UPDATE(failure) ON TABLE planning.solve_job TO shearpath_solver;
 
 GRANT UPDATE(finished_at) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(run_seconds) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(first_layout_seconds) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(memory_limit_mb) ON TABLE planning.solve_job TO shearpath_solver;
+
+GRANT UPDATE(peak_memory_mb) ON TABLE planning.solve_job TO shearpath_solver;
 
 GRANT SELECT ON TABLE planning.work_order_revision TO shearpath_readonly;
 GRANT SELECT,INSERT ON TABLE planning.work_order_revision TO shearpath_app;
