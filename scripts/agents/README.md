@@ -156,8 +156,10 @@ bash scripts/agents/agent-run.sh finish 1 [--give-up]           # record the PR 
 ```
 
 **`start <issue> <slot>`:**
-1. Refuses if the slot is running a worker, the issue isn't open, or it's labelled `agent:running`,
-   `needs-decision` or `agent:failed`.
+1. Checks everything before it changes anything: the files given, fleet's `--mcp-config` support,
+   and the slot and issue. It refuses if the slot is running a worker, the issue isn't open, or the
+   issue is labelled `agent:running`, `needs-decision` or `agent:failed`. A slot whose ticket is
+   waiting on a decision is refused too, unless `--force` gives it to the new ticket.
 2. A ticket labelled `migration` takes the migration lock first, or stays queued (exit 3) while
    another slot holds it.
 3. `slot.sh assign`: a new branch from origin/staging and a fresh, seeded database. The branch is
@@ -169,6 +171,10 @@ bash scripts/agents/agent-run.sh finish 1 [--give-up]           # record the PR 
 7. Records worker, session id, run and start time in the slot's state (`outcome: running`).
 
 `--dry-run` only prints the brief. `--extra-file` adds instructions to the brief.
+
+**A failed start or resume undoes itself:** it releases a lock it took (one held before is kept),
+removes `agent:running` or restores `needs-decision`, and marks the slot's state `failed`. Once fleet
+has started the worker, nothing is undone; a spawn output without a session id only warns.
 
 **Settings** (environment):
 
@@ -220,7 +226,8 @@ If the worker stops or idles out (about an hour) before an answer:
    on the issue.
 2. Once answered, `agent-run.sh resume <slot> --answer-file <file>` brings the slot up again on the
    same branch (fast-forwarded to the pushed one), swaps `needs-decision` for `agent:running`, and
-   spawns a new worker. Its brief carries the answer and says to continue from the branch's commits.
+   spawns a new worker. A ticket labelled `migration` takes the lock again first, or stays queued
+   (exit 3). Its brief carries the answer and says to continue from the branch's commits.
 
 ### Finishing
 
@@ -229,7 +236,11 @@ When the worker reports its PR, `agent-run.sh finish <slot>`:
 - records `outcome: pr` and the PR number, after the migration check;
 - removes `agent:running`.
 
-Without a PR it records `outcome: failed`. The failure policy (one retry with the failure attached,
+Without a PR, or with `--give-up`, it records `outcome: failed` and releases the migration lock if
+the slot holds it.
+
+`agent-run.sh stop <slot>` records `outcome: stopped`, which frees the slot for the next `start`;
+a slot with an open question keeps `outcome: needs-decision`, and its lock, for resume. The failure policy (one retry with the failure attached,
 then `--give-up`, which labels `agent:failed`) is the orchestrator's, in #230's playbook.
 
 ## Migration lock

@@ -70,7 +70,7 @@ case $command in
     die "the branch changes $(tr '\n' ' ' <<<"$changed")without the migration lock ($( [[ -s $owner ]] && cat "$owner" || echo free)): stop with needs-decision" 4
     ;;
   *)
-    sed -n '7,12s/^#   /usage: /p' "$0" >&2
+    sed -n '7,10s/^#   /usage: /p' "$0" >&2
     exit 2
     ;;
 esac

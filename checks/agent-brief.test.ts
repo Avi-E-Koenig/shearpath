@@ -17,8 +17,9 @@ const values: BriefValues = {
   proxyPort: 8430,
   nextPort: 8431,
   postgresPort: 5430,
-  tools: '/w/shearpath/scripts/agents',
-  root: '/w/shearpath',
+  tools: '/w/shearpath-229/scripts/agents',
+  root: '/w/shearpath-229',
+  main: '/w/shearpath',
   run: '/state/runs/s1-154',
   reportTo: 'orchestrator-shearpath',
 };
@@ -36,18 +37,19 @@ describe('the brief template', () => {
     expect(brief).toContain('`gh pr create --base staging`, with a Conventional Commits title');
     expect(brief).toContain('starts with "Closes #154"');
     expect(brief).toContain('Never merge. Never push to staging or main.');
-    expect(brief).toContain('Never touch another slot (shearpath-s*), the main checkout');
+    expect(brief).toContain('Never touch another slot (shearpath-s*), the main checkout (/w/shearpath) or the main stack (8420/8421/5420).');
+    expect(brief).toContain('defaults to 8420, the user');
   });
 
   it('keeps every stack command in the slot', () => {
-    expect(brief).toContain('`bash /w/shearpath/scripts/agents/slot.sh run 1 -- pnpm test:e2e`');
+    expect(brief).toContain('`bash /w/shearpath-229/scripts/agents/slot.sh run 1 -- pnpm test:e2e`');
     expect(brief).toContain('never run them bare');
     expect(brief).toContain('Of the MCP tools, use only Playwright (`mcp__playwright__*`), and only against your slot\'s ports. Never call any other connector');
   });
 
   it('has the migration lock, the check before the PR, and the decision protocol', () => {
-    expect(brief).toContain('claim the migration lock: `bash /w/shearpath/scripts/agents/migration.sh claim 1 154`');
-    expect(brief).toContain('run `bash /w/shearpath/scripts/agents/migration.sh check 1`');
+    expect(brief).toContain('claim the migration lock: `bash /w/shearpath-229/scripts/agents/migration.sh claim 1 154`');
+    expect(brief).toContain('run `bash /w/shearpath-229/scripts/agents/migration.sh check 1`');
     expect(brief).toContain('Write the question, the options and your recommendation to /state/runs/s1-154/question.md.');
     expect(brief).toContain('gh issue edit 154 --add-label needs-decision');
     expect(brief).toContain('Send the same question to orchestrator-shearpath with SendMessage, then end your turn and wait.');
@@ -83,6 +85,12 @@ describe('fillBrief', () => {
   it('refuses a section for a name it doesn’t know, and stray braces', () => {
     expect(() => fillBrief('{{#nope}}x{{/nope}}', values)).toThrow('no value for {{nope}}');
     expect(() => fillBrief('a {{issue} b', values)).toThrow('unmatched');
+  });
+
+  it('passes braces inside values through untouched (a Vue title, a GitHub Actions expression)', () => {
+    const brief = fillBrief(template, { ...values, title: 'fix: {{ count }} renders raw', answer: 'Use ${{ secrets.X }} and {{#parent}}.' });
+    expect(brief).toContain('working issue #154: fix: {{ count }} renders raw.');
+    expect(brief).toContain('Use ${{ secrets.X }} and {{#parent}}.');
   });
 
   it('shows {{#x}} when x is set and {{^x}} when it isn’t', () => {

@@ -5,6 +5,7 @@
 // set, and {{^name}}…{{/name}} for one shown when it isn't. An unknown or missing value is refused,
 // so a brief never goes out with a hole in it.
 import { readFileSync } from 'node:fs';
+import { MAIN_STACK } from './slots.ts';
 
 export type BriefValues = {
   worker: string;
@@ -21,6 +22,8 @@ export type BriefValues = {
   tools: string;
   /** The runner's own checkout, absolute. */
   root: string;
+  /** The main checkout (the user's), absolute: the worker must not touch it. */
+  main: string;
   /** This run's directory, outside the repo. */
   run: string;
   reportTo: string;
@@ -36,7 +39,8 @@ const OPTIONAL = new Set(['parent', 'migration', 'answer', 'extra']);
 const set = (value: unknown) => value !== undefined && value !== null && value !== false && value !== '';
 
 export function fillBrief(template: string, values: BriefValues): string {
-  const lookup = values as Record<string, unknown>;
+  // The main stack's ports come from slots.ts, never from the run.
+  const lookup: Record<string, unknown> = { ...values, mainPorts: MAIN_STACK.ports.join('/'), mainProxyPort: MAIN_STACK.ports[0] };
   const known = (name: string) => {
     if (!(name in lookup) && !OPTIONAL.has(name)) throw new Error(`brief: no value for {{${name}}}`);
   };
@@ -49,13 +53,14 @@ export function fillBrief(template: string, values: BriefValues): string {
     const show = kind === '#' ? set(lookup[name!]) : !set(lookup[name!]);
     text = text.slice(0, match.index) + (show ? body : '') + text.slice(match.index + whole.length);
   }
-  text = text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => {
+  // Stray braces are a template error; checked before any value goes in, since values (a title,
+  // an answer, a Vue snippet) may hold braces of their own. The one replace pass never rescans them.
+  if (/\{\{|\}\}/.test(text.replace(/\{\{\w+\}\}/g, ''))) throw new Error('brief: an unmatched {{ or }} is left in the template');
+  return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => {
     known(name);
     if (!set(lookup[name])) throw new Error(`brief: {{${name}}} is used outside a section but has no value`);
     return String(lookup[name]);
   });
-  if (/\{\{|\}\}/.test(text)) throw new Error('brief: an unmatched {{ or }} is left in the template');
-  return text;
 }
 
 if (import.meta.main) {

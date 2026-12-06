@@ -5,14 +5,15 @@
 // (set aside as slot-N.json.corrupt-<time>, never silently lost).
 //   node scripts/agents/state.ts get <slot>                      → the JSON, or nothing
 //   node scripts/agents/state.ts assign <slot> <issue> <branch>  → a new record for the slot
-//   node scripts/agents/state.ts set <slot> key=value…           → merge fields (numbers stay numbers)
+//   node scripts/agents/state.ts set <slot> key=value…           → merge fields; `key=` removes one
 //   node scripts/agents/state.ts clear <slot>                    → remove the slot's record
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { slotConfig } from './slots.ts';
 
-export type Outcome = 'running' | 'pr' | 'needs-decision' | 'failed';
+/** `stopped`: stopped by hand (agent-run.sh stop) with no open question; the slot is free to reuse. */
+export type Outcome = 'running' | 'pr' | 'needs-decision' | 'stopped' | 'failed';
 
 export type SlotState = {
   slot: number;
@@ -69,11 +70,12 @@ export function writeSlotState(dir: string, state: SlotState): void {
   renameSync(`${file}.tmp`, file);
 }
 
-/** Merges fields into the slot's existing state; there must be one. */
-export function updateSlotState(dir: string, slot: number, fields: Partial<Omit<SlotState, 'slot'>>): SlotState {
+/** Merges fields into the slot's existing state; there must be one. A field set to undefined is removed. */
+export function updateSlotState(dir: string, slot: number, fields: { [K in keyof Omit<SlotState, 'slot'>]?: SlotState[K] | undefined }): SlotState {
   const current = readSlotState(dir, slot);
   if (!current) throw new Error(`state: slot ${slot} has no record to update`);
-  const next = { ...current, ...fields, slot: current.slot };
+  const next = { ...current, ...fields, slot: current.slot } as SlotState;
+  for (const key of Object.keys(next) as (keyof SlotState)[]) if (next[key] === undefined) delete next[key];
   writeSlotState(dir, next);
   return next;
 }
@@ -82,14 +84,20 @@ export function clearSlotState(dir: string, slot: number): void {
   rmSync(fileOf(dir, slot), { force: true });
 }
 
-/** `key=value` arguments as fields: digits become numbers. */
-export function parseFields(pairs: readonly string[]): Record<string, string | number> {
+/** The fields that hold numbers; every other value stays a string, even all digits (a session id). */
+const NUMERIC = new Set(['issue', 'pr', 'pid']);
+
+/** `key=value` arguments as fields: issue, pr and pid become numbers; `key=` (empty) removes the key. */
+export function parseFields(pairs: readonly string[]): Record<string, string | number | undefined> {
   return Object.fromEntries(
     pairs.map((pair) => {
       const at = pair.indexOf('=');
       if (at < 1) throw new Error(`state: '${pair}' is not key=value`);
+      const key = pair.slice(0, at);
       const value = pair.slice(at + 1);
-      return [pair.slice(0, at), /^\d+$/.test(value) ? Number(value) : value];
+      if (value === '') return [key, undefined];
+      if (NUMERIC.has(key) && !/^\d+$/.test(value)) throw new Error(`state: ${key} is a number, not '${value}'`);
+      return [key, NUMERIC.has(key) ? Number(value) : value];
     }),
   );
 }
