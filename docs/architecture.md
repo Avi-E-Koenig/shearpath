@@ -171,7 +171,7 @@ sequenceDiagram
   - stop method (`auto`, `quiet` or `fixed`)
   - time budget, and the minimum run time for large jobs
   - interactive or background mode
-  - search extras: the unlimited-stages fallback and the sheet-mix re-solve
+  - search extras: the unlimited-stages fallback and the sheet-mix re-solve (not yet: each needs a model change first, #244)
   - memory: 1 GiB by default, 2 GiB for unlimited stages
 - **Cutting constraints** (stages, first-cut direction, kerf, trims) come from the cutting-profile revision, not from the request.
 - **Failure handling.** A lease expires if a worker dies, and the job requeues, with capped attempts. Each claim issues a new attempt token. Lease renewal and completion are conditional on the current token, so a worker that lost its lease can't renew it or save a result. A run that ends early keeps its best valid layout and records why it ended. Only "no valid layout" fails the job. No stock is touched at any point ([ADR 0005](adr/0005-solver-behind-validated-adapter.md)).
@@ -179,7 +179,7 @@ sequenceDiagram
 - **The solver commit** is pinned and recorded with every candidate ([Solver Version Pin](<../vault/concepts/Solver Version Pin.md>)).
 - **Release A's runner** (#34):
   - An idle worker polls the queue every `SOLVER_POLL_MS` (1 s) rather than waiting for `NOTIFY`.
-  - Memory is one worker-wide limit for now (`SOLVER_MEMORY_MB`, which PackingSolver enforces itself), not set per request; the container's `mem_limit` caps all its solves together.
+  - Each solve's memory limit, which PackingSolver enforces itself, is the request's `memoryMb` (256–2048) or the worker's `SOLVER_MEMORY_MB` (1024). The container's `mem_limit` (`SOLVER_WORKER_MEMORY`, 2560m by default: 2048 × `SOLVER_CONCURRENCY` 1 + 512 for Node) caps all its solves together. A `memoryMb` above (limit − 512) ÷ `SOLVER_CONCURRENCY` is refused (`422 solve-memory-too-large`), so one solve can't get the worker and its other solves OOM-killed; the api reads the same two settings, and a worker fails such a job rather than run it. Agent slots keep 1536m (1 GiB per solve).
   - The cap is the request's `timeLimitSeconds` if the planner set one, otherwise the job's size class (120, 300 or 900 s, Quiet-Period Stop). The worker kills the solver 15 s past the cap, or when the quiet-period rule says the search went quiet.
   - With `auto`, the request's `minimumSeconds` replaces the size class's minimum run, still shrunk to fit under the cap. `quiet` and `fixed` have no minimum run, so a `minimumSeconds` with them, or one longer than `timeLimitSeconds`, is refused (`422 solve-settings-conflict`).
   - A crash keeps the last certificate if it passes validation (stop reason `crashed`); after any stop but a quiet one or a clean exit, an invalid certificate may be half-written, so the attempt is retried instead of failing the job.

@@ -3,6 +3,7 @@ import { ApiAcceptedResponse, ApiCreatedResponse, ApiOkResponse, ApiTags } from 
 import {
   createCuttingJob,
   getCuttingJob,
+  largestSolveMb,
   listCuttingJobs,
   listCuttingProfiles,
   releaseCuttingJob,
@@ -12,6 +13,7 @@ import {
 import { type CommandTarget, type Database, DomainRefusal, inUnitOfWork, type WorkspaceId } from '@shearpath/platform';
 import { proposeWorkOrderRevision, releaseWorkOrderRevision } from '@shearpath/production';
 import { ZodSerializerDto } from 'nestjs-zod';
+import { loadConfig } from '../config.ts';
 import { DATABASE } from '../database.ts';
 import { runCommand, runQuery } from '../http/command.ts';
 import {
@@ -41,6 +43,8 @@ import { ActingActor, ANY_BUSINESS_ROLE, InWorkspace, Roles, Workspace } from '.
 @Controller('planning')
 export class PlanningController {
   private readonly logger = new Logger(PlanningController.name);
+  /** The most memory one solve may ask for, given the solver workers' container limit (#125). */
+  private readonly largestSolveMb = (({ SOLVER_WORKER_MEMORY, SOLVER_CONCURRENCY }) => largestSolveMb(SOLVER_WORKER_MEMORY, SOLVER_CONCURRENCY))(loadConfig());
 
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
@@ -97,7 +101,7 @@ export class PlanningController {
   @HttpCode(202)
   @IdempotentCommand()
   @ApiAcceptedResponse({ type: RequestSolveResponse })
-  @ApiProblems(404, 409)
+  @ApiProblems(404, 409, 422)
   @ZodSerializerDto(RequestSolveResponse)
   async solve(
     @Workspace() workspaceId: WorkspaceId,
@@ -105,7 +109,10 @@ export class PlanningController {
     @Param('id', ParseUUIDPipe) cuttingJobId: string,
     @Body() settings: RequestSolveRequest,
   ): Promise<RequestSolveResponse> {
-    const queued = await runCommand(this.db, workspaceId, target, { cuttingJobId, settings }, requestSolve);
+    // The idempotency hash covers the request alone; the workers' memory ceiling is config.
+    const queued = await runCommand(this.db, workspaceId, target, { cuttingJobId, settings }, (tx, command) =>
+      requestSolve(tx, { ...command, largestSolveMb: this.largestSolveMb }),
+    );
     return { cuttingJobId, state: 'queued', ...queued };
   }
 

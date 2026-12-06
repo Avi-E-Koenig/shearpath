@@ -346,6 +346,7 @@ export const SolveSettings = z.object({
   stopMethod: z.enum(['auto', 'quiet', 'fixed']),
   timeLimitSeconds: z.number().int().positive().optional(),
   minimumSeconds: z.number().int().nonnegative().optional(),
+  memoryMb: z.number().int().positive().optional(),
 });
 
 /** POST /planning/cutting-jobs/{id}/solve: queue a live re-solve of a draft job (ADR 0009, ADR 0010). */
@@ -355,6 +356,8 @@ export const RequestSolveRequest = z.object({
   timeLimitSeconds: z.number().int().min(1).max(3600).optional(),
   /** `auto` only: no quiet stop before this, in place of the job size's minimum run; at most the time limit. */
   minimumSeconds: z.number().int().min(0).max(3600).optional(),
+  /** The solve's memory limit; the worker's default (1 GiB) unless set, and refused above what the workers can give one solve. */
+  memoryMb: z.number().int().min(256).max(2048).optional(),
 });
 
 /** 202: the solve is queued; LayoutCandidateReady or SolveFailed follows. */

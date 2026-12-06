@@ -19,6 +19,8 @@ export interface SolveSettings {
    * run. It still shrinks to fit under the cap.
    */
   readonly minimumSeconds?: number;
+  /** The solver's own memory limit for this solve, if the planner set one; otherwise the worker's default. */
+  readonly memoryMb?: number;
 }
 
 export type SolveRequest = Partial<SolveSettings>;
@@ -30,6 +32,7 @@ export function solveSettings(request: SolveRequest): SolveSettings {
     stopMethod: request.stopMethod ?? 'auto',
     ...(request.timeLimitSeconds !== undefined && { timeLimitSeconds: request.timeLimitSeconds }),
     ...(request.minimumSeconds !== undefined && { minimumSeconds: request.minimumSeconds }),
+    ...(request.memoryMb !== undefined && { memoryMb: request.memoryMb }),
   };
 }
 
@@ -44,6 +47,22 @@ export function settingsConflict(settings: SolveSettings): string | undefined {
     return `the minimum run (${settings.minimumSeconds} s) is longer than the time limit (${settings.timeLimitSeconds} s)`;
   }
   return undefined;
+}
+
+/** What a solver worker's container keeps for Node itself, beside its solves. */
+export const WORKER_NODE_HEADROOM_MB = 512;
+
+/**
+ * The most memory one solve may ask for: what the worker container's limit (`SOLVER_WORKER_MEMORY`,
+ * Compose's `mem_limit`, such as `2560m`) leaves after Node's headroom, shared by its
+ * `SOLVER_CONCURRENCY` solves. A solve asking for more could get the container OOM-killed, and every
+ * solve it runs with it, so it is refused instead.
+ */
+export function largestSolveMb(workerMemory: string, concurrency: number): number {
+  const match = /^(\d+(?:\.\d+)?)([bkmg])?$/i.exec(workerMemory.trim());
+  if (!match) throw new Error(`SOLVER_WORKER_MEMORY must look like 2560m or 2g, not ${JSON.stringify(workerMemory)}`);
+  const perMb = { b: 1 / 1024 ** 2, k: 1 / 1024, m: 1, g: 1024 }[(match[2] ?? 'b').toLowerCase() as 'b' | 'k' | 'm' | 'g'];
+  return Math.max(0, Math.floor((Number(match[1]) * perMb - WORKER_NODE_HEADROOM_MB) / concurrency));
 }
 
 /** The job as the solver sees it, snapshotted when the solve is requested, with the profile's cuts. */

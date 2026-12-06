@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { failureText, settingsConflict, solveSettings } from '../src/domain/solve.ts';
+import { failureText, largestSolveMb, settingsConflict, solveSettings } from '../src/domain/solve.ts';
 
 describe('solve settings (Quiet-Period Stop)', () => {
   it('fills in the defaults, and leaves the cap to the job’s size unless the planner set one', () => {
@@ -14,6 +14,7 @@ describe('solve settings (Quiet-Period Stop)', () => {
       timeLimitSeconds: 30,
     });
     expect(solveSettings({ minimumSeconds: 0 })).toEqual({ mode: 'interactive', stopMethod: 'auto', minimumSeconds: 0 });
+    expect(solveSettings({ memoryMb: 2048 })).toEqual({ mode: 'interactive', stopMethod: 'auto', memoryMb: 2048 });
   });
 
   it('refuses a minimum run with no auto stop, or longer than the time limit', () => {
@@ -22,6 +23,21 @@ describe('solve settings (Quiet-Period Stop)', () => {
     expect(settingsConflict(solveSettings({ stopMethod: 'quiet', minimumSeconds: 10 }))).toMatch(/quiet has no minimum run/);
     expect(settingsConflict(solveSettings({ stopMethod: 'fixed', minimumSeconds: 0 }))).toMatch(/fixed has no minimum run/);
     expect(settingsConflict(solveSettings({ minimumSeconds: 121, timeLimitSeconds: 120 }))).toMatch(/longer than the time limit/);
+  });
+});
+
+describe('the most memory one solve may have', () => {
+  it('is the worker container’s limit less 512 MB for Node, shared by its concurrent solves', () => {
+    expect(largestSolveMb('2560m', 1)).toBe(2048);
+    expect(largestSolveMb('1536m', 1)).toBe(1024);
+    expect(largestSolveMb('2560M', 2)).toBe(1024);
+    expect(largestSolveMb('4g', 2)).toBe(1792);
+    expect(largestSolveMb(String(1536 * 1024 * 1024), 1)).toBe(1024);
+    expect(largestSolveMb('256m', 1)).toBe(0);
+  });
+
+  it('refuses a limit Compose wouldn’t read', () => {
+    expect(() => largestSolveMb('lots', 1)).toThrow(/SOLVER_WORKER_MEMORY/);
   });
 });
 

@@ -39,6 +39,10 @@ const Config = z
     DEMO_MODE: flag('false'),
     // The environment the command serves (ADR 0014), as Compose's SHEARPATH_ENV; its database is shearpath_<env>.
     SHEARPATH_ENV: z.string().default('dev'),
+    // The solver workers' container limit and solves at once, as Compose gives them the workers:
+    // a solve asking for more memory than they leave one solve is refused (#125).
+    SOLVER_WORKER_MEMORY: z.string().default('2560m'),
+    SOLVER_CONCURRENCY: z.coerce.number().int().positive().default(1),
     DB_NAME: z.string().optional(),
   })
   .superRefine((config, context) => {

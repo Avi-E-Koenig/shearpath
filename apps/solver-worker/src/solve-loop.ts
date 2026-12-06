@@ -12,6 +12,7 @@ import {
 import type { Database } from '@shearpath/platform';
 import { type Config, loadConfig } from './config.ts';
 import { DATABASE } from './database.ts';
+import { solveMemory } from './solver/memory.ts';
 import { runSolve, type SolverCommand } from './solver/runner.ts';
 
 /** The solver command and limits; tests swap the command for a wrapper around the solver image. */
@@ -98,11 +99,18 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
     }, renewEvery);
 
     try {
+      const memory = solveMemory(claimed.settings, this.config);
+      if (memory.kind === 'too-large') {
+        clearInterval(renewal);
+        const outcome = await failSolveJob(this.db, { ...claimed, failure: memory.reason });
+        this.logger.warn(`${job}: ${memory.reason}; ${outcome}`);
+        return;
+      }
       const result = await runSolve({
         instance: claimed.instance,
         settings: claimed.settings,
         command: this.solver.command,
-        memoryMb: this.config.SOLVER_MEMORY_MB,
+        memoryMb: memory.mb,
         signal: attempt.signal,
       });
       clearInterval(renewal);

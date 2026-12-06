@@ -58,7 +58,7 @@ async function solveDemoLive(profile: { readonly name: string; readonly kerfMm: 
     { orderItemId: blanks, route: 'cut' as const },
   ];
   const { cuttingJobId } = await run((tx) => createCuttingJob(tx, { cuttingProfileRevisionId, lotId, items }));
-  await run((tx) => requestSolve(tx, { cuttingJobId }));
+  await run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId }));
 
   const loop = new SolveLoop(await scratch.pool(db, 'shearpath_solver'), solver);
   loop.onApplicationBootstrap();
