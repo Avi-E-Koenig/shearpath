@@ -1,8 +1,12 @@
-import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { promisify } from 'node:util';
 import { connect, MissingMigrations, openDatabase, readRequiredMigrations, sql } from '@shearpath/platform';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   createScratchDatabase,
+  DBMATE_SESSION_LABEL,
   databaseConfig,
   dbmate,
   dbRoot,
@@ -17,7 +21,10 @@ import {
   reverseMigration,
   roundTrip,
   schemaCheck,
+  withDbmate,
 } from '../src/index.ts';
+
+const docker = async (...args: string[]) => (await promisify(execFile)('docker', args)).stdout.trim();
 
 const scratch: string[] = [];
 async function migratedScratch(): Promise<string> {
@@ -32,11 +39,16 @@ afterAll(async () => {
   await rm(`${dbRoot}.fixtures`, { recursive: true, force: true });
 });
 
-/** A copy of db/migrations plus extra files, under db/ so the dbmate container can see it. */
-async function fixtureDir(name: string, extra: Record<string, string>): Promise<string> {
+/**
+ * A copy of db/migrations plus extra files, under db/ so the dbmate container can see it. `upTo`
+ * keeps only the migrations up to that version, for a test that needs no more of them.
+ */
+async function fixtureDir(name: string, extra: Record<string, string>, { upTo = '' } = {}): Promise<string> {
   const dir = `${dbRoot}.fixtures/${name}/`;
   await mkdir(dir, { recursive: true });
-  for (const file of await readdir(migrationsDir)) await cp(`${migrationsDir}${file}`, `${dir}${file}`);
+  for (const file of await readdir(migrationsDir)) {
+    if (!upTo || file.slice(0, file.indexOf('_')) <= upTo) await cp(`${migrationsDir}${file}`, `${dir}${file}`);
+  }
   for (const [file, sql] of Object.entries(extra)) await writeFile(`${dir}${file}`, sql);
   return dir;
 }
@@ -50,11 +62,78 @@ describe('the round trip: apply, reverse, compare, apply again', () => {
   });
 
   it("fails when a reverse doesn't restore the schema", async () => {
-    const dir = await fixtureDir('broken-reverse', {
-      '29990101000000_broken_reverse.sql':
-        '-- migrate:up\nCREATE INDEX workspace_name ON platform.workspace (name);\n\n-- migrate:down\n-- forgot DROP INDEX\n',
-    });
+    // Only the migration that creates platform.workspace before it: the whole set is the test
+    // above's, and would double this one's time (#249). If that migration is renumbered or
+    // renamed, this says so rather than failing on a missing table.
+    const base = '20261015120000_platform_workspace.sql';
+    const baseSql = await readFile(`${migrationsDir}${base}`, 'utf8').catch(() => '');
+    expect(baseSql, `${base} must exist and create platform.workspace with a name column`).toMatch(
+      /CREATE TABLE platform\.workspace \([^;]*\bname\b/s,
+    );
+    const dir = await fixtureDir(
+      'broken-reverse',
+      {
+        '29990101000000_broken_reverse.sql':
+          '-- migrate:up\nCREATE INDEX workspace_name ON platform.workspace (name);\n\n-- migrate:down\n-- forgot DROP INDEX\n',
+      },
+      { upTo: base.slice(0, base.indexOf('_')) },
+    );
     await expect(roundTrip(dir)).rejects.toThrow(/29990101000000_broken_reverse\.sql.*did not restore the schema/s);
+  });
+});
+
+describe('withDbmate, the round trip\'s long-lived dbmate container (#249)', () => {
+  const owned = (owner: string) => docker('ps', '--all', '--filter', `label=${DBMATE_SESSION_LABEL}=${owner}`, '--format', '{{.ID}}');
+  const me = `${hostname()}:${process.pid}`;
+
+  it('labels its container with this process and removes it at the end', async () => {
+    const db = await createScratchDatabase();
+    scratch.push(db);
+    await withDbmate(db, async (dbmate) => {
+      await dbmate(['status']);
+      expect(await owned(me)).not.toBe('');
+    });
+    expect(await owned(me)).toBe('');
+  });
+
+  it("removes a container whose owner process is gone, but not another live process's", async () => {
+    // A pid that has exited: a child that ran and was waited for.
+    const { pid: dead } = await new Promise<{ pid: number }>((resolve) => {
+      const child = execFile('true');
+      child.on('exit', () => resolve({ pid: child.pid! }));
+    });
+    const start = (owner: string) =>
+      docker('run', '--detach', '--rm', '--label', `${DBMATE_SESSION_LABEL}=${owner}`, '--entrypoint', 'sleep', 'ghcr.io/amacneil/dbmate:2.36.0', '120');
+    const orphan = await start(`${hostname()}:${dead}`);
+    const live = await start(`${hostname()}:1`);
+    try {
+      const db = await createScratchDatabase();
+      scratch.push(db);
+      await withDbmate(db, async () => undefined);
+      expect(await owned(`${hostname()}:${dead}`)).toBe('');
+      expect(await owned(`${hostname()}:1`)).toBe(live.slice(0, 12));
+    } finally {
+      await docker('rm', '--force', orphan, live).catch(() => undefined);
+    }
+  });
+
+  it('exits once idle, and a later call says the container is gone, not that dbmate failed', async () => {
+    const db = await createScratchDatabase();
+    scratch.push(db);
+    await withDbmate(
+      db,
+      async (dbmate) => {
+        await dbmate(['status']);
+        // The watchdog checks every 5 s: past 2 s idle, it exits within ~7 s.
+        await new Promise((resolve) => setTimeout(resolve, 15_000));
+        expect(await owned(me)).toBe('');
+        const error = await dbmate(['status']).catch((caught: Error) => caught);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toMatch(/the dbmate container \S+ is gone .*so status did not run/s);
+        expect((error as Error).message).not.toMatch(/dbmate status failed/);
+      },
+      { idleSeconds: 2 },
+    );
   });
 });
 

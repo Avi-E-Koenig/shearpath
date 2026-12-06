@@ -1,6 +1,6 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { assertMigrated, connect, MissingMigrations, readRequiredMigrations } from '@shearpath/platform';
-import { createScratchDatabase, databaseConfig, dbmate, dropDatabase, dumpSchema, psql } from './docker.ts';
+import { createScratchDatabase, databaseConfig, dbmate, dropDatabase, dumpSchema, psql, withDbmate } from './docker.ts';
 import { dbRoot, migrationsDir, requiredFile, schemaFile } from './paths.ts';
 
 /** dbmate migration files in `dir`, oldest version first. */
@@ -39,16 +39,18 @@ export async function roundTrip(dir = migrationsDir): Promise<string[]> {
     // dbmate creates this table on its first run, as the migrator; creating it first, the same
     // way, keeps it out of the first diff.
     await psql(db, 'SET ROLE shearpath_migrator; CREATE TABLE public.schema_migrations (version varchar PRIMARY KEY)');
-    for (const file of files) {
-      // dbmate can't stop at a version, so each step sees only the migrations up to this one.
-      await cp(`${dir}${file}`, `${steps}${file}`);
-      const before = await dumpSchema(db);
-      await dbmate(db, ['up'], steps);
-      await dbmate(db, ['rollback'], steps);
-      const after = await dumpSchema(db);
-      if (after !== before) throw new Error(`${file}: its reverse did not restore the schema:\n${lineDiff(before, after)}`);
-      await dbmate(db, ['up'], steps);
-    }
+    await withDbmate(db, async (dbmate) => {
+      for (const file of files) {
+        // dbmate can't stop at a version, so each step sees only the migrations up to this one.
+        await cp(`${dir}${file}`, `${steps}${file}`);
+        const before = await dumpSchema(db);
+        await dbmate(['up'], steps);
+        await dbmate(['rollback'], steps);
+        const after = await dumpSchema(db);
+        if (after !== before) throw new Error(`${file}: its reverse did not restore the schema:\n${lineDiff(before, after)}`);
+        await dbmate(['up'], steps);
+      }
+    });
     return files.map((file) => file.slice(0, file.indexOf('_')));
   } finally {
     await rm(steps, { recursive: true, force: true });
