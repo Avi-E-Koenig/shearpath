@@ -1,18 +1,28 @@
 'use client';
 // Stock on hand by item and location (the Vue app's BalancesTable), live on `stock`: shared by the
-// warehouse's and the supervisor's views.
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
+// warehouse's and the supervisor's views. A grid (#253): by location, then item, until sorted.
+import type { GridColDef } from '@mui/x-data-grid';
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { useLive } from '../live/live';
-import { balancesQuery, codeOf, type Lot, locationsQuery, lotsQuery, shortId } from '../plant';
-import { Refusal, Scroll, Section } from '../shell/Section';
+import { balancesQuery, locationsQuery, lotsQuery } from '../plant';
+import { ListGrid } from '../shell/ListGrid';
+import { Refusal, Section } from '../shell/Section';
 import { EmptyState, ListSkeleton } from '../shell/states';
+import { type BalanceRow, balanceRows } from './rows';
 
-const sheetName = (lot: Lot) => `${lot.material} ${lot.thicknessMm} mm ${lot.widthMm}×${lot.lengthMm}`;
+const columns: GridColDef<BalanceRow>[] = [
+  { field: 'item', headerName: 'Item', flex: 2, minWidth: 200 },
+  { field: 'location', headerName: 'Location', flex: 1, minWidth: 130 },
+  {
+    field: 'quantity',
+    headerName: 'Quantity',
+    type: 'number',
+    flex: 1,
+    minWidth: 110,
+    valueFormatter: (quantity: number, row) => `${quantity} ${row.unit}`,
+  },
+];
 
 /** Stock on hand by item and location, live on `stock`. */
 export function BalancesSection() {
@@ -20,7 +30,7 @@ export function BalancesSection() {
   const lots = useQuery(lotsQuery);
   const locations = useQuery(locationsQuery);
   useLive(['stock'], [balancesQuery.queryKey, lotsQuery.queryKey]);
-  const lotOf = new Map((lots.data ?? []).map((lot) => [lot.stockItemId, lot]));
+  const rows = useMemo(() => balanceRows(balances.data ?? [], lots.data, locations.data), [balances.data, lots.data, locations.data]);
   return (
     <Section title="Balances">
       <Refusal message={balances.error?.message} />
@@ -30,34 +40,7 @@ export function BalancesSection() {
           What is on hand shows here by item and location, starting with an intake.
         </EmptyState>
       )}
-      {balances.data && balances.data.length > 0 && (
-        <Scroll>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Item</TableCell>
-                <TableCell>Location</TableCell>
-                <TableCell align="right">Quantity</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {balances.data.map((row) => {
-                const lot = lotOf.get(row.itemId);
-                const location = codeOf(locations.data, row.locationId);
-                return (
-                  <TableRow key={row.itemId + row.locationId} data-location={location}>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{lot ? sheetName(lot) : `parts ${shortId(row.itemId)}`}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{location}</TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      {row.quantity} {row.unit}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </Scroll>
-      )}
+      {balances.data && balances.data.length > 0 && <ListGrid name="Balances" rows={rows} columns={columns} />}
     </Section>
   );
 }

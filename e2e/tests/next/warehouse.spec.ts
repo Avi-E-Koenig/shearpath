@@ -3,6 +3,7 @@
 // planner's steps before an issue go through the api. The demo workspace is shared, so each test
 // finds its own lot, job and transfers by their ids.
 import { expect, type Page, test } from '@playwright/test';
+import { gridRows, searchGrid } from '../grids.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -95,13 +96,15 @@ test('the warehouse records an intake, issues a released job’s sheets to the g
   await expect(released).toContainText('reservation issued');
   await expect(released.getByRole('button', { name: 'Issue to guillotine' })).toHaveCount(0);
   const transfers = page.getByRole('region', { name: 'Transfers' });
-  const toGuillotine = transfers.locator('tr', { hasText: 'guillotine-in' }).filter({ hasText: '0 / 2' });
+  const toGuillotine = gridRows(transfers, 'guillotine-in', '0 / 2');
   await expect(toGuillotine.first()).toContainText('in transit');
-  const arrived = transfers.locator('tr', { hasText: 'guillotine-in' }).filter({ hasText: '2 / 2' });
+  const arrived = gridRows(transfers, 'guillotine-in', '2 / 2');
   const arrivedBefore = await arrived.count();
   await toGuillotine.first().getByRole('button', { name: 'Receive' }).click();
   await expect(arrived).toHaveCount(arrivedBefore + 1);
-  await expect(page.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-in"]').first()).toBeVisible();
+  const balances = page.getByRole('region', { name: 'Balances' });
+  await searchGrid(balances, 'guillotine-in');
+  await expect(gridRows(balances, 'guillotine-in').first()).toBeVisible();
 });
 
 test('the warehouse moves cut parts on with a two-sided transfer', async ({ page }) => {
@@ -143,7 +146,13 @@ test('the warehouse moves cut parts on with a two-sided transfer', async ({ page
 
   // The cut panels land at the guillotine's output live.
   const balances = page.getByRole('region', { name: 'Balances' });
-  await expect(balances.locator('tr[data-location="guillotine-out"]', { hasText: `parts ${panels.slice(0, 8)}` })).toContainText('8 pieces');
+  await searchGrid(balances, `parts ${panels.slice(0, 8)}`);
+  await expect(gridRows(balances, 'guillotine-out', `parts ${panels.slice(0, 8)}`)).toContainText('8 pieces');
+  // The user's own order: by location, last first (#253). It and the search stay through the live updates below.
+  const byLocation = balances.getByRole('columnheader', { name: 'Location' });
+  await byLocation.click();
+  await byLocation.click();
+  await expect(byLocation).toHaveAttribute('aria-sort', 'descending');
 
   // Choosing the stock fills in all of it; nothing moves without a destination.
   const moveForm = page.getByRole('group', { name: 'Move stock' });
@@ -156,10 +165,17 @@ test('the warehouse moves cut parts on with a two-sided transfer', async ({ page
   await dispatch.click();
 
   // Dispatched at once; received at folding, the parts are there.
-  const toFolding = page.getByRole('region', { name: 'Transfers' }).locator('tr', { hasText: 'folding-in' }).filter({ hasText: '0 / 8' });
+  const toFolding = gridRows(page.getByRole('region', { name: 'Transfers' }), 'folding-in', '0 / 8');
   await expect(toFolding.first()).toContainText('in transit');
   await toFolding.first().getByRole('button', { name: 'Receive' }).click();
-  await expect(balances.locator('tr[data-location="folding-in"]', { hasText: `parts ${panels.slice(0, 8)}` })).toContainText('8 pieces');
+  await expect(gridRows(balances, 'folding-in', `parts ${panels.slice(0, 8)}`)).toContainText('8 pieces');
+  await expect(balances.getByRole('searchbox')).toHaveValue(`parts ${panels.slice(0, 8)}`);
+  await expect(byLocation).toHaveAttribute('aria-sort', 'descending');
+  const shown = balances.getByRole('row').filter({ has: page.getByRole('gridcell') });
+  await expect(shown.filter({ hasNotText: `parts ${panels.slice(0, 8)}` })).toHaveCount(0);
+  const locations = await shown.evaluateAll((rows) => rows.map((row) => row.querySelectorAll('[role="gridcell"]')[1]?.textContent ?? ''));
+  expect(locations).toContain('folding-in');
+  expect(locations).toEqual([...locations].sort((a, b) => b.localeCompare(a)));
 });
 
 test('raw sheets leave the warehouse only by issue: a move is refused beside the form', async ({ page }) => {
