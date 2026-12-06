@@ -189,21 +189,35 @@ describe('throttling (#181)', () => {
   const client = () => `203.0.113.${++next}`;
   const attempt = (address: string, username: string, password: string) =>
     http().post('/api/v1/session/sign-in').set('X-Forwarded-For', address).send({ username, password });
+  /**
+   * Asserts a Retry-After is the time left in a `windowSeconds` refusal that began no earlier than
+   * `since` (Date.now() before the failure that started it): between the window less the seconds
+   * elapsed since, rounded up, and the whole window. Tied to the elapsed time, not to wall time, so
+   * a slow runner doesn't fail it (#240).
+   */
+  const expectTimeLeft = (retryAfter: string | undefined, windowSeconds: number, since: number) => {
+    const elapsed = Math.ceil((Date.now() - since) / 1000);
+    expect(retryAfter).toMatch(/^\d+$/);
+    expect(Number(retryAfter)).toBeGreaterThanOrEqual(windowSeconds - elapsed);
+    expect(Number(retryAfter)).toBeLessThanOrEqual(windowSeconds);
+  };
 
   it('answers 429 with Retry-After after 5 failures, even to the right password, and the same for an unknown username', async () => {
     const { username } = await person();
     const ghost = `ghost-${randomUUID().slice(0, 8)}`;
     const address = client();
+    let lastFailure = 0;
     for (let i = 0; i < 5; i++) {
+      lastFailure = Date.now();
       await attempt(address, username, WRONG).expect(401);
       await attempt(address, ghost, WRONG).expect(401);
     }
     const known = await attempt(address, username, PASSWORD).expect(429);
     const unknown = await attempt(address, ghost, PASSWORD).expect(429);
     expect(known.body).toEqual({ type: '/problems/sign-in-throttled', title: 'sign in throttled', status: 429, code: 'sign-in-throttled', detail: 'too many failed attempts; try again later' });
-    expect(known.headers['retry-after']).toMatch(/^(59|60)$/);
+    expectTimeLeft(known.headers['retry-after'], 60, lastFailure);
     expect(unknown.body).toEqual(known.body);
-    expect(unknown.headers['retry-after']).toMatch(/^(59|60)$/);
+    expectTimeLeft(unknown.headers['retry-after'], 60, lastFailure);
     expect(known.headers['set-cookie']).toBeUndefined();
   });
 
@@ -217,8 +231,9 @@ describe('throttling (#181)', () => {
   it('limits an address to 30 failures in 15 minutes, across usernames', async () => {
     const { username } = await person();
     const address = client();
+    const firstFailure = Date.now();
     for (let i = 0; i < 30; i++) await attempt(address, `guess-${i}-${randomUUID().slice(0, 8)}`, WRONG).expect(401);
-    expect((await attempt(address, username, PASSWORD).expect(429)).headers['retry-after']).toMatch(/^(899|900)$/);
+    expectTimeLeft((await attempt(address, username, PASSWORD).expect(429)).headers['retry-after'], 15 * 60, firstFailure);
     await attempt(client(), username, PASSWORD).expect(200);
   });
 
@@ -227,8 +242,12 @@ describe('throttling (#181)', () => {
     const token = await signedIn(username);
     const change = (currentPassword: string) =>
       http().post('/api/v1/session/password').set('Cookie', `${SESSION_COOKIE}=${token}`).set('X-Forwarded-For', client()).send({ currentPassword, newPassword: 'a brand new passphrase' });
-    for (let i = 0; i < 5; i++) expect((await change(WRONG).expect(403)).body.code).toBe('wrong-password');
-    expect((await change(PASSWORD).expect(429)).headers['retry-after']).toMatch(/^(59|60)$/);
+    let lastFailure = 0;
+    for (let i = 0; i < 5; i++) {
+      lastFailure = Date.now();
+      expect((await change(WRONG).expect(403)).body.code).toBe('wrong-password');
+    }
+    expectTimeLeft((await change(PASSWORD).expect(429)).headers['retry-after'], 60, lastFailure);
     await attempt(client(), username, PASSWORD).expect(429);
   });
 });
