@@ -49,7 +49,7 @@ What's modeled but not yet scheduled, and why, is in the [release map](<vault/Re
 
 ## Stack
 
-A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events` and the solver worker, raw SQL through node-postgres on PostgreSQL 18, Socket.IO for live updates, and Vue 3 for the web app, all behind nginx under one Docker Compose file. Hosting is deferred. The reasons are in the [architecture decisions](docs/adr/README.md), and how it fits together in [architecture.md](docs/architecture.md).
+A TypeScript monorepo (pnpm and Turborepo) on Node 24: NestJS for `api`, `events` and the solver worker, raw SQL through node-postgres on PostgreSQL 18, Socket.IO for live updates, and Next.js with MUI for the web app (a static export), all behind nginx under one Docker Compose file. Hosting is deferred. The reasons are in the [architecture decisions](docs/adr/README.md), and how it fits together in [architecture.md](docs/architecture.md).
 
 ## Run it
 
@@ -67,7 +67,7 @@ pnpm test:e2e:prod     # the @prod browser tests (sign-in, picker, throttling, A
 
 The browser tests live in `e2e/` and need the stack, so `pnpm check` only typechecks and lints them. Run `pnpm --filter @shearpath/e2e exec playwright install chromium` once to fetch the browser. They default to `http://127.0.0.1:8420`; set `E2E_BASE_URL` to point them elsewhere. A failed run leaves its report in `e2e/playwright-report/` (open it with `pnpm --filter @shearpath/e2e exec playwright show-report`).
 
-Migrations are applied by a person, one environment at a time ([runbook](docs/runbooks/migrations.md)). The stack listens on `localhost:8420` (`PROXY_PORT`): the web app at `/`, the API at `/api/v1`. `docker compose down` stops it. The layout is in [architecture.md §2](docs/architecture.md#2-code-structure): deployable services in `apps/`, one package per context and the shared kernel in `packages/`, and repository-wide checks (package boundaries, secret-shaped text) in `checks/`.
+Migrations are applied by a person, one environment at a time ([runbook](docs/runbooks/migrations.md)). The stack listens on `localhost:8420` (`PROXY_PORT`): the web app at `/`, the API at `/api/v1`. The web app is `apps/web-next` ([ADR 0023](docs/adr/0023-nextjs-mui-static-frontend.md)); `pnpm --filter @shearpath/web-next dev` runs it with hot reload on `localhost:3001`, forwarding `/api` and `/socket.io` to the stack. `docker compose down` stops it. The layout is in [architecture.md §2](docs/architecture.md#2-code-structure): deployable services in `apps/`, one package per context and the shared kernel in `packages/`, and repository-wide checks (package boundaries, secret-shaped text) in `checks/`.
 
 ## Working on this repo
 

@@ -32,7 +32,7 @@ export {
   type SolveAttempt,
   type SolveOutcome,
 } from './application/solve.ts';
-export { MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, type StopReason } from './domain/solve.ts';
+export { largestSolveMb, MAX_SOLVE_ATTEMPTS, sizeClass, workerMemoryMb, type SolveInstance, type SolveRequest, type SolveMetrics, type SolveSettings, type StopReason } from './domain/solve.ts';
 export { type Operation, ROUTES, type RouteName } from './domain/routes.ts';
 export { type Candidate, type CuttingProfile, type WorkOrder } from './infrastructure/planning-sql.ts';
 export { type SolveJob } from './infrastructure/solve-sql.ts';

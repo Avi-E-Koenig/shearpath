@@ -9,7 +9,7 @@
 
 ## Browser checks
 
-On any issue that changes what the browser shows (`apps/web`, or an API response the web app renders):
+On any issue that changes what the browser shows (`apps/web-next`, or an API response the web app renders):
 
 - Run the stack (`pnpm stack:smoke`) and open `http://127.0.0.1:8420` in a browser with the Playwright MCP tools while you work. Check the change in a screenshot and read the console for errors. The `playwright` server is in `.mcp.json` (headless Chromium, output in `e2e/mcp-output/`); if it reports its browser missing, run `npx @playwright/mcp@0.0.85 install-browser chrome-for-testing` once.
 - Add or update a Playwright test in `e2e/tests/` for the behavior, and run `pnpm test:e2e` against the stack.

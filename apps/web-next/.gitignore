@@ -1,0 +1,6 @@
+# Written by `pnpm generate` (from apps/api/openapi.json), `next typegen` and `next build`.
+src/api/schema.gen.ts
+next-env.d.ts
+.next/
+out/
+*.tsbuildinfo

@@ -20,8 +20,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend-tests:
-    name: Backend tests
+  # The backend suite runs as three parallel jobs (#241). The required check is the "Backend
+  # tests" job below: it waits for all three and passes only when each of them succeeded.
+  check:
+    name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -41,9 +43,32 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Install, then typecheck, lint, test and build every workspace package with Turborepo's
-      # capped concurrency (ADR 0016).
+      # capped concurrency (ADR 0016); web-next's API types are generated from openapi.json first.
       - name: pnpm check
         run: pnpm check
+
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable the pinned pnpm (packageManager in package.json)
+        run: corepack enable
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
 
       # Write .env with throwaway passwords for this run (ADR 0021: no stored secret is needed),
       # bootstrap the cluster's roles, then run the tests that need PostgreSQL: the migration
@@ -51,6 +76,33 @@ jobs:
       # database rules (ADR 0019, ADR 0020).
       - name: Integration tests
         run: pnpm test:integration
+
+      - name: Show the database's logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+  stack-e2e:
+    name: Stack and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable the pinned pnpm (packageManager in package.json)
+        run: corepack enable
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
 
       # Set up and migrate the dev database with the one documented command, build and start the
       # whole Compose stack, wait for every service to be healthy, and check the proxy's routes
@@ -67,6 +119,7 @@ jobs:
 
       # The @prod specs (#185, #186): api out of demo mode, with two administrators bootstrapped
       # for this run through `pnpm auth:bootstrap`'s own prompt and a password generated here.
+      # After the demo-mode tests, in the same job: it recreates api.
       - name: Prod-mode browser tests
         run: pnpm test:e2e:prod
 
@@ -84,6 +137,25 @@ jobs:
       - name: Show the stack's logs on failure
         if: failure()
         run: docker compose logs --no-color --tail 200
+
+  # The required check (the "Require backend tests" ruleset matches this name). `if: always()`
+  # matters: without it a failed or cancelled job above skips this one, and GitHub counts a
+  # skipped required check as passed (#241, checked on a scratch repo).
+  backend-tests:
+    name: Backend tests
+    needs: [check, integration, stack-e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          CHECK: ${{ needs.check.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          STACK_E2E: ${{ needs.stack-e2e.result }}
+        run: |
+          echo "check=$CHECK integration=$INTEGRATION stack-e2e=$STACK_E2E"
+          [ "$CHECK" = success ] && [ "$INTEGRATION" = success ] && [ "$STACK_E2E" = success ]
 
   # #34: "a separate smoke test runs one live solve". The pinned PackingSolver, through the worker
   # against scratch databases and through the whole stack. Not in the required rulesets, so a

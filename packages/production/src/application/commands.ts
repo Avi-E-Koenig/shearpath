@@ -4,7 +4,7 @@ import { getLot, getReservation } from '@shearpath/inventory';
 import { getCuttingJob } from '@shearpath/planning';
 import { refuse, recordEvent, type WorkspaceTx } from '@shearpath/platform';
 import { balances, createStockItem, findLocation, findTransfer, type LocationType, post } from '@shearpath/stock-ledger';
-import { cutReportMismatches, type CutPlan } from '../domain/cut-report.ts';
+import { cutPlan, cutReportMismatches } from '../domain/cut-report.ts';
 import {
   insertLineage,
   insertPartGroup,
@@ -72,11 +72,7 @@ export async function reportCut(tx: WorkspaceTx, command: ReportCut): Promise<Cu
       : refuse(409, 'cutting-job-not-reserved', 'the cutting job has no reserved sheets to cut yet');
   if (await selectCutRun(tx, job.id)) refuse(409, 'cutting-job-already-cut', 'the cut of this cutting job was already reported');
   const candidate = job.candidates.find((found) => found.id === job.releasedCandidateId)!;
-  const plan: CutPlan = {
-    sheets: candidate.layout.sheets.length,
-    workOrders: job.workOrders.map(({ workOrderId, quantity }) => ({ workOrderId, quantity })),
-    scrapStrips: candidate.layout.sheets.flatMap((sheet) => sheet.waste.map(({ widthMm, lengthMm }) => ({ widthMm, lengthMm }))),
-  };
+  const plan = cutPlan(candidate.layout.sheets, job.workOrders);
   const mismatches = cutReportMismatches(plan, command);
   if (mismatches.length > 0) {
     refuse(422, 'report-does-not-match-plan', `the report differs from the released layout: ${mismatches.join('; ')}`);

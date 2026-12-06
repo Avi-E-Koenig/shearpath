@@ -6,6 +6,9 @@
 # `pnpm auth:bootstrap` (one password, generated for this run and typed at its prompt, never stored),
 # runs the specs with them, and puts api back as .env has it. Each run's workspaces and accounts
 # are new and stay in the dev database: they are test data.
+# That test api also allows far more sign-in failures from one address than the default 30 in 15
+# minutes (#225): every run adds about 15 from the browser's address, so runs close together would
+# refuse each other. The per-username limit (5), which the throttle specs check, stays as it is.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,7 +19,7 @@ password=$(node -e "console.log(require('node:crypto').randomBytes(24).toString(
 
 restore() { docker compose up --detach --force-recreate --wait api >/dev/null 2>&1 || echo "api did not come back: run docker compose up -d api" >&2; }
 trap restore EXIT
-DEMO_MODE=false docker compose up --detach --force-recreate --wait api
+DEMO_MODE=false SIGN_IN_ADDRESS_FAILURES=100000 docker compose up --detach --force-recreate --wait api
 
 bootstrap() {
   TERMINAL_ANSWER="$password" python3 e2e/scripts/with-terminal.py \

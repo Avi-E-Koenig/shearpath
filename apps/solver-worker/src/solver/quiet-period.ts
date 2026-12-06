@@ -1,4 +1,4 @@
-import type { SolveSettings } from '@shearpath/planning';
+import { sizeClass, type SolveSettings } from '@shearpath/planning';
 
 // The quiet-period stop (vault: Quiet-Period Stop): once a layout exists, stop when nothing better
 // has come for max(W, k × t_last), t_last being when the last improvement came. Before the first
@@ -18,21 +18,14 @@ export interface StopPlan {
   readonly quiet: boolean;
 }
 
-/** The vault's table: small (≤ 5 expected sheets), medium (6–50) and large jobs. */
-function bySize(expectedSheets: number) {
-  if (expectedSheets <= 5) return { windowSeconds: 30, minimumSeconds: 0, capSeconds: 120 };
-  if (expectedSheets <= 50) return { windowSeconds: 60, minimumSeconds: 0, capSeconds: 300 };
-  return { windowSeconds: 60, minimumSeconds: 300, capSeconds: 900 };
-}
-
 /**
- * The plan for a job of this size under these settings. A cap the planner set wins over the
- * table's, and the minimum run shrinks to fit under it.
+ * The plan for a job of this size under these settings. A cap or minimum run the planner set wins
+ * over the table's, and the minimum run shrinks to fit under the cap.
  */
 export function stopPlan(expectedSheets: number, settings: SolveSettings): StopPlan {
-  const size = bySize(expectedSheets);
+  const size = sizeClass(expectedSheets);
   const capSeconds = settings.timeLimitSeconds ?? size.capSeconds;
-  const minimumSeconds = settings.stopMethod === 'auto' ? Math.min(size.minimumSeconds, capSeconds) : 0;
+  const minimumSeconds = settings.stopMethod === 'auto' ? Math.min(settings.minimumSeconds ?? size.minimumSeconds, capSeconds) : 0;
   return { windowSeconds: size.windowSeconds, factor: 1, minimumSeconds, capSeconds, quiet: settings.stopMethod !== 'fixed' };
 }
 

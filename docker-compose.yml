@@ -32,16 +32,17 @@ services:
         condition: service_healthy
       web:
         condition: service_healthy
-    # Both routes, so a healthy proxy also proves it reaches web and api.
+    # Every route, so a healthy proxy also proves it reaches web and api.
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ && curl -fsS -o /dev/null http://127.0.0.1/api/v1/health"]
     restart: unless-stopped
 
+  # The web app: apps/web-next's Next.js static export, served by nginx (ADR 0023).
   web:
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: apps/web-next/Dockerfile
     healthcheck:
       <<: *health
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
@@ -66,6 +67,10 @@ services:
       SESSION_MAX_AGE_HOURS:
       SESSION_IDLE_MINUTES:
       LIVE_SESSION_CHECK_SECONDS:
+      # The solver workers' container limit and solves at once, the same values the solver-worker
+      # gets: a solve asking for more memory than they leave one solve is refused with 422 (#125).
+      SOLVER_WORKER_MEMORY: ${SOLVER_WORKER_MEMORY:-2560m}
+      SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
       # Sign-in throttling (#181). Only nginx reaches the api: one trusted hop, config.ts's default.
       SIGN_IN_WINDOW_MINUTES:
       SIGN_IN_ACCOUNT_FAILURES:
@@ -109,14 +114,17 @@ services:
       HEALTH_PORT: 8081
       SOLVER_CONCURRENCY: ${SOLVER_CONCURRENCY:-1}
       SOLVER_MEMORY_MB: ${SOLVER_MEMORY_MB:-1024}
+      SOLVER_WORKER_MEMORY: ${SOLVER_WORKER_MEMORY:-2560m}
       SOLVER_POLL_MS: ${SOLVER_POLL_MS:-1000}
       SOLVER_LEASE_SECONDS: ${SOLVER_LEASE_SECONDS:-30}
       DB_USER: shearpath_solver
       DB_PASSWORD: ${SOLVER_DB_PASSWORD:?}
     depends_on: *needs-postgres
-    # The container's limit caps all its solves together (ADR 0010): each solve's own limit times
-    # SOLVER_CONCURRENCY, plus room for Node.
-    mem_limit: ${SOLVER_WORKER_MEMORY:-1536m}
+    # The container's limit caps all its solves together (ADR 0010): the largest solve a request
+    # may ask for (memoryMb, up to 2048) times SOLVER_CONCURRENCY, plus 512 MB for Node. The api
+    # refuses (422 solve-memory-too-large) a memoryMb above (limit − 512) ÷ SOLVER_CONCURRENCY,
+    # so one solve can't OOM-kill the worker and the others' leases. Raise it with concurrency.
+    mem_limit: ${SOLVER_WORKER_MEMORY:-2560m}
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
