@@ -1,7 +1,7 @@
 // Sign-in throttling in prod mode (#181): after 5 failures for a username, the sign-in page says
 // in plain words that there were too many attempts, alike for a username nobody has. Needs no
 // account: it signs in as a new, unknown username each run. Run by `pnpm test:e2e:prod`.
-// Each run adds 5 failures to the browser's address, of the 30 it may have in 15 minutes.
+// The address limit doesn't apply here: `pnpm test:e2e:prod` raises it for its api (#225).
 import { expect, test } from '@playwright/test';
 import { appAlert } from './alerts.ts';
 
