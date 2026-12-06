@@ -1,7 +1,7 @@
 'use client';
 // Every open or claimed task, for every role (release B), with how long it has waited: so the
 // supervisor sees who owns each one and whether it's stuck. Nothing escalates. Live on
-// `coordination`; the waiting times tick on their own.
+// `coordination`; the waiting times tick on their own. On a phone, each task is a card (#254).
 import Chip from '@mui/material/Chip';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, data } from '../api/client';
 import { useLive } from '../live/live';
+import { CardList, FieldCard, usePhone } from '../shell/CardList';
 import { Refusal, Scroll, Section } from '../shell/Section';
 import { EmptyState, ListSkeleton } from '../shell/states';
 
@@ -36,10 +37,15 @@ function useNow() {
   return now;
 }
 
+/** Who owns a task: its claimer, or nobody yet. */
+const owner = (task: { claimedBy?: { name: string } | null }) =>
+  task.claimedBy ? `${task.claimedBy.name} (claimed)` : <Chip label="unclaimed" color="warning" variant="outlined" />;
+
 export function OpenTasks() {
   const tasks = useQuery(openTasksQuery);
   useLive(['coordination'], [openTasksQuery.queryKey]);
   const now = useNow();
+  const phone = usePhone();
   return (
     <Section title="Open tasks">
       <Refusal message={tasks.error?.message} />
@@ -49,7 +55,25 @@ export function OpenTasks() {
           Tasks every role still has to deal with show here, with who owns each and how long it has waited.
         </EmptyState>
       )}
-      {tasks.data && tasks.data.length > 0 && (
+      {/* No actions: a task is claimed by its own role's person, in their inbox. */}
+      {tasks.data && tasks.data.length > 0 && phone && (
+        <CardList name="Open tasks">
+          {tasks.data.map((task) => (
+            <FieldCard
+              key={task.id}
+              data-kind={task.kind}
+              data-state={task.state}
+              fields={[
+                ['Task', task.title],
+                ['For', task.role],
+                ['Owner', owner(task)],
+                ['Waiting', waited(task.createdAt, now)],
+              ]}
+            />
+          ))}
+        </CardList>
+      )}
+      {tasks.data && tasks.data.length > 0 && !phone && (
         <Scroll>
           <Table sx={{ minWidth: 440 }}>
             <TableHead>
@@ -65,13 +89,7 @@ export function OpenTasks() {
                 <TableRow key={task.id} data-kind={task.kind} data-state={task.state}>
                   <TableCell>{task.title}</TableCell>
                   <TableCell>{task.role}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    {task.claimedBy ? (
-                      `${task.claimedBy.name} (claimed)`
-                    ) : (
-                      <Chip label="unclaimed" color="warning" variant="outlined" />
-                    )}
-                  </TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{owner(task)}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {waited(task.createdAt, now)}
                   </TableCell>
