@@ -99,6 +99,19 @@ export type SolveInstance = SolverInstance;
  */
 export type StopReason = 'finished' | 'quiet-period' | 'time-limit' | 'memory-limit' | 'crashed';
 
+/**
+ * What one attempt measured (#124), on the worker's clock: how long the solver ran, when it wrote
+ * its first layout, the memory limit it ran under, and its peak resident memory. The peak is a floor
+ * (sampled from the kernel's high-water mark while it ran), and unknown when the solver ran under a
+ * wrapper or was never sampled. The attempt that ends a job stores them on it.
+ */
+export interface SolveMetrics {
+  readonly runSeconds: number;
+  readonly firstLayoutSeconds?: number;
+  readonly memoryLimitMb: number;
+  readonly peakMemoryMb?: number;
+}
+
 /** A solve's failure as stored and announced: the same text in both, within the column's limit. */
 export const failureText = (failure: string) => (failure.length <= 2000 ? failure : `${failure.slice(0, 1999)}…`);
 

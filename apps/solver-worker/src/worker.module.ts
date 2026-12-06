@@ -41,7 +41,7 @@ export class WorkerHealth implements OnApplicationBootstrap, OnApplicationShutdo
 function installedSolver(): SolverSetup {
   const config = loadConfig();
   if (!config.SOLVER_COMMIT) throw new Error('SOLVER_COMMIT is not set: the worker records it with every candidate');
-  return { command: (args) => ({ file: SOLVER_BINARY, args }), commit: config.SOLVER_COMMIT };
+  return { command: (args) => ({ file: SOLVER_BINARY, args, isSolver: true }), commit: config.SOLVER_COMMIT };
 }
 
 /** The solver worker: claims solve jobs and runs each as a PackingSolver child process (ADR 0010). */
