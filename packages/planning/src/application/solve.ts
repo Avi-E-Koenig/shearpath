@@ -4,7 +4,7 @@ import { getLot } from '@shearpath/inventory';
 import { itemsForPlanning } from '@shearpath/ordering';
 import { type Database, refuse, inUnitOfWork, recordEvent, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from '@shearpath/platform';
 import { type Certificate, CertificateFormatError, expectedSheets, inSolverUnits, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
-import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, settingsConflict, sizeClass, solveSettings, type StopReason } from '../domain/solve.ts';
+import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveMetrics, type SolveRequest, type SolveSettings, settingsConflict, sizeClass, solveSettings, type StopReason } from '../domain/solve.ts';
 import { insertCandidate, selectCuttingJob, selectCuttingProfile, selectWorkOrders } from '../infrastructure/planning-sql.ts';
 import {
   extendLease,
@@ -191,13 +191,13 @@ export type SolveOutcome =
  */
 export async function completeSolveJob(
   db: Database,
-  attempt: SolveAttempt & { readonly certificateCsv: string; readonly solverCommit: string; readonly stopReason: StopReason },
+  attempt: SolveAttempt & { readonly certificateCsv: string; readonly solverCommit: string; readonly stopReason: StopReason; readonly metrics?: SolveMetrics },
 ): Promise<SolveOutcome> {
   return inUnitOfWork(db, attempt.workspaceId, async (tx) => {
     const held = await lockHeld(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, attemptToken: attempt.attemptToken });
     if (!held) return { outcome: 'superseded' } as const;
     const fail = async (failure: string) => {
-      await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure });
+      await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure, metrics: attempt.metrics });
       await recordEvent(tx, event('SolveFailed', 1, { cuttingJobId: held.cuttingJobId, solveJobId: attempt.solveJobId, failure }));
     };
     if (!(await isDraft(tx, held.cuttingJobId))) {
@@ -223,7 +223,7 @@ export async function completeSolveJob(
       certificate,
       layout,
     });
-    await markDone(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, candidateId, stopReason: attempt.stopReason, solverCommit: attempt.solverCommit });
+    await markDone(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, candidateId, stopReason: attempt.stopReason, solverCommit: attempt.solverCommit, metrics: attempt.metrics });
     const sheets = layout.sheets.length;
     await recordEvent(tx, event('LayoutCandidateReady', 1, { cuttingJobId: held.cuttingJobId, candidateId, source: 'solver', sheets }));
     return { outcome: 'saved', candidateId, sheets } as const;
@@ -247,12 +247,15 @@ export async function releaseSolveAttempt(db: Database, attempt: SolveAttempt): 
  * Ends the job without a layout, when the attempt ran as asked and found none: another attempt
  * would only repeat it.
  */
-export async function failSolveJob(db: Database, attempt: SolveAttempt & { readonly failure: string }): Promise<'failed' | 'superseded'> {
+export async function failSolveJob(
+  db: Database,
+  attempt: SolveAttempt & { readonly failure: string; readonly metrics?: SolveMetrics },
+): Promise<'failed' | 'superseded'> {
   return inUnitOfWork(db, attempt.workspaceId, async (tx) => {
     const held = await lockHeld(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, attemptToken: attempt.attemptToken });
     if (!held) return 'superseded';
     const failure = failureText(attempt.failure);
-    await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure });
+    await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure, metrics: attempt.metrics });
     await recordEvent(tx, event('SolveFailed', 1, { cuttingJobId: held.cuttingJobId, solveJobId: attempt.solveJobId, failure }));
     return 'failed';
   });
@@ -264,7 +267,7 @@ export async function failSolveJob(db: Database, attempt: SolveAttempt & { reado
  */
 export async function abandonSolveAttempt(
   db: Database,
-  attempt: SolveAttempt & { readonly reason: string },
+  attempt: SolveAttempt & { readonly reason: string; readonly metrics?: SolveMetrics },
 ): Promise<'requeued' | 'failed' | 'superseded'> {
   return inUnitOfWork(db, attempt.workspaceId, async (tx) => {
     const held = await lockHeld(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, attemptToken: attempt.attemptToken });
@@ -274,7 +277,7 @@ export async function abandonSolveAttempt(
       return 'requeued';
     }
     const failure = failureText(`${exhausted(held.attempts)}: the last ended with ${attempt.reason}`);
-    await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure });
+    await markFailed(tx, { workspaceId: attempt.workspaceId, id: attempt.solveJobId, failure, metrics: attempt.metrics });
     await recordEvent(tx, event('SolveFailed', 1, { cuttingJobId: held.cuttingJobId, solveJobId: attempt.solveJobId, failure }));
     return 'failed';
   });

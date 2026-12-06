@@ -217,12 +217,13 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     expect(claimed.instance.items.map((item) => item.id)).toEqual([first.panels, first.blanks]);
     expect(await renewSolveLease(solver, { ...claimed, ...lease })).toBe(true);
 
-    const outcome = await completeSolveJob(solver, { ...claimed, certificateCsv: demoCertificate, solverCommit, stopReason: 'quiet-period' });
+    const metrics = { runSeconds: 31.25, firstLayoutSeconds: 0.053, memoryLimitMb: 1024, peakMemoryMb: 87 };
+    const outcome = await completeSolveJob(solver, { ...claimed, certificateCsv: demoCertificate, solverCommit, stopReason: 'quiet-period', metrics });
     expect(outcome).toEqual({ outcome: 'saved', candidateId: expect.any(String), sheets: 2 });
     const job = await first.run((tx) => getCuttingJob(tx, first.cuttingJobId));
     expect(job.candidates.map((candidate) => candidate.source)).toEqual(['precomputed', 'solver']);
     expect(job.solves).toEqual([
-      expect.objectContaining({ id: solveJobId, state: 'done', attempts: 1, stopReason: 'quiet-period', solverCommit, finishedAt: expect.any(String) }),
+      expect.objectContaining({ id: solveJobId, state: 'done', attempts: 1, stopReason: 'quiet-period', solverCommit, finishedAt: expect.any(String), ...metrics }),
     ]);
     expect(job.solves[0]!.candidateId).toBe((outcome as { candidateId: string }).candidateId);
     expect(await events(first.workspace, 'LayoutCandidateReady')).toEqual([
@@ -275,17 +276,20 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const draft = await draftJob();
     const { solveJobId } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
 
+    const measured = (attempt: number) => ({ runSeconds: attempt, memoryLimitMb: 512, peakMemoryMb: 100 * attempt });
     for (let attempt = 1; attempt < MAX_SOLVE_ATTEMPTS; attempt++) {
       const claimed = (await claimSolveJob(solver, lease))!;
       expect(claimed.attempt).toBe(attempt);
-      expect(await abandonSolveAttempt(solver, { ...claimed, reason: 'exit code 139' })).toBe('requeued');
+      expect(await abandonSolveAttempt(solver, { ...claimed, reason: 'exit code 139', metrics: measured(attempt) })).toBe('requeued');
+      // A retried attempt's measurements go to the worker's log; the job keeps none until it ends.
+      expect((await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId))).solves[0]!.runSeconds).toBeUndefined();
     }
     const last = (await claimSolveJob(solver, lease))!;
-    expect(await abandonSolveAttempt(solver, { ...last, reason: 'exit code 139' })).toBe('failed');
+    expect(await abandonSolveAttempt(solver, { ...last, reason: 'exit code 139', metrics: measured(MAX_SOLVE_ATTEMPTS) })).toBe('failed');
     const failure = `no result after ${MAX_SOLVE_ATTEMPTS} attempts: the last ended with exit code 139`;
-    expect((await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId))).solves).toEqual([
-      expect.objectContaining({ state: 'failed', attempts: MAX_SOLVE_ATTEMPTS, failure }),
-    ]);
+    const [failed] = (await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId))).solves;
+    expect(failed).toEqual(expect.objectContaining({ state: 'failed', attempts: MAX_SOLVE_ATTEMPTS, failure, ...measured(MAX_SOLVE_ATTEMPTS) }));
+    expect(failed!.firstLayoutSeconds).toBeUndefined();
     expect(await events(draft.workspace, 'SolveFailed')).toEqual([{ cuttingJobId: draft.cuttingJobId, solveJobId, failure }]);
     expect(await claimSolveJob(solver, lease)).toBeUndefined();
     // A failed solve no longer blocks a new one.
@@ -326,7 +330,10 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const { solveJobId } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     const claimed = (await claimSolveJob(solver, lease))!;
     const failure = 'the solver found no layout (time-limit)';
-    expect(await failSolveJob(solver, { ...claimed, failure })).toBe('failed');
+    const metrics = { runSeconds: 120.004, memoryLimitMb: 2048 };
+    expect(await failSolveJob(solver, { ...claimed, failure, metrics })).toBe('failed');
+    expect((await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId))).solves).toEqual([expect.objectContaining({ state: 'failed', ...metrics })]);
+    expect((await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId))).solves[0]!.peakMemoryMb).toBeUndefined();
     expect(await failSolveJob(solver, { ...claimed, failure })).toBe('superseded');
     expect(await events(draft.workspace, 'SolveFailed')).toEqual([{ cuttingJobId: draft.cuttingJobId, solveJobId, failure }]);
   });

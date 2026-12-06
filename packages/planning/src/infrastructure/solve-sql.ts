@@ -1,7 +1,7 @@
 import * as contracts from '@shearpath/contracts';
 import { json, sql, Timestamp, type Transaction, type WorkspaceTx } from '@shearpath/platform';
 import { z } from 'zod';
-import type { SolveInstance, SolveSettings, StopReason } from '../domain/solve.ts';
+import type { SolveInstance, SolveMetrics, SolveSettings, StopReason } from '../domain/solve.ts';
 
 // The solve queue's SQL (ADR 0010). Requests and reads run in a workspace's unit of work as
 // shearpath_app; claiming and settling run as shearpath_solver, whose policy shows it every
@@ -50,6 +50,10 @@ const SolveJobRow = z.object({
   failure: absentIfNull(z.string()),
   createdAt: Timestamp,
   finishedAt: absentIfNull(Timestamp),
+  runSeconds: absentIfNull(z.coerce.number()),
+  firstLayoutSeconds: absentIfNull(z.coerce.number()),
+  memoryLimitMb: absentIfNull(z.number().int()),
+  peakMemoryMb: absentIfNull(z.number().int()),
 });
 export type SolveJob = z.infer<typeof SolveJobRow>;
 
@@ -57,7 +61,9 @@ export type SolveJob = z.infer<typeof SolveJobRow>;
 export async function selectSolveJobs(tx: WorkspaceTx, cuttingJobId: string): Promise<SolveJob[]> {
   const rows = await tx.query(sql`
     select id, state, attempts, settings, candidate_id as "candidateId", stop_reason as "stopReason",
-           solver_commit as "solverCommit", failure, created_at as "createdAt", finished_at as "finishedAt"
+           solver_commit as "solverCommit", failure, created_at as "createdAt", finished_at as "finishedAt",
+           run_seconds as "runSeconds", first_layout_seconds as "firstLayoutSeconds",
+           memory_limit_mb as "memoryLimitMb", peak_memory_mb as "peakMemoryMb"
     from planning.solve_job where cutting_job_id = ${cuttingJobId}
     order by created_at, id
   `);
@@ -144,20 +150,30 @@ export async function isDraft(tx: WorkspaceTx, cuttingJobId: string): Promise<bo
 
 export async function markDone(
   tx: WorkspaceTx,
-  job: { workspaceId: string; id: string; candidateId: string; stopReason: StopReason; solverCommit: string },
+  job: { workspaceId: string; id: string; candidateId: string; stopReason: StopReason; solverCommit: string; metrics?: SolveMetrics },
 ): Promise<void> {
+  const m = measured(job.metrics);
   await tx.query(sql`
     update planning.solve_job
     set state = 'done', candidate_id = ${job.candidateId}, stop_reason = ${job.stopReason}, solver_commit = ${job.solverCommit},
-        lease_expires_at = null, finished_at = now()
+        lease_expires_at = null, finished_at = now(),
+        run_seconds = ${m.runSeconds}, first_layout_seconds = ${m.firstLayoutSeconds},
+        memory_limit_mb = ${m.memoryLimitMb}, peak_memory_mb = ${m.peakMemoryMb}
     where workspace_id = ${job.workspaceId} and id = ${job.id}
   `);
 }
 
-/** Ends the job without a layout. Works on any open job, so the claim can fail an exhausted one. */
-export async function markFailed(tx: Transaction, job: { workspaceId: string; id: string; failure: string }): Promise<void> {
+/**
+ * Ends the job without a layout. Works on any open job, so the claim can fail an exhausted one;
+ * an attempt that ran stores what it measured, one that never ran leaves the columns empty.
+ */
+export async function markFailed(tx: Transaction, job: { workspaceId: string; id: string; failure: string; metrics?: SolveMetrics }): Promise<void> {
+  const m = measured(job.metrics);
   await tx.query(sql`
-    update planning.solve_job set state = 'failed', failure = ${job.failure}, lease_expires_at = null, finished_at = now()
+    update planning.solve_job
+    set state = 'failed', failure = ${job.failure}, lease_expires_at = null, finished_at = now(),
+        run_seconds = ${m.runSeconds}, first_layout_seconds = ${m.firstLayoutSeconds},
+        memory_limit_mb = ${m.memoryLimitMb}, peak_memory_mb = ${m.peakMemoryMb}
     where workspace_id = ${job.workspaceId} and id = ${job.id}
   `);
 }
@@ -173,4 +189,14 @@ export async function markRequeued(tx: WorkspaceTx, job: { workspaceId: string; 
         attempts = attempts - ${job.countAttempt ? 0 : 1}
     where workspace_id = ${job.workspaceId} and id = ${job.id}
   `);
+}
+
+/** The ending attempt's measurements as column values, null for whatever it didn't measure. */
+function measured(metrics: SolveMetrics | undefined) {
+  return {
+    runSeconds: metrics?.runSeconds ?? null,
+    firstLayoutSeconds: metrics?.firstLayoutSeconds ?? null,
+    memoryLimitMb: metrics?.memoryLimitMb ?? null,
+    peakMemoryMb: metrics?.peakMemoryMb ?? null,
+  };
 }

@@ -375,6 +375,13 @@ export const SolveJob = z.object({
   failure: z.string().optional(),
   createdAt: z.iso.datetime({ offset: true }),
   finishedAt: z.iso.datetime({ offset: true }).optional(),
+  /** What the attempt that ended the solve measured (#124), done or failed: seconds on the worker's clock. */
+  runSeconds: z.number().nonnegative().optional(),
+  firstLayoutSeconds: z.number().nonnegative().optional(),
+  /** The memory limit the solver ran under. */
+  memoryLimitMb: z.number().int().positive().optional(),
+  /** The solver's peak resident memory: a floor (sampled while it ran), absent when not measured. */
+  peakMemoryMb: z.number().int().nonnegative().optional(),
 });
 
 /** GET /planning/cutting-jobs/{id}: the job with its work orders, candidates, solves and reservation. */

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { SolveInstance, SolveSettings } from '@shearpath/planning';
 import { describe, expect, it } from 'vitest';
+import { peakMemorySampler, vmHwmKb } from '../src/solver/peak-memory.ts';
 import { progressReader } from '../src/solver/progress.ts';
 import { quietLongEnough, stopPlan } from '../src/solver/quiet-period.ts';
 import { runSolve, type SolverCommand } from '../src/solver/runner.ts';
@@ -71,6 +72,27 @@ describe('running a solve', () => {
   const run = (mode: string, extra = {}) =>
     runSolve({ instance: demo, settings: interactive, command: fake(mode), memoryMb: 64, plan: quick, checkEveryMs: 20, graceSeconds: 1, ...extra });
 
+  it('measures the run, the first layout and, for the solver itself, its peak memory as a floor (#124)', async () => {
+    const direct: SolverCommand = (args) => ({ ...fake('improve-then-hang')(args), isSolver: true });
+    const result = await run('improve-then-hang', { command: direct });
+    expect(result).toMatchObject({ kind: 'certificate', metrics: { memoryLimitMb: 64 } });
+    const { metrics } = result as Extract<typeof result, { kind: 'certificate' }>;
+    expect(metrics.firstLayoutSeconds).toBeGreaterThan(0);
+    expect(metrics.firstLayoutSeconds).toBeLessThanOrEqual(metrics.runSeconds);
+    expect(metrics.runSeconds).toBeGreaterThanOrEqual(quick.windowSeconds);
+    // A Node process: tens of MB at least, read from its VmHWM just before the quiet stop killed it.
+    expect(metrics.peakMemoryMb).toBeGreaterThan(10);
+  });
+
+  it('leaves the peak unknown when the command is a wrapper around the solver, and the first layout when there was none', async () => {
+    const result = await run('improve-then-hang');
+    expect(result).toMatchObject({ kind: 'certificate' });
+    expect((result as Extract<typeof result, { kind: 'certificate' }>).metrics.peakMemoryMb).toBeUndefined();
+    const none = await run('nothing');
+    expect(none).toMatchObject({ kind: 'no-layout', metrics: { memoryLimitMb: 64 } });
+    expect((none as Extract<typeof none, { kind: 'no-layout' }>).metrics.firstLayoutSeconds).toBeUndefined();
+  });
+
   it('stops a quiet solver and keeps its last certificate', async () => {
     const result = await run('improve-then-hang');
     expect(result).toMatchObject({ kind: 'certificate', stopReason: 'quiet-period', certificateCsv: expect.stringMatching(/^PLATE_ID/) });
@@ -102,5 +124,30 @@ describe('running a solve', () => {
     const caller = new AbortController();
     setTimeout(() => caller.abort(), 100);
     expect(await run('improve-then-hang', { plan: { ...quick, quiet: false, capSeconds: 30 }, signal: caller.signal })).toEqual({ kind: 'aborted' });
+  });
+});
+
+describe('peak memory (#124)', () => {
+  const status = (kb: number) => `Name:\tpackingsolver\nVmPeak:\t  900000 kB\nVmHWM:\t ${kb} kB\nVmRSS:\t  1000 kB\n`;
+
+  it("reads the kernel's high-water mark, not the current or virtual size", () => {
+    expect(vmHwmKb(status(204_800))).toBe(204_800);
+    expect(vmHwmKb('Name:\tx\n')).toBeUndefined();
+  });
+
+  it('keeps the highest sample, rounded down to whole MB, and nothing once the process is gone', () => {
+    const samples = [status(102_400), status(307_700), status(204_800)];
+    const peak = peakMemorySampler(42, () => {
+      const next = samples.shift();
+      if (next === undefined) throw new Error('ENOENT');
+      return next;
+    });
+    expect(peak.mb).toBeUndefined();
+    peak.sample();
+    peak.sample();
+    peak.sample();
+    peak.sample();
+    expect(peak.mb).toBe(300); // 307 700 kB is 300.48 MB: a floor stays a floor
+    expect(peakMemorySampler(undefined, () => status(1)).mb).toBeUndefined();
   });
 });

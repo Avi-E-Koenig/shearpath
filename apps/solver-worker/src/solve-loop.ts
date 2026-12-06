@@ -8,6 +8,7 @@ import {
   failSolveJob,
   releaseSolveAttempt,
   renewSolveLease,
+  type SolveMetrics,
 } from '@shearpath/planning';
 import type { Database } from '@shearpath/platform';
 import { type Config, loadConfig } from './config.ts';
@@ -128,14 +129,17 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
         this.stopping.abort();
         return;
       }
+      const { metrics } = result;
       if (result.kind === 'nothing') {
-        const outcome = await abandonSolveAttempt(this.db, { ...claimed, reason: result.reason });
-        this.logger.warn(`${job}: ${result.reason} after ${result.seconds} s; ${outcome}`);
+        const outcome = await abandonSolveAttempt(this.db, { ...claimed, reason: result.reason, metrics });
+        this.logger.warn(`${job}: ${result.reason} after ${metrics.runSeconds} s; ${outcome}`);
+        this.logAttempt(claimed, metrics, outcome);
         return;
       }
       if (result.kind === 'no-layout') {
-        const outcome = await failSolveJob(this.db, { ...claimed, failure: result.reason });
-        this.logger.log(`${job}: ${result.reason} after ${result.seconds} s; ${outcome}`);
+        const outcome = await failSolveJob(this.db, { ...claimed, failure: result.reason, metrics });
+        this.logger.log(`${job}: ${result.reason} after ${metrics.runSeconds} s; ${outcome}`);
+        this.logAttempt(claimed, metrics, outcome);
         return;
       }
       const saved = await completeSolveJob(this.db, {
@@ -143,8 +147,10 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
         certificateCsv: result.certificateCsv,
         solverCommit: this.solver.commit,
         stopReason: result.stopReason,
+        metrics,
       });
-      this.logger.log(`${job}: ${result.stopReason} after ${result.seconds} s; ${saved.outcome}`);
+      this.logger.log(`${job}: ${result.stopReason} after ${metrics.runSeconds} s; ${saved.outcome}`);
+      this.logAttempt(claimed, metrics, saved.outcome);
     } catch (error) {
       this.logger.error(`${job}: failed: ${(error as Error).stack ?? error}`);
       await abandonSolveAttempt(this.db, { ...claimed, reason: 'an error in the worker' }).catch(() => undefined);
@@ -152,5 +158,23 @@ export class SolveLoop implements OnApplicationBootstrap, OnApplicationShutdown 
       clearInterval(renewal);
       this.stopping.signal.removeEventListener('abort', stop);
     }
+  }
+
+  /**
+   * One structured line for every attempt that ran the solver (#124), retries included: the job
+   * stores only the measurements of the attempt that ended it. Peak memory is a floor, null when
+   * not measured.
+   */
+  private logAttempt(claimed: ClaimedSolve, metrics: SolveMetrics, outcome: string) {
+    this.logger.log({
+      event: 'solve-attempt',
+      solveJobId: claimed.solveJobId,
+      attempt: claimed.attempt,
+      outcome,
+      runSeconds: metrics.runSeconds,
+      firstLayoutSeconds: metrics.firstLayoutSeconds ?? null,
+      memoryLimitMb: metrics.memoryLimitMb,
+      peakMemoryMb: metrics.peakMemoryMb ?? null,
+    });
   }
 }
