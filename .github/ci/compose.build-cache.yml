@@ -1,0 +1,21 @@
+# CI only (#249): docker-compose.yml's builds with a layer cache in GitHub Actions' cache, so a run
+# whose lockfile is unchanged reuses the dependency layers. ci.yml merges it in through COMPOSE_FILE
+# on the steps that build, after exposing the cache service's variables to them. Each image keeps
+# its own scope; events is api's image, so it reads api's cache and writes none. A cache that is
+# missing or fails only costs time: the build runs cold.
+services:
+  web:
+    build:
+      cache_from: ["type=gha,scope=web"]
+      cache_to: ["type=gha,scope=web,mode=max,ignore-error=true"]
+  api:
+    build:
+      cache_from: ["type=gha,scope=api"]
+      cache_to: ["type=gha,scope=api,mode=max,ignore-error=true"]
+  events:
+    build:
+      cache_from: ["type=gha,scope=api"]
+  solver-worker:
+    build:
+      cache_from: ["type=gha,scope=solver-worker"]
+      cache_to: ["type=gha,scope=solver-worker,mode=max,ignore-error=true"]

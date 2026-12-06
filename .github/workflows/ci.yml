@@ -104,13 +104,37 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # The Docker layer cache (#249, .github/ci/compose.build-cache.yml) needs the Actions cache
+      # service's variables, which only actions get: this hands them to the later run steps.
+      - name: Expose the Actions cache to Docker builds
+        uses: actions/github-script@v9
+        with:
+          script: |
+            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
+              if (process.env[name]) core.exportVariable(name, process.env[name]);
+            }
+
       # Set up and migrate the dev database with the one documented command, build and start the
       # whole Compose stack, wait for every service to be healthy, and check the proxy's routes
-      # (ADR 0008).
+      # (ADR 0008). The builds use the layer cache.
       - name: Compose stack smoke test
         run: pnpm stack:smoke
+        env:
+          COMPOSE_FILE: docker-compose.yml:.github/ci/compose.build-cache.yml
 
       # Browser tests against the stack the smoke test left running (#84). Chromium only.
+      # Chromium from the Actions cache (#249), keyed on the installed Playwright's version; the
+      # install still runs, to add the system packages and to download on a miss.
+      - name: Find the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter @shearpath/e2e exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright's browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+
       - name: Install Chromium for Playwright
         run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
 
@@ -183,8 +207,32 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # The Docker layer cache (#249, .github/ci/compose.build-cache.yml) needs the Actions cache
+      # service's variables, which only actions get: this hands them to the later run steps.
+      - name: Expose the Actions cache to Docker builds
+        uses: actions/github-script@v9
+        with:
+          script: |
+            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
+              if (process.env[name]) core.exportVariable(name, process.env[name]);
+            }
+
       - name: Start the stack
         run: pnpm stack:smoke
+        env:
+          COMPOSE_FILE: docker-compose.yml:.github/ci/compose.build-cache.yml
+
+      # Chromium from the Actions cache (#249), keyed on the installed Playwright's version; the
+      # install still runs, to add the system packages and to download on a miss.
+      - name: Find the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter @shearpath/e2e exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright's browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
 
       - name: Install Chromium for Playwright
         run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
