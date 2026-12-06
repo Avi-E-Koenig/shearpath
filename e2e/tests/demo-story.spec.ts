@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { gridRows, searchGrid } from './grids.ts';
 
 // The demo story through the role views (#34), with two tabs of one visitor: the planner's and
 // the warehouse's. What one does reaches the other live (ADR 0013), without a reload.
@@ -78,9 +79,11 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   await released.getByRole('button', { name: 'Issue to guillotine' }).click();
   await expect(released).toContainText('reservation issued');
   await expect(released.getByRole('button', { name: 'Issue to guillotine' })).toHaveCount(0);
-  const transfer = warehouse.getByRole('region', { name: 'Transfers' }).locator('tr', { hasText: 'guillotine-in' }).filter({ hasText: '0 / 2' });
+  const transfer = gridRows(warehouse.getByRole('region', { name: 'Transfers' }), 'guillotine-in', '0 / 2');
   await transfer.first().getByRole('button', { name: 'Receive' }).click();
-  await expect(warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-in"]').first()).toBeVisible();
+  const balances = warehouse.getByRole('region', { name: 'Balances' });
+  await searchGrid(balances, 'guillotine-in');
+  await expect(gridRows(balances, 'guillotine-in').first()).toBeVisible();
 
   // Step 5: the operator, at the guillotine, reports the cut as planned. Folding offers no cut.
   const guillotineOut = await locationIdOf(warehouse, 'guillotine-out');
@@ -136,18 +139,15 @@ test('planner, warehouse, operator and supervisor drive the two-order story, wit
   // Step 6: the warehouse moves the 8 panels to folding, and the operator folds them.
   const panelsItem = (await balancesAt(warehouse, guillotineOut)).find((balance) => !outBefore.has(balance.itemId) && balance.quantity === 8)!.itemId;
   // The cut parts land at the guillotine's output in the warehouse tab, live.
-  await expect(
-    warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="guillotine-out"]', { hasText: `parts ${panelsItem.slice(0, 8)}` }),
-  ).toContainText('8 pieces');
+  await searchGrid(balances, `parts ${panelsItem.slice(0, 8)}`);
+  await expect(gridRows(balances, 'guillotine-out', `parts ${panelsItem.slice(0, 8)}`)).toContainText('8 pieces');
   const moveForm = warehouse.getByRole('group', { name: 'Move stock' });
   await moveForm.getByRole('combobox', { name: 'Stock to move' }).selectOption({ label: `parts ${panelsItem.slice(0, 8)} at guillotine-out (8)` });
   await moveForm.getByRole('combobox', { name: 'Destination' }).selectOption({ label: 'folding-in' });
   await moveForm.getByRole('button', { name: 'Dispatch' }).click();
-  const toFolding = warehouse.getByRole('region', { name: 'Transfers' }).locator('tr', { hasText: 'folding-in' }).filter({ hasText: '0 / 8' });
+  const toFolding = gridRows(warehouse.getByRole('region', { name: 'Transfers' }), 'folding-in', '0 / 8');
   await toFolding.first().getByRole('button', { name: 'Receive' }).click();
-  await expect(
-    warehouse.getByRole('region', { name: 'Balances' }).locator('tr[data-location="folding-in"]', { hasText: `parts ${panelsItem.slice(0, 8)}` }),
-  ).toContainText('8 pieces');
+  await expect(gridRows(balances, 'folding-in', `parts ${panelsItem.slice(0, 8)}`)).toContainText('8 pieces');
 
   // Release B: the planner's claimed exception proposes work order revision 2. Releasing it splits
   // the 8 at folding into 6 that continue and 2 held as surplus, and resolves the exception.

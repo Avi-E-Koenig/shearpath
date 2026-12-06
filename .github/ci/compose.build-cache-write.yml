@@ -1,0 +1,12 @@
+# CI only (#249): on a push to staging, ci.yml's stack-e2e job merges this in after
+# compose.build-cache.yml, so its builds also write the layer cache. No other run writes it.
+services:
+  web:
+    build:
+      cache_to: ["type=gha,scope=web,mode=max,ignore-error=true"]
+  api:
+    build:
+      cache_to: ["type=gha,scope=api,mode=max,ignore-error=true"]
+  solver-worker:
+    build:
+      cache_to: ["type=gha,scope=solver-worker,mode=max,ignore-error=true"]

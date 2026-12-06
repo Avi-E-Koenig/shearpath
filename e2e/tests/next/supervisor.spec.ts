@@ -3,6 +3,7 @@
 // specs. Every other role's step goes through the api (plant-setup.ts). The demo workspace is
 // shared, so each test finds its own orders and tasks by their ids.
 import { expect, test } from '@playwright/test';
+import { gridRows, searchGrid } from '../grids.ts';
 import { call, moveParts, releasedAndIssued, reportCut, reviseMidProduction, revisionTasks, stationIdOf } from './plant-setup.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -82,7 +83,9 @@ test('the supervisor traces an order back to its lot, with its surplus and timel
   await expect(timeline.locator('li[data-type="SurplusDecided"]')).toContainText('2 surplus parts kept as general stock');
 
   // Stock, live: the folded panels at folding's output.
-  await expect(page.getByRole('region', { name: 'Balances' }).locator('tr[data-location="folding-out"]').first()).toBeVisible();
+  const balances = page.getByRole('region', { name: 'Balances' });
+  await searchGrid(balances, 'folding-out');
+  await expect(gridRows(balances, 'folding-out').first()).toBeVisible();
 });
 
 test('an order not accepted has no trace', async ({ page }) => {

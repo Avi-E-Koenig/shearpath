@@ -2,6 +2,7 @@
 // The warehouse (demo steps 1, 4 and 6's moves): takes sheets in, issues a released job's reserved
 // sheets to the guillotine, and moves stock between locations with two-sided transfers (ADR 0003).
 // Tablet-first: the warehouse works it at the racks, so its controls are touch-sized.
+import type { GridColDef } from '@mui/x-data-grid';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -13,19 +14,19 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, data } from '../api/client';
 import { useLive } from '../live/live';
-import { balancesQuery, codeOf, jobsQuery, locationsQuery, type Lot, lotsQuery, releasedSheets, shortId, transfersQuery } from '../plant';
+import { balancesQuery, codeOf, jobsQuery, locationsQuery, lotsQuery, releasedSheets, shortId, transfersQuery } from '../plant';
 import { useAction } from '../shell/action';
 import { BalancesSection } from '../ledger/BalancesSection';
+import { sheetName, type TransferRow, transferRows } from '../ledger/rows';
 import { Columns } from '../shell/Columns';
+import { ListGrid } from '../shell/ListGrid';
 import { Refusal, Scroll, Section, touchTargets } from '../shell/Section';
 import { EmptyState, ListSkeleton } from '../shell/states';
 
 const native = { select: { native: true }, inputLabel: { shrink: true } } as const;
-/** A short item name: a lot's sheets by their size, or a part group by its id. */
-const sheetName = (lot: Lot) => `${lot.material} ${lot.thicknessMm} mm ${lot.widthMm}×${lot.lengthMm}`;
 
 /** On a tablet or phone, one column in the Vue view's order: intake, lots, released jobs, transfers, balances. */
 export function WarehouseView() {
@@ -260,6 +261,43 @@ function TransfersSection() {
     await reload();
   }
 
+  const rows = useMemo(() => transferRows(transfers.data ?? [], locations.data), [transfers.data, locations.data]);
+  const columns: GridColDef<TransferRow>[] = [
+    { field: 'from', headerName: 'From', flex: 1, minWidth: 120 },
+    { field: 'to', headerName: 'To', flex: 1, minWidth: 120 },
+    {
+      field: 'receivedQuantity',
+      headerName: 'Quantity',
+      type: 'number',
+      minWidth: 100,
+      valueFormatter: (received: number, row) => `${received} / ${row.quantity}`,
+    },
+    { field: 'state', headerName: 'State', minWidth: 130, valueFormatter: (state: string) => state.replace('_', ' ') },
+    {
+      field: 'actions',
+      headerName: '',
+      sortable: false,
+      filterable: false,
+      disableColumnMenu: true,
+      minWidth: 120,
+      align: 'right',
+      renderCell: ({ row: transfer }) => (
+        <>
+          {transfer.state === 'requested' && (
+            <Button variant="outlined" disabled={action.busy} onClick={() => void dispatch(transfer.id)}>
+              Dispatch
+            </Button>
+          )}
+          {(transfer.state === 'in_transit' || transfer.state === 'partially_arrived') && (
+            <Button variant="contained" disabled={action.busy} onClick={() => void receive(transfer.id, transfer.quantity - transfer.receivedQuantity)}>
+              Receive
+            </Button>
+          )}
+        </>
+      ),
+    },
+  ];
+
   return (
     <Section title="Transfers">
       <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, m: 0, mb: 1.5, minWidth: 0 }}>
@@ -317,45 +355,7 @@ function TransfersSection() {
           Issuing a job&apos;s sheets or moving stock above starts one; receive it here when it arrives.
         </EmptyState>
       )}
-      {transfers.data && transfers.data.length > 0 && (
-        <Scroll>
-          <Table sx={{ minWidth: 480 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>From</TableCell>
-                <TableCell>To</TableCell>
-                <TableCell align="right">Quantity</TableCell>
-                <TableCell>State</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {transfers.data.map((transfer) => (
-                <TableRow key={transfer.id}>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{code(transfer.fromLocationId)}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{code(transfer.toLocationId)}</TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    {transfer.receivedQuantity} / {transfer.quantity}
-                  </TableCell>
-                  <TableCell>{transfer.state.replace('_', ' ')}</TableCell>
-                  <TableCell align="right">
-                    {transfer.state === 'requested' && (
-                      <Button variant="outlined" disabled={action.busy} onClick={() => void dispatch(transfer.id)}>
-                        Dispatch
-                      </Button>
-                    )}
-                    {(transfer.state === 'in_transit' || transfer.state === 'partially_arrived') && (
-                      <Button variant="contained" disabled={action.busy} onClick={() => void receive(transfer.id, transfer.quantity - transfer.receivedQuantity)}>
-                        Receive
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Scroll>
-      )}
+      {transfers.data && transfers.data.length > 0 && <ListGrid name="Transfers" rows={rows} columns={columns} />}
     </Section>
   );
 }

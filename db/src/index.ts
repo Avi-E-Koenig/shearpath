@@ -9,6 +9,7 @@ export {
 } from './checks.ts';
 export {
   createScratchDatabase,
+  DBMATE_SESSION_LABEL,
   databaseConfig,
   dbmate,
   dropDatabase,
@@ -16,6 +17,8 @@ export {
   normalizeDump,
   psql,
   redact,
+  removeOrphanedDbmateContainers,
+  withDbmate,
 } from './docker.ts';
 export { databaseOf, dbRoot, migrationsDir, requiredFile, schemaFile } from './paths.ts';
 export { gate, scratchDatabases } from './testing.ts';

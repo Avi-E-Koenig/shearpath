@@ -63,25 +63,57 @@ test.describe('web-next Admin view @prod', () => {
 
     // Its password belongs to South's administrator too: a reset here is refused, in its row.
     await row.getByRole('button', { name: 'Reset password' }).click();
-    await expect(row).toContainText(`Reset ${username}'s password? Every session of the account ends.`);
-    await row.getByRole('button', { name: 'Yes, reset' }).click();
+    const confirmReset = page.getByRole('dialog', { name: `Reset ${username}'s password?` });
+    await expect(confirmReset).toContainText('Every session of the account ends at once.');
+    await expect(confirmReset.getByRole('button', { name: 'Cancel' }), 'the safe choice has the focus').toBeFocused();
+    await confirmReset.getByRole('button', { name: 'Reset' }).click();
+    await expect(confirmReset).toHaveCount(0);
     await expect(row.getByRole('alert')).toHaveText(
       "This account also belongs to a workspace you don't administer, so you can't reset its password. Only an administrator of all its workspaces can.",
     );
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // Cancel leaves the member as it was; then it's removed from North, and stays in South.
+    // Cancel, Escape and a click outside each leave the member as it was; then it's removed from
+    // North, and stays in South. The dialog names the workspace (North's, by e2e-prod.sh's naming).
+    const confirmRemove = page.getByRole('dialog', { name: new RegExp(`^Remove ${username.replaceAll('.', '\\.')} from E2E North .+\\?$`) });
     await row.getByRole('button', { name: 'Remove' }).click();
-    await expect(row).toContainText(`Remove ${username} from this workspace?`);
-    await row.getByRole('button', { name: 'Cancel' }).click();
-    await expect(row.getByRole('button', { name: 'Yes, remove' })).toHaveCount(0);
+    await expect(confirmRemove).toContainText(`${username} loses their roles in E2E North`);
+    await confirmRemove.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirmRemove).toHaveCount(0);
+    await row.getByRole('button', { name: 'Remove' }).click();
+    await expect(confirmRemove).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(confirmRemove).toHaveCount(0);
+    await row.getByRole('button', { name: 'Remove' }).click();
+    await expect(confirmRemove).toBeVisible();
+    await page.mouse.click(5, 5); // the backdrop, outside the dialog
+    await expect(confirmRemove).toHaveCount(0);
+    await expect(row).toBeVisible();
     await row.getByRole('button', { name: 'Change roles' }).click();
     await row.getByRole('checkbox', { name: 'planner' }).uncheck();
     await expect(row.getByRole('button', { name: 'Save roles' }), 'a member keeps at least one role').toBeDisabled();
     await row.getByRole('button', { name: 'Cancel' }).click();
     await expect(row.getByRole('cell').nth(2)).toHaveText('planner');
+    // While the removal runs (held back here), the confirm button is busy: a second press sends nothing.
+    const removals: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/v1/admin/members/*', async (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      removals.push(route.request().url());
+      await held;
+      await route.fallback();
+    });
     await row.getByRole('button', { name: 'Remove' }).click();
-    await row.getByRole('button', { name: 'Yes, remove' }).click();
+    const confirm = confirmRemove.getByRole('button', { name: 'Remove' });
+    await confirm.click();
+    await expect(confirm).toBeDisabled();
+    await confirm.click({ force: true });
+    await page.keyboard.press('Escape');
+    await expect(confirmRemove, 'it stays open while the removal runs').toBeVisible();
+    release();
+    await expect(confirmRemove).toHaveCount(0);
+    expect(removals).toHaveLength(1);
     await expect(row).toHaveCount(0);
     await southPage.reload();
     await expect(southPage.locator(`[data-member="${username}"]`)).toContainText('supervisor');
