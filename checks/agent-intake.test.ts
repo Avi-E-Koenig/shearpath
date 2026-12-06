@@ -81,13 +81,23 @@ describe('startable', () => {
     expect(numbers(startable([issue(30), issue(4, { labels: ['ready-for-agent'] }), issue(12)], {}))).toEqual([4, 12, 30]);
   });
 
-  it('flags tickets whose title or body mentions a schema or migration change', () => {
-    const result = startable([issue(1, { title: 'Add a column', body: 'A new migration in db/migrations.' }), issue(2, { title: 'Schema: index orders' }), issue(3, { body: 'Nothing like that.' }), issue(4, { body: null })], {});
+  it('marks a ticket labelled migration, and only warns about an unlabelled one that mentions a migration', () => {
+    const result = startable(
+      [
+        issue(1, { title: 'Add a column', body: 'A new migration in db/migrations.' }),
+        issue(2, { title: 'Schema: index orders' }),
+        issue(3, { body: 'Nothing like that.' }),
+        issue(4, { body: null }),
+        issue(5, { labels: [{ name: 'ready-for-agent' }, { name: 'migration' }], body: 'Record solve timings.' }),
+      ],
+      {},
+    );
     expect(result.startable.map((ticket) => [ticket.number, ticket.migration])).toEqual([
-      [1, true],
-      [2, true],
+      [1, 'mentioned'],
+      [2, 'mentioned'],
       [3, false],
       [4, false],
+      [5, 'labelled'],
     ]);
   });
 });

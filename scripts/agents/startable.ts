@@ -27,7 +27,7 @@ if (import.meta.main) {
   } else {
     console.log(result.startable.length ? 'Startable, oldest first:' : 'Nothing is startable now.');
     for (const ticket of result.startable) {
-      console.log(`  #${ticket.number}${ticket.parent ? ` (part of #${ticket.parent})` : ''}${ticket.migration ? ' [migration: one at a time]' : ''}  ${ticket.title}`);
+      console.log(`  #${ticket.number}${ticket.parent ? ` (part of #${ticket.parent})` : ''}${ticket.migration === 'labelled' ? ' [migration: takes the lock]' : ticket.migration === 'mentioned' ? ' [warning: unlabelled, mentions a migration]' : ''}  ${ticket.title}`);
     }
     if (result.skipped.length) console.log('Skipped:');
     for (const skipped of result.skipped) console.log(`  #${skipped.number}: ${skipped.reasons.join('; ')}  (${skipped.title})`);

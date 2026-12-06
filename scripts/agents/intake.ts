@@ -22,14 +22,20 @@ export type Ticket = {
   title: string;
   /** The parent spec's number, from native sub-issues. */
   parent?: number;
-  /** Whether the title or body mentions a schema or migration change: such tickets run one at a time. */
-  migration: boolean;
+  /**
+   * `labelled`: the triage label `migration`, so the ticket takes the migration lock at start.
+   * `mentioned`: no label, but the title or body mentions a migration or schema change: a warning to
+   * check the ticket, not a guard. `false`: neither.
+   */
+  migration: 'labelled' | 'mentioned' | false;
 };
 
 export type Skipped = { number: number; title: string; reasons: string[] };
 
 /** A ticket is only started from this label. */
 export const READY = 'ready-for-agent';
+/** The triage label for a ticket that changes the schema (#226's migration guards). */
+export const MIGRATION_LABEL = 'migration';
 /** Labels that keep a ready ticket from starting, and why. */
 export const EXCLUDING: Readonly<Record<string, string>> = {
   'needs-decision': 'waiting on a decision',
@@ -70,7 +76,8 @@ export function startable(issues: readonly RestIssue[], blockedBy: Readonly<Reco
       result.skipped.push({ number: issue.number, title: issue.title, reasons });
     } else {
       const parent = parentOf(issue);
-      result.startable.push({ number: issue.number, title: issue.title, ...(parent ? { parent } : {}), migration: mentionsMigration(`${issue.title}\n${issue.body ?? ''}`) });
+      const migration = labels.includes(MIGRATION_LABEL) ? 'labelled' : mentionsMigration(`${issue.title}\n${issue.body ?? ''}`) ? 'mentioned' : false;
+      result.startable.push({ number: issue.number, title: issue.title, ...(parent ? { parent } : {}), migration });
     }
   }
   return result;

@@ -25,7 +25,9 @@ export type SlotState = {
   sessionId?: string;
   /** A process id, where there is one; a --bg session is tracked by its session id instead. */
   pid?: number;
-  /** The run's log, outside the repo. */
+  /** The run's directory (brief, values, spawn output, question), outside the repo. */
+  run?: string;
+  /** The run's session log, saved there when the worker stops. */
   log?: string;
   startedAt?: string;
   endedAt?: string;
