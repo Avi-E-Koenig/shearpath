@@ -42,6 +42,8 @@ command_code() {
 }
 [[ $(command_code "$base") == '"code":"idempotency-key-required"' ]] || { echo "a command from the app's own origin is refused" >&2; exit 1; }
 [[ $(command_code http://other.example "$base") == '"code":"cross-origin"' ]] || { echo "a command from another site is not refused" >&2; exit 1; }
+# Same host, another port is another origin: the port the proxy forwards in Host counts.
+[[ $(command_code http://127.0.0.1:1 "$base") == '"code":"cross-origin"' ]] || { echo "a command from another port on the same host is not refused" >&2; exit 1; }
 # A rebuilt api can come back with a new IP; the proxy must reach it without a restart (#91).
 # Docker hands a recreated container its old address when it's free, so placeholders take that
 # freed address first, and the check refuses to pass unless api's IP really changed.

@@ -18,10 +18,13 @@ touch another slot or the user's demo stack.
 | Checkout | `shearpath/` | `shearpath-s1/` | `shearpath-s2/` | `shearpath-s3/` |
 | Compose project | `shearpath` | `shearpath-s1` | `shearpath-s2` | `shearpath-s3` |
 | Web (proxy) | 8420 | 8430 | 8440 | 8450 |
+| web-next (pre-cutover branches only) | 8421 | 8431 | 8441 | 8451 |
 | Postgres | 5420 | 5430 | 5440 | 5450 |
 
-The rule is in [`slots.ts`](slots.ts): proxy `8420 + 10·N`, Postgres `5420 + 10·N`,
-slots 1–3 only. It's unit-tested in `checks/agent-slots.test.ts`. The Compose project
+The rule is in [`slots.ts`](slots.ts): proxy `8420 + 10·N`, web-next one above it, Postgres
+`5420 + 10·N`, slots 1–3 only. Since the cutover (#216) the proxy serves web-next on its one port
+and Compose ignores `PROXY_NEXT_PORT`; the rule keeps it until every branch from before the cutover
+is rebased, so such a branch in a slot never lands on the user's 8421 or another slot's ports. It's unit-tested in `checks/agent-slots.test.ts`. The Compose project
 namespaces the slot's containers, network, images and Postgres volume (`shearpath-sN_postgres-data`).
 **The main stack is never a slot**, and no slot command acts on it.
 

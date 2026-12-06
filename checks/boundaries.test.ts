@@ -82,6 +82,9 @@ describe('context boundaries (ADR 0016, architecture.md §2)', () => {
   it('lets apps assemble any package, through its published API only', async () => {
     expect(await lint('apps/api/src/inventory.module.ts', imports('@shearpath/inventory'))).toEqual([]);
     expect(await lint('apps/api/src/inventory.module.ts', imports('@shearpath/inventory/src/x.ts'))).toHaveLength(1);
+    // apps/web keeps web-next's rule, so a rename back to it after the cutover (#216) stays checked.
+    expect(await lint('apps/web/src/app/page.tsx', imports('@shearpath/contracts'))).toEqual([]);
+    expect(await lint('apps/web/src/app/page.tsx', imports('@shearpath/platform'))).toHaveLength(1);
     expect(await lint('apps/web-next/src/app/page.tsx', imports('@shearpath/contracts'))).toEqual([]);
     expect(await lint('apps/web-next/src/app/page.tsx', imports('@shearpath/platform'))).toHaveLength(1);
   });

@@ -1,9 +1,12 @@
 // Agent slots on HOME-AEK (#226, #227): the slot number decides everything that keeps a slot apart
-// from the others and from the user's demo stack (8420/5420): its Compose project, which
-// namespaces its containers, network and Postgres volume, and its ports: proxy 8420 + 10·N and
-// Postgres 5420 + 10·N. The demo stack is the rule's N = 0, which is never a slot: slot 1 is
-// 8430/5430, slot 2 8440/5440, slot 3 8450/5450. (Until the cutover, #216, web-next had a second
-// proxy port one above the proxy's; the rule still leaves those free.)
+// from the others and from the user's demo stack (8420/8421/5420): its Compose project, which
+// namespaces its containers, network and Postgres volume, and its ports: proxy 8420 + 10·N,
+// web-next one above it, Postgres 5420 + 10·N. The demo stack is the rule's N = 0, which is never
+// a slot: slot 1 is 8430/8431/5430, slot 2 8440/8441/5440, slot 3 8450/8451/5450.
+// Since the cutover (#216) web-next is the proxy's only app and Compose ignores PROXY_NEXT_PORT, but
+// the rule keeps emitting it, and keeps 8421 reserved for the main stack, until every branch from
+// before the cutover is rebased: such a branch in a slot still publishes web-next on it, and must
+// neither reach the user's 8421 nor collide with another slot.
 // A pure rule, unit-tested in checks/agent-slots.test.ts; scripts/agents/slot.sh asks it through
 // the CLI below:
 //   node scripts/agents/slots.ts env <slot>   → KEY=value lines for the slot's .env and environment
@@ -12,7 +15,7 @@
 /** The slots, 1–3. The main stack is never a slot. */
 export const SLOTS = [1, 2, 3] as const;
 /** The user's demo stack, from the main checkout: no slot may use these. */
-export const MAIN_STACK = { project: 'shearpath', ports: [8420, 5420] } as const;
+export const MAIN_STACK = { project: 'shearpath', ports: [8420, 8421, 5420] } as const;
 export type Slot = (typeof SLOTS)[number];
 
 export type SlotConfig = {
@@ -21,6 +24,8 @@ export type SlotConfig = {
   project: string;
   /** The proxy's web port, 8420 + 10·N. */
   proxyPort: number;
+  /** The proxy's web-next port, one above the proxy's. */
+  nextPort: number;
   /** Postgres on the host, 5420 + 10·N. */
   postgresPort: number;
   /** The slot's worktree, a sibling of the main checkout: `shearpath-sN`. */
@@ -36,6 +41,7 @@ export function slotConfig(slot: unknown): SlotConfig {
     slot: s,
     project: `shearpath-s${s}`,
     proxyPort: 8420 + s * 10,
+    nextPort: 8421 + s * 10,
     postgresPort: 5420 + s * 10,
     worktree: `shearpath-s${s}`,
   };
@@ -46,6 +52,7 @@ export function slotEnv(config: SlotConfig): Record<string, string> {
   return {
     COMPOSE_PROJECT_NAME: config.project,
     PROXY_PORT: String(config.proxyPort),
+    PROXY_NEXT_PORT: String(config.nextPort),
     POSTGRES_PORT: String(config.postgresPort),
   };
 }

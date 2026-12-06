@@ -36,7 +36,7 @@ describe('the brief template', () => {
     expect(brief).toContain('`gh pr create --base staging`, with a Conventional Commits title');
     expect(brief).toContain('starts with "Closes #154"');
     expect(brief).toContain('Never merge. Never push to staging or main.');
-    expect(brief).toContain('Never touch another slot (shearpath-s*), the main checkout (/w/shearpath) or the main stack (8420/5420).');
+    expect(brief).toContain('Never touch another slot (shearpath-s*), the main checkout (/w/shearpath) or the main stack (8420/8421/5420).');
     expect(brief).toContain('defaults to 8420, the user');
   });
 

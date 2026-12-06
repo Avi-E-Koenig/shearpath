@@ -13,7 +13,7 @@ the slots, intake, the runner and the migration lock.
   - It doesn't write ticket code.
   - There is no orchestrator on HOME-AEK, and no handover to one.
 - **HOME-AEK holds the work:**
-  - the main checkout `~/workspace/shearpath` and the user's demo stack (8420/5420);
+  - the main checkout `~/workspace/shearpath` and the user's demo stack (8420/8421/5420);
   - the three slots `shearpath-s1..s3`;
   - the fleet workers `fl-s<slot>-<issue>`.
 - **Workers:**
