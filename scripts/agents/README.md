@@ -4,8 +4,9 @@ Tooling for running several Claude Code workers on HOME-AEK at once (#226). Each
 isolated **slot**; the orchestrator assigns tickets to slots, starts workers and reviews their PRs.
 Everything runs inside WSL on HOME-AEK, from sibling worktrees of the main checkout.
 
-This README grows with the toolkit: slots (#227), intake and state (#228), and the worker runner,
-migration lock and screenshots (#229) are below; the orchestrator's playbook follows in #230.
+Below: slots (#227), intake and state (#228), and the worker runner, migration lock and screenshots
+(#229). **How the orchestrator runs it all** (intake, concurrency, decisions, review, merging,
+failures, the heartbeat, handoff): [PLAYBOOK.md](PLAYBOOK.md) (#230).
 
 ## Slots
 
