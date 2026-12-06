@@ -8,6 +8,21 @@ export interface CutPlan {
   readonly scrapStrips: readonly { readonly widthMm: number; readonly lengthMm: number }[];
 }
 
+/** The sheets of a released layout, as far as the cut plan reads them. */
+export interface PlannedSheet {
+  /** The sheet's waste: a strip per trimmed edge, then the offcuts. The kerf is dust, in no strip. */
+  readonly waste: readonly { readonly widthMm: number; readonly lengthMm: number }[];
+}
+
+/** The plan a released layout makes of one cut run: its sheets, each work order's parts, and every waste strip as scrap. */
+export function cutPlan(sheets: readonly PlannedSheet[], workOrders: CutPlan['workOrders']): CutPlan {
+  return {
+    sheets: sheets.length,
+    workOrders: workOrders.map(({ workOrderId, quantity }) => ({ workOrderId, quantity })),
+    scrapStrips: sheets.flatMap((sheet) => sheet.waste.map(({ widthMm, lengthMm }) => ({ widthMm, lengthMm }))),
+  };
+}
+
 /** What the operator reports: sheets consumed, good parts per work order and scrap strips. */
 export interface CutCounts {
   readonly sheetsConsumed: number;

@@ -104,6 +104,8 @@ export async function createCuttingJob(tx: WorkspaceTx, command: CreateCuttingJo
       rotationAllowed: item.rotationAllowed,
     })),
     stages: profile.stages,
+    kerfMm: profile.kerfMm,
+    edgeTrimMm: profile.edgeTrimMm,
   };
   const candidates: CreatedCuttingJob['candidates'] = [];
   const pinned = precomputedLayout(instance, profile);

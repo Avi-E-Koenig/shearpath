@@ -3,7 +3,7 @@ import { event } from '@shearpath/contracts';
 import { getLot } from '@shearpath/inventory';
 import { itemsForPlanning } from '@shearpath/ordering';
 import { type Database, refuse, inUnitOfWork, recordEvent, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from '@shearpath/platform';
-import { type Certificate, CertificateFormatError, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
+import { type Certificate, CertificateFormatError, inSolverUnits, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
 import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, solveSettings, type StopReason } from '../domain/solve.ts';
 import { insertCandidate, selectCuttingJob, selectCuttingProfile, selectWorkOrders } from '../infrastructure/planning-sql.ts';
 import {
@@ -40,10 +40,11 @@ export async function requestSolve(
   if (await selectOpenSolveJob(tx, job.id)) refuse(409, 'solve-in-progress', 'the cutting job already has a solve queued or running');
 
   const profile = (await selectCuttingProfile(tx, job.cuttingProfileRevisionId))!;
-  // Independent validation doesn't check kerf gaps or trimmed edges yet (ADR 0005), so a solver
-  // layout for such a profile couldn't be trusted.
-  if (profile.kerfMm !== 0 || profile.edgeTrimMm !== 0) {
-    refuse(422, 'profile-not-supported', 'live solves need a profile with no kerf and no edge trim until validation checks them');
+  // A profile may hold hundredths of a millimetre; the solver cuts in tenths, so it couldn't be asked.
+  const finer = (['kerfMm', 'edgeTrimMm'] as const).filter((cut) => !inSolverUnits(profile[cut]));
+  if (finer.length > 0) {
+    const named = finer.map((cut) => `${cut === 'kerfMm' ? 'kerf' : 'edge trim'} ${profile[cut]} mm`).join(' and ');
+    refuse(422, 'profile-not-supported', `the solver works in tenths of a millimetre, and the profile's ${named} is finer`);
   }
   const lot = (await getLot(tx, job.lotId)) ?? refuse(404, 'lot-not-found', 'the cutting job’s lot no longer exists');
   const workOrders = await selectWorkOrders(tx, job.id);
@@ -66,10 +67,34 @@ export async function requestSolve(
     edgeTrimMm: profile.edgeTrimMm,
     firstCut: profile.firstCut,
   };
+  refuseWhatTheTrimLeavesNoRoomFor(instance);
   const settings = solveSettings(command.settings ?? {});
   const solveJobId = await insertSolveJob(tx, { cuttingJobId: job.id, instance, settings, maxAttempts: MAX_SOLVE_ATTEMPTS });
   await recordEvent(tx, event('SolveRequested', 1, { cuttingJobId: job.id, solveJobId }));
   return { solveJobId, settings };
+}
+
+/**
+ * A trim that eats the whole sheet, or leaves too little of it for an item whichever way it may
+ * turn, could never be solved: the profile doesn't suit this lot.
+ */
+function refuseWhatTheTrimLeavesNoRoomFor({ sheet, items, edgeTrimMm }: SolveInstance) {
+  if (edgeTrimMm === 0) return;
+  const widthMm = sheet.widthMm - 2 * edgeTrimMm;
+  const lengthMm = sheet.lengthMm - 2 * edgeTrimMm;
+  if (widthMm <= 0 || lengthMm <= 0) {
+    refuse(422, 'profile-not-supported', `the profile's ${edgeTrimMm} mm edge trim leaves nothing of the ${sheet.widthMm} × ${sheet.lengthMm} mm sheet`);
+  }
+  for (const item of items) {
+    const fits = (item.widthMm <= widthMm && item.lengthMm <= lengthMm) || (item.rotationAllowed && item.lengthMm <= widthMm && item.widthMm <= lengthMm);
+    if (!fits) {
+      refuse(
+        422,
+        'profile-not-supported',
+        `order item ${item.id} (${item.widthMm} × ${item.lengthMm} mm) doesn't fit the ${widthMm} × ${lengthMm} mm left inside the profile's ${edgeTrimMm} mm edge trim`,
+      );
+    }
+  }
 }
 
 /** One attempt at a solve job: what the worker needs to run it, and the token that proves it holds it. */

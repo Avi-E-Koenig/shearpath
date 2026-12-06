@@ -685,6 +685,9 @@ importers:
       '@shearpath/db':
         specifier: workspace:*
         version: link:../../db
+      '@shearpath/solver-adapter':
+        specifier: workspace:*
+        version: link:../solver-adapter
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1

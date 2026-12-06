@@ -9,6 +9,8 @@ const demoJob: LayoutInstance = {
     { id: 'panel-item', widthMm: 500, lengthMm: 500, quantity: 8, rotationAllowed: true },
   ],
   stages: 3,
+  kerfMm: 0,
+  edgeTrimMm: 0,
 };
 const zeroCuts = { kerfMm: 0, edgeTrimMm: 0 };
 
