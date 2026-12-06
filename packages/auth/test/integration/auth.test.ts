@@ -454,8 +454,11 @@ describe('host commands on an account (#184)', () => {
   it('retries a host command that conflicts with a concurrent one, rather than failing (#199)', async () => {
     // Administrators of one workspace disabled all at once: each reads the others' memberships,
     // so under SERIALIZABLE some conflict (40001) and must be run again.
+    // At worst only one contender commits per round, so the last can need as many attempts as
+    // there are contenders. Keep the count below the default retry budget (5 attempts, in
+    // packages/platform/src/unit-of-work.ts), or a slow runner exhausts it by construction (#243).
     const workspaceId = await scratch.workspace(db);
-    const usernames = Array.from({ length: 6 }, () => fresh('host-race'));
+    const usernames = Array.from({ length: 4 }, () => fresh('host-race'));
     for (const username of usernames) {
       const { accountId } = await account(username);
       await addMembership(auth, { accountId, workspaceId, roles: ['administrator'] });
