@@ -72,10 +72,23 @@ write_brief() {
   node "$here/brief.ts" "$run/values.json" > "$run/brief.md"
 }
 
+# A worker loads only Playwright among MCP servers (user decision, #229): the repo's .mcp.json
+# entry alone, passed through fleet's --mcp-config, which also sets --strict-mcp-config so no
+# user-scope or claude.ai connector loads.
+write_mcp_config() {
+  node -e '
+    const { mcpServers } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    if (!mcpServers?.playwright) { console.error("agent-run: no playwright server in " + process.argv[1]); process.exit(1); }
+    console.log(JSON.stringify({ mcpServers: { playwright: mcpServers.playwright } }, null, 2));
+  ' "$root/.mcp.json" > "$1/mcp.json"
+}
+
 # Spawns the worker and records it in the slot's state.
 spawn() {
   local slot=$1 issue=$2 run=$3 worker="fl-s$1-$2" out id
-  out=$("$fleet" spawn "$worker" "$(slot_dir "$slot")" --rc --report-to "$report_to" --board "$board" --model "$model" -f "$run/brief.md" 2>&1) || {
+  "$fleet" 2>&1 | grep -q -- '--mcp-config' || die "this fleet has no --mcp-config: workers must not start with every MCP server"
+  write_mcp_config "$run"
+  out=$("$fleet" spawn "$worker" "$(slot_dir "$slot")" --rc --report-to "$report_to" --board "$board" --model "$model" --mcp-config "$run/mcp.json" -f "$run/brief.md" 2>&1) || {
     echo "$out" > "$run/spawn.log"
     die "fleet spawn failed: $out"
   }

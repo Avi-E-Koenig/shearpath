@@ -4,8 +4,8 @@ Tooling for running several Claude Code workers on HOME-AEK at once (#226). Each
 isolated **slot**; the orchestrator assigns tickets to slots, starts workers and reviews their PRs.
 Everything runs inside WSL on HOME-AEK, from sibling worktrees of the main checkout.
 
-This README grows with the toolkit: slots (#227), then intake and state (#228) are below; the worker
-runner and screenshots follow in #229, and the playbook in #230.
+This README grows with the toolkit: slots (#227), intake and state (#228), and the worker runner,
+migration lock and screenshots (#229) are below; the orchestrator's playbook follows in #230.
 
 ## Slots
 
@@ -140,3 +140,145 @@ node scripts/agents/state.ts clear <slot>
 Writes are atomic (a temporary file, then a rename) and private (mode 600). A missing file reads as
 no state. A corrupt one (not JSON, the wrong shape, or another slot's record) is moved aside to
 `slot-N.json.corrupt-<time>`, reported on stderr, and reads as no state: it's never silently lost.
+
+## Worker runner
+
+`agent-run.sh` works one ticket in one slot with a headless worker: a `claude --bg` session started
+through fleet (`~/.claude/fleet/fleet spawn`), with Remote Control, reporting to the orchestrator.
+The orchestrator stays on the laptop as `orchestrator-shearpath`; it watches each worker with
+`notify_when_idle` instead of polling, and the user can attach to any worker.
+
+```bash
+bash scripts/agents/agent-run.sh start 154 1                    # ticket #154 in slot 1
+bash scripts/agents/agent-run.sh stop 1 --post-question         # idle-out fallback: post its question
+bash scripts/agents/agent-run.sh resume 1 --answer-file a.md    # a new worker, same branch, with the answer
+bash scripts/agents/agent-run.sh finish 1 [--give-up]           # record the PR (or the failure), stop the worker
+```
+
+**`start <issue> <slot>`:**
+1. Refuses if the slot is running a worker, the issue isn't open, or it's labelled `agent:running`,
+   `needs-decision` or `agent:failed`.
+2. A ticket labelled `migration` takes the migration lock first, or stays queued (exit 3) while
+   another slot holds it.
+3. `slot.sh assign`: a new branch from origin/staging and a fresh, seeded database. The branch is
+   `<type>/<issue>-<slug>`, with the type taken from a Conventional Commits title (`feat` by
+   default); `--branch` overrides it.
+4. Labels the issue `agent:running`.
+5. Fills the brief into the run's directory.
+6. `fleet spawn fl-s<slot>-<issue> <slot dir> --rc --report-to <target> --board <batch> --model <model> --mcp-config mcp.json -f brief.md`.
+7. Records worker, session id, run and start time in the slot's state (`outcome: running`).
+
+`--dry-run` only prints the brief. `--extra-file` adds instructions to the brief.
+
+**Settings** (environment):
+
+| Variable | Default |
+|---|---|
+| `SHEARPATH_AGENTS_REPORT_TO` | `orchestrator-shearpath` |
+| `SHEARPATH_AGENTS_BOARD` | `shearpath-agents` |
+| `SHEARPATH_AGENTS_MODEL` | `opus` (also `--model`) |
+| `FLEET` | `~/.claude/fleet/fleet` |
+
+**Runs and logs:** each start or resume gets a directory,
+`~/.local/state/shearpath-agents/runs/s<slot>-<issue>-<time>/`, holding:
+- the brief (`brief.md`), its values (`values.json`) and the worker's MCP config (`mcp.json`);
+- the assign or up log, and fleet's spawn output;
+- the worker's open question (`question.md`);
+- the session log (`session.log`), saved from `fleet logs` when the worker is stopped or finished.
+
+### The brief
+
+[`brief.md`](brief.md), filled by the pure [`brief.ts`](brief.ts) (unit-tested in
+`checks/agent-brief.test.ts`; a value the template uses but the run lacks is refused).
+
+The brief tells the worker:
+- **Its slot:** its worktree, branch and ports. Every stack, smoke and e2e command goes through
+  `slot.sh run <slot> --`, because a bare one hits the user's demo stack. It never touches another
+  slot, the main checkout or the main stack.
+- **The repo rules:** Conventional Commits, tests that would fail without the change, `pnpm check`,
+  a PR into staging with "Part of #P, closes #N" and an Evidence section; never merge, never push to
+  staging or main.
+- **Tools:** of the MCP tools, Playwright only, against its slot.
+- **The migration lock** and the check before the PR (below).
+- **UI evidence** through the screenshots command.
+- **The decision protocol** and reporting to the orchestrator.
+
+The brief names the runner's own checkout for the tools, so a worker on a branch from an older
+staging still has them.
+
+### Decisions and resume
+
+On an open question of behavior, architecture or data integrity, the worker:
+1. pushes its branch;
+2. writes the question, options and recommendation to the run's `question.md`;
+3. labels the issue `needs-decision`;
+4. sends the question to the orchestrator with SendMessage, and waits. The answer comes back as a
+   message; the worker removes the label and carries on.
+
+If the worker stops or idles out (about an hour) before an answer:
+1. `agent-run.sh stop <slot> --post-question` saves its log, stops it, and comments `question.md`
+   on the issue.
+2. Once answered, `agent-run.sh resume <slot> --answer-file <file>` brings the slot up again on the
+   same branch (fast-forwarded to the pushed one), swaps `needs-decision` for `agent:running`, and
+   spawns a new worker. Its brief carries the answer and says to continue from the branch's commits.
+
+### Finishing
+
+When the worker reports its PR, `agent-run.sh finish <slot>`:
+- saves the log and stops the worker;
+- records `outcome: pr` and the PR number, after the migration check;
+- removes `agent:running`.
+
+Without a PR it records `outcome: failed`. The failure policy (one retry with the failure attached,
+then `--give-up`, which labels `agent:failed`) is the orchestrator's, in #230's playbook.
+
+## Migration lock
+
+At most one slot at a time writes migrations. Every migration PR rewrites `db/schema.sql` and
+`db/required-migrations.txt`, so two of them always collide.
+
+```bash
+bash scripts/agents/migration.sh claim <slot> <issue>   # take it (again is fine); exit 3 if another slot holds it
+bash scripts/agents/migration.sh release <slot>         # give it back (--force for a stale one)
+bash scripts/agents/migration.sh holder                 # "slot=N issue=M since=…", or nothing
+bash scripts/agents/migration.sh check <slot>           # exit 4: the branch changes migrations without the lock
+```
+
+The lock is an owner file in the state dir, read and changed only under `flock`, so it outlives any
+one process and records who holds it.
+- **A ticket labelled `migration`** takes it at `start`.
+- **A worker that finds mid-build it needs a migration** claims it before writing under
+  `db/migrations/`. If another slot holds it, the worker takes the decision path.
+- **Before the PR**, the worker runs `check`, and `finish` runs it again. A diff touching
+  `db/migrations/`, `db/schema.sql` or `db/required-migrations.txt` without the lock means
+  `needs-decision`.
+
+**Release the lock when the PR merges.** The merge-alone rule in #230's playbook is the backstop.
+The keyword hint from intake is only a warning on tickets without the `migration` label.
+
+## Screenshots
+
+```bash
+bash scripts/agents/slot.sh run <slot> -- node <checkout>/e2e/scripts/screenshots.ts --out <dir> /planner /operator@820 /warehouse@390
+bash scripts/agents/slot.sh run <slot> -- node <checkout>/e2e/scripts/screenshots.ts --out <dir> --vue /
+```
+
+- One full-page PNG per route, at the given width (1280 by default), of web-next (or the Vue app
+  with `--vue`) in demo mode.
+- Console errors are listed at the end.
+- It refuses to run outside `slot.sh run`, so it never shoots the user's demo stack.
+
+## MCP servers in `--bg` workers
+
+**Finding (2026-12-06, a fleet session in a worktree on HOME-AEK).** Without restriction, a `--bg`
+session loads every MCP server: the project's Playwright (25 tools, which navigated to slot 1's
+web-next), and every user-scope and claude.ai connector, including Gmail, Drive, Calendar,
+DigitalOcean (~190 tools), Atlassian, artifacts, Docs and Figma.
+
+**Workers load Playwright only (user decision).**
+- The runner writes the `playwright` entry of the repo's `.mcp.json` to the run's `mcp.json`, and
+  passes it to `fleet spawn --mcp-config`, which adds `--strict-mcp-config`, so nothing else loads.
+- It refuses to spawn with a fleet that lacks `--mcp-config`.
+- **Checked (2026-12-06, fleet 8530ef9):** a `--bg` worker in slot 1 spawned with this config had
+  Playwright's 25 tools and no other `mcp__` tool, and navigated to slot 1's web-next.
+- The brief also says: Playwright only, against the worker's own slot.

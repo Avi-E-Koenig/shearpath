@@ -42,6 +42,7 @@ describe('the brief template', () => {
   it('keeps every stack command in the slot', () => {
     expect(brief).toContain('`bash /w/shearpath/scripts/agents/slot.sh run 1 -- pnpm test:e2e`');
     expect(brief).toContain('never run them bare');
+    expect(brief).toContain('Of the MCP tools, use only Playwright (`mcp__playwright__*`), and only against your slot\'s ports. Never call any other connector');
   });
 
   it('has the migration lock, the check before the PR, and the decision protocol', () => {

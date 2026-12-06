@@ -6,6 +6,7 @@ Read the issue first: `gh issue view {{issue}} --comments`{{#parent}}, and its p
 - Your stack: Compose project shearpath-s{{slot}}, web on http://127.0.0.1:{{proxyPort}}, web-next on http://127.0.0.1:{{nextPort}}, Postgres on 127.0.0.1:{{postgresPort}}. Its database is fresh and seeded.
 - Run every stack, smoke and e2e command through the slot: `bash {{tools}}/slot.sh run {{slot}} -- <command>`, for example `bash {{tools}}/slot.sh run {{slot}} -- pnpm test:e2e`. A bare `pnpm test:e2e` or `pnpm stack:smoke` defaults to 8420, the user's demo stack: never run them bare.
 - Never touch another slot (shearpath-s*), the main checkout (/home/darkm/workspace/shearpath) or the main stack (8420/8421/5420). Never run `docker compose` outside `slot.sh run`.
+- Of the MCP tools, use only Playwright (`mcp__playwright__*`), and only against your slot's ports. Never call any other connector (Gmail, Drive, Calendar, DigitalOcean, Atlassian, artifacts, Docs, Figma or any other `mcp__*` server), even if it's available.
 
 ## The work
 - Commit on `{{branch}}` with Conventional Commits messages, ending each with the attribution lines your session gives you. Push the branch.
