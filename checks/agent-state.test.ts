@@ -54,6 +54,10 @@ describe('slot state', () => {
     const done = updateSlotState(dir, 1, { outcome: 'pr', pr: 240, endedAt: '2026-12-06T11:00:00.000Z' });
     expect(done).toEqual({ ...record, worker: 'fl-s1-225', sessionId: 'a1b2c3', log: '/logs/run.log', startedAt: '2026-12-06T10:05:00.000Z', outcome: 'pr', pr: 240, endedAt: '2026-12-06T11:00:00.000Z' });
     expect(readSlotState(dir, 1)).toEqual(done);
+    const cleared = updateSlotState(dir, 1, { pr: undefined, endedAt: undefined, outcome: 'running' });
+    expect(cleared).not.toHaveProperty('pr');
+    expect(cleared).not.toHaveProperty('endedAt');
+    expect(readSlotState(dir, 1)).toEqual(cleared);
   });
 
   it('refuses to update a slot with no record, and to write an incomplete one', () => {
@@ -76,6 +80,8 @@ describe('slot state', () => {
   it('parses key=value fields, keeping digits as numbers', () => {
     expect(parseFields(['pr=240', 'outcome=pr', 'log=/a=b'])).toEqual({ pr: 240, outcome: 'pr', log: '/a=b' });
     expect(() => parseFields(['outcome'])).toThrow("'outcome' is not key=value");
+    expect(parseFields(['sessionId=12345678', 'endedAt=', 'pr='])).toEqual({ sessionId: '12345678', endedAt: undefined, pr: undefined });
+    expect(() => parseFields(['pr=abc'])).toThrow('pr is a number');
   });
 });
 
