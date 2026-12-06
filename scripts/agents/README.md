@@ -63,8 +63,8 @@ stack up, peaked at 7.7 GB used of WSL's 15.8 GB (8.1 GB still available). A slo
 about 0.6 GB. Image builds and Playwright are the peaks.
 
 The sign-in address throttle (30 failures per 15 minutes) is per api and database, so each slot
-counts its own. A slot running `pnpm test:e2e:prod` twice within 15 minutes trips its own throttle
-(#225), not another slot's.
+counts its own. `pnpm test:e2e:prod` raises the address limit for its test api (#225), so repeated
+runs in one slot don't refuse each other.
 
 ### Recovery
 

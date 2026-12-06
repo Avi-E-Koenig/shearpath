@@ -4,7 +4,7 @@
 // a wrong password (401), an account with no open workspace (403) and too many attempts (429).
 // In demo mode, a visitor lands in a demo session with no sign-in. Run by `pnpm test:e2e` and
 // `pnpm test:e2e:prod` (scripts/e2e-prod.sh, which bootstraps the administrator).
-// The 429 test adds 5 failures to the browser's address, of the 30 it may have in 15 minutes.
+// The address limit doesn't apply here: `pnpm test:e2e:prod` raises it for its api (#225).
 import { expect, type Page, request, test } from '@playwright/test';
 import { appAlert } from '../alerts.ts';
 import { reloadingAfter } from '../reloads.ts';
