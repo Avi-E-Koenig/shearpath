@@ -54,9 +54,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: THROWAWAY deliberate failure (#241 gate proof, to be reverted)
-        run: exit 1
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
