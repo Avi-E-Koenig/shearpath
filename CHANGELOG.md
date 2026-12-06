@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.3.1](https://github.com/Avi-E-Koenig/shearpath/compare/v0.3.0...v0.3.1) (2026-12-06)
+
+
+### Features
+
+* Admin view in web-next ([#215](https://github.com/Avi-E-Koenig/shearpath/issues/215)) ([#224](https://github.com/Avi-E-Koenig/shearpath/issues/224)) ([0656187](https://github.com/Avi-E-Koenig/shearpath/commit/06561878e02734a84c37a3132944dd89a1db29cd))
+* headless worker runner ([#229](https://github.com/Avi-E-Koenig/shearpath/issues/229)) ([#234](https://github.com/Avi-E-Koenig/shearpath/issues/234)) ([7992fcb](https://github.com/Avi-E-Koenig/shearpath/commit/7992fcb2d4143339de1889f52b8f90ad5c1aea30))
+* isolated agent slots on HOME-AEK ([#227](https://github.com/Avi-E-Koenig/shearpath/issues/227)) ([#231](https://github.com/Avi-E-Koenig/shearpath/issues/231)) ([4bd9981](https://github.com/Avi-E-Koenig/shearpath/commit/4bd99819cf04dd5abc09db09d933452dd84116af))
+* Operator view in web-next ([#213](https://github.com/Avi-E-Koenig/shearpath/issues/213)) ([#221](https://github.com/Avi-E-Koenig/shearpath/issues/221)) ([72721e1](https://github.com/Avi-E-Koenig/shearpath/commit/72721e10d83adf64059c289118d1c02273af4a22))
+* per-request solve memory and minimum run ([#125](https://github.com/Avi-E-Koenig/shearpath/issues/125)) ([#245](https://github.com/Avi-E-Koenig/shearpath/issues/245)) ([05216ec](https://github.com/Avi-E-Koenig/shearpath/commit/05216ec14da35c921f59fc59511a171f5a3459f4))
+* Planner view in web-next ([#211](https://github.com/Avi-E-Koenig/shearpath/issues/211)) ([#219](https://github.com/Avi-E-Koenig/shearpath/issues/219)) ([8d1d361](https://github.com/Avi-E-Koenig/shearpath/commit/8d1d361192db1efabf62bd11ed84f8a682fb0b08))
+* record solve timings and peak memory on solve jobs ([#124](https://github.com/Avi-E-Koenig/shearpath/issues/124)) ([#246](https://github.com/Avi-E-Koenig/shearpath/issues/246)) ([e097adb](https://github.com/Avi-E-Koenig/shearpath/commit/e097adbbe8e228e1326fd8ccdb134ede2954cd0a))
+* serve web-next on 8420 and delete the Vue app ([#216](https://github.com/Avi-E-Koenig/shearpath/issues/216)) ([#237](https://github.com/Avi-E-Koenig/shearpath/issues/237)) ([fa72d97](https://github.com/Avi-E-Koenig/shearpath/commit/fa72d970aeea6956cd032b0d70a61b6e8b831df7))
+* startable-ticket filter, agent labels and state file ([#228](https://github.com/Avi-E-Koenig/shearpath/issues/228)) ([#232](https://github.com/Avi-E-Koenig/shearpath/issues/232)) ([f428aff](https://github.com/Avi-E-Koenig/shearpath/commit/f428aff4ed6df0a4ea78b479d275b632b6c7e9bb))
+* Supervisor view in web-next ([#214](https://github.com/Avi-E-Koenig/shearpath/issues/214)) ([#222](https://github.com/Avi-E-Koenig/shearpath/issues/222)) ([22be2c5](https://github.com/Avi-E-Koenig/shearpath/commit/22be2c5a09ac4b4144c0199ba6e276e2eb7a936f))
+* validate kerf and edge trim, and allow live solves for those profiles ([#238](https://github.com/Avi-E-Koenig/shearpath/issues/238)) ([cd07ab0](https://github.com/Avi-E-Koenig/shearpath/commit/cd07ab045cea7899f7751fba67e0f03086f3a4fc))
+* Warehouse view in web-next ([#212](https://github.com/Avi-E-Koenig/shearpath/issues/212)) ([#220](https://github.com/Avi-E-Koenig/shearpath/issues/220)) ([05ef94c](https://github.com/Avi-E-Koenig/shearpath/commit/05ef94c7a251726d6541a0210fad4b5ddd7563c9))
+* web-next app shell with switches, auth screens and live updates ([#210](https://github.com/Avi-E-Koenig/shearpath/issues/210)) ([#218](https://github.com/Avi-E-Koenig/shearpath/issues/218)) ([c5df00e](https://github.com/Avi-E-Koenig/shearpath/commit/c5df00ef48dd1c29ec0d27a07b8e6ae644729987))
+* web-next scaffold with sign-in on port 8421 ([#209](https://github.com/Avi-E-Koenig/shearpath/issues/209)) ([#217](https://github.com/Avi-E-Koenig/shearpath/issues/217)) ([4cf2ff1](https://github.com/Avi-E-Koenig/shearpath/commit/4cf2ff1c9ee16c7f42a7da4080753261de7567e7))
+
+
+### Documentation
+
+* name the developer peer by role in the playbook ([#239](https://github.com/Avi-E-Koenig/shearpath/issues/239)) ([6ef94f8](https://github.com/Avi-E-Koenig/shearpath/commit/6ef94f87c2f21c652dfe32df19c188e3b6a3aae0))
+* orchestrator playbook for agent workers ([#230](https://github.com/Avi-E-Koenig/shearpath/issues/230)) ([#235](https://github.com/Avi-E-Koenig/shearpath/issues/235)) ([fa54035](https://github.com/Avi-E-Koenig/shearpath/commit/fa54035ec836907f791211b2e6003445d67597e0))
+
 ## [0.3.0](https://github.com/Avi-E-Koenig/shearpath/compare/v0.2.0...v0.3.0) (2026-12-04)
 
 
