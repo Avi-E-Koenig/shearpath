@@ -43,8 +43,9 @@ export function solverInput(instance: SolverInstance): { items: string; bins: st
   };
 }
 
-/** Expected sheets, known before solving: total part area over the sheet's area (Quiet-Period Stop). */
+/** Expected sheets, known before solving: total part area over the trimmed sheet's area (Quiet-Period Stop). */
 export function expectedSheets(instance: LayoutInstance): number {
   const parts = instance.items.reduce((area, item) => area + item.widthMm * item.lengthMm * item.quantity, 0);
-  return parts / (instance.sheet.widthMm * instance.sheet.lengthMm);
+  const trim = 2 * instance.edgeTrimMm;
+  return parts / ((instance.sheet.widthMm - trim) * (instance.sheet.lengthMm - trim));
 }

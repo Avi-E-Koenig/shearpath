@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { type Certificate, type CertificateNode, type LayoutInstance, parseCertificate, validateLayout } from '../src/index.ts';
+import { type Certificate, type CertificateNode, type LayoutInstance, parseCertificate, type Rectangle, validateLayout } from '../src/index.ts';
 
 // The Two-Order Guillotine Scenario and PackingSolver's own certificate for it (precomputed/two-order-demo).
 const demoCertificate = readFileSync(new URL('../precomputed/two-order-demo/certificate.csv', import.meta.url), 'utf8');
@@ -185,12 +185,79 @@ describe('layout validation with kerf and edge trim', () => {
       { itemId: 'O-101 panel', xMm: 10, yMm: 10, widthMm: 500, lengthMm: 500, rotated: false },
       { itemId: 'O-101 panel', xMm: 10, yMm: 513, widthMm: 500, lengthMm: 500, rotated: false },
     ]);
-    // The left and bottom trim strips are not offcuts; the right and top trims fall to the offcuts beside them.
+    // Each trim is a scrap strip of its own. The first cuts run across the sheet's width, so the
+    // bottom and top trims run its full width and the left and right ones between them. The
+    // offcuts beside the right and top trims shrink by them.
     expect(first.waste).toEqual([
+      { xMm: 0, yMm: 0, widthMm: 1000, lengthMm: 10 },
+      { xMm: 0, yMm: 1490, widthMm: 1000, lengthMm: 10 },
+      { xMm: 0, yMm: 10, widthMm: 10, lengthMm: 1480 },
+      { xMm: 990, yMm: 10, widthMm: 10, lengthMm: 1480 },
       { xMm: 513, yMm: 1016, widthMm: 300, lengthMm: 300 },
-      { xMm: 816, yMm: 10, widthMm: 184, lengthMm: 1306 },
-      { xMm: 10, yMm: 1319, widthMm: 990, lengthMm: 181 },
+      { xMm: 816, yMm: 10, widthMm: 174, lengthMm: 1306 },
+      { xMm: 10, yMm: 1319, widthMm: 980, lengthMm: 171 },
     ]);
+  });
+
+  it('runs the trims along the first cuts the full length of the sheet, whichever way the profile cuts first', () => {
+    const vertical = validateLayout(kerf3trim10, fixture('two-order-kerf-3-trim-10-vertical.csv'));
+    expect(vertical.ok).toBe(true);
+    if (!vertical.ok) return;
+    expect(vertical.layout.sheets[0]!.waste).toEqual([
+      { xMm: 0, yMm: 0, widthMm: 10, lengthMm: 1500 },
+      { xMm: 990, yMm: 0, widthMm: 10, lengthMm: 1500 },
+      { xMm: 10, yMm: 0, widthMm: 980, lengthMm: 10 },
+      { xMm: 10, yMm: 1490, widthMm: 980, lengthMm: 10 },
+      { xMm: 10, yMm: 1319, widthMm: 500, lengthMm: 171 },
+      { xMm: 513, yMm: 1016, widthMm: 300, lengthMm: 474 },
+      { xMm: 816, yMm: 10, widthMm: 174, lengthMm: 1480 },
+    ]);
+    const horizontal = validateLayout(kerf3trim10, fixture('two-order-kerf-3-trim-10-horizontal.csv'));
+    expect(horizontal.ok).toBe(true);
+    if (!horizontal.ok) return;
+    expect(horizontal.layout.sheets[0]!.waste.slice(0, 4)).toEqual([
+      { xMm: 0, yMm: 0, widthMm: 1000, lengthMm: 10 },
+      { xMm: 0, yMm: 1490, widthMm: 1000, lengthMm: 10 },
+      { xMm: 0, yMm: 10, widthMm: 10, lengthMm: 1480 },
+      { xMm: 990, yMm: 10, widthMm: 10, lengthMm: 1480 },
+    ]);
+    // On every sheet the four trim strips take the whole trim, and no waste or piece overlaps another.
+    const overlap = (a: Rectangle, b: Rectangle) =>
+      a.xMm < b.xMm + b.widthMm && b.xMm < a.xMm + a.widthMm && a.yMm < b.yMm + b.lengthMm && b.yMm < a.yMm + a.lengthMm;
+    for (const { waste, placements } of [...vertical.layout.sheets, ...horizontal.layout.sheets]) {
+      expect(waste.slice(0, 4).reduce((sum, strip) => sum + strip.widthMm * strip.lengthMm, 0)).toBe(1000 * 1500 - 980 * 1480);
+      const all = [...waste, ...placements];
+      expect(all.filter((a, i) => all.slice(i + 1).some((b) => overlap(a, b)))).toEqual([]);
+    }
+  });
+
+  it('compares the trim in whole tenths of a millimetre, so a 12.7 mm trim is not mistaken for a piece in it', () => {
+    // A 974.6 mm square on a 1000 mm square sheet trimmed by 12.7 mm: in floating point, 12.7 + 974.6 > 1000 - 12.7.
+    const snug = parseCertificate(
+      [
+        'PLATE_ID,COPIES,NODE_ID,X,Y,WIDTH,HEIGHT,TYPE,CUT,PARENT',
+        '0,1,0,0,0,10000,10000,0,0,',
+        '0,1,1,0,0,127,127,-1,-1,0',
+        '0,1,2,0,127,127,9873,-1,-1,0',
+        '0,1,3,127,0,9873,127,-1,-1,0',
+        '0,1,4,127,127,9873,9873,-2,0,0',
+        '0,1,5,127,127,9873,9746,-2,1,4',
+        '0,1,6,127,127,9746,9746,0,2,5',
+        '0,1,7,9873,127,127,9746,-1,2,5',
+        '0,1,8,127,9873,9873,127,-1,1,4',
+      ].join('\n'),
+    );
+    const instance: LayoutInstance = {
+      sheet: { widthMm: 1000, lengthMm: 1000, count: 1 },
+      items: [{ id: 'square', widthMm: 974.6, lengthMm: 974.6, quantity: 1, rotationAllowed: false }],
+      stages: 2,
+      kerfMm: 0,
+      edgeTrimMm: 12.7,
+    };
+    const result = validateLayout(instance, snug);
+    expect(result.ok ? [] : result.problems).toEqual([]);
+    // The offcuts in the right and top trims are all trim: only the four strips are waste.
+    if (result.ok) expect(result.layout.sheets[0]!.waste).toHaveLength(4);
   });
 
   it("accepts PackingSolver's layout with a 3 mm kerf and no trim", () => {

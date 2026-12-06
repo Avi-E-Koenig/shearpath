@@ -38,4 +38,8 @@ describe("the solver's input", () => {
   it('expects sheets from the part area: the demo needs 1.93', () => {
     expect(expectedSheets(demo)).toBeCloseTo(2.9 / 1.5);
   });
+
+  it('expects sheets from the area left inside the edge trim', () => {
+    expect(expectedSheets({ ...demo, edgeTrimMm: 10 })).toBeCloseTo(2.9 / (0.98 * 1.48));
+  });
 });

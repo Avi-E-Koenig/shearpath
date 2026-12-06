@@ -149,6 +149,19 @@ describe('what a solve may be asked of', () => {
     expect(await refusalOf(finer.run((tx) => requestSolve(tx, { cuttingJobId: finer.cuttingJobId })))).toBe('profile-not-supported');
   });
 
+  it('refuses a solve when the edge trim leaves no room: none of the sheet, or too little for an item either way', async () => {
+    const { db, draftJob } = await database();
+    // The demo's sheets are 1000 × 1500 mm; its largest item is a 500 × 500 mm panel.
+    const trimmed = async (edgeTrimMm: number) => {
+      const draft = await draftJob();
+      await psql(db, `UPDATE planning.cutting_profile_revision SET edge_trim_mm = ${edgeTrimMm} WHERE workspace_id = '${draft.workspace}'`);
+      return draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    };
+    expect(await refusalOf(trimmed(500))).toBe('profile-not-supported');
+    expect(await refusalOf(trimmed(250.5))).toBe('profile-not-supported');
+    await expect(trimmed(250)).resolves.toMatchObject({ solveJobId: expect.any(String) });
+  });
+
   it('refuses a solve once the demand it planned is no longer accepted', async () => {
     const { db, draftJob } = await database();
     const draft = await draftJob();
