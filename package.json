@@ -13,6 +13,7 @@
     "test:integration": "bash scripts/env-init.sh && bash scripts/db-bootstrap.sh && turbo run test:integration --concurrency=2",
     "env:init": "bash scripts/env-init.sh",
     "stack:smoke": "bash scripts/stack-smoke.sh",
+    "agents:slot": "bash scripts/agents/slot.sh",
     "test:e2e": "pnpm --filter @shearpath/e2e test:e2e",
     "test:e2e:prod": "bash scripts/e2e-prod.sh",
     "test:live": "pnpm --filter @shearpath/solver-worker test:live && pnpm --filter @shearpath/e2e test:e2e:live",
