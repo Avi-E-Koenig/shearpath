@@ -32,11 +32,16 @@ afterAll(async () => {
   await rm(`${dbRoot}.fixtures`, { recursive: true, force: true });
 });
 
-/** A copy of db/migrations plus extra files, under db/ so the dbmate container can see it. */
-async function fixtureDir(name: string, extra: Record<string, string>): Promise<string> {
+/**
+ * A copy of db/migrations plus extra files, under db/ so the dbmate container can see it. `upTo`
+ * keeps only the migrations up to that version, for a test that needs no more of them.
+ */
+async function fixtureDir(name: string, extra: Record<string, string>, { upTo = '' } = {}): Promise<string> {
   const dir = `${dbRoot}.fixtures/${name}/`;
   await mkdir(dir, { recursive: true });
-  for (const file of await readdir(migrationsDir)) await cp(`${migrationsDir}${file}`, `${dir}${file}`);
+  for (const file of await readdir(migrationsDir)) {
+    if (!upTo || file.slice(0, file.indexOf('_')) <= upTo) await cp(`${migrationsDir}${file}`, `${dir}${file}`);
+  }
   for (const [file, sql] of Object.entries(extra)) await writeFile(`${dir}${file}`, sql);
   return dir;
 }
@@ -50,10 +55,16 @@ describe('the round trip: apply, reverse, compare, apply again', () => {
   });
 
   it("fails when a reverse doesn't restore the schema", async () => {
-    const dir = await fixtureDir('broken-reverse', {
-      '29990101000000_broken_reverse.sql':
-        '-- migrate:up\nCREATE INDEX workspace_name ON platform.workspace (name);\n\n-- migrate:down\n-- forgot DROP INDEX\n',
-    });
+    // Only the migration that creates platform.workspace before it: the whole set is the test
+    // above's, and would double this one's time (#249).
+    const dir = await fixtureDir(
+      'broken-reverse',
+      {
+        '29990101000000_broken_reverse.sql':
+          '-- migrate:up\nCREATE INDEX workspace_name ON platform.workspace (name);\n\n-- migrate:down\n-- forgot DROP INDEX\n',
+      },
+      { upTo: '20261015120000' },
+    );
     await expect(roundTrip(dir)).rejects.toThrow(/29990101000000_broken_reverse\.sql.*did not restore the schema/s);
   });
 });

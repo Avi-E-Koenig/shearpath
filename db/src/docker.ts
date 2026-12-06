@@ -83,6 +83,43 @@ export function dbmate(database: string, args: string[], dir = migrationsDir): P
   );
 }
 
+/**
+ * Runs `work` with one dbmate container kept up for `database`, for callers that run dbmate many
+ * times: each `docker compose run` starts a container (~0.5 s), an exec into a running one ~0.1 s
+ * (#249). The returned function runs dbmate in it like `dbmate` above; the container goes at the end,
+ * or after an hour if this process dies first.
+ */
+export async function withDbmate<T>(
+  database: string,
+  work: (dbmate: (args: string[], dir?: string) => Promise<string>) => Promise<T>,
+): Promise<T> {
+  const url = `postgres://shearpath_migrator:${secret('MIGRATOR_DB_PASSWORD')}@postgres:5432/${database}?sslmode=disable`;
+  const id = (
+    await compose(
+      ['--progress', 'quiet', 'run', '--detach', '--rm', '--no-deps', '-T', '-e', 'DATABASE_URL', '--entrypoint', 'sleep', 'dbmate', '3600'],
+      { DATABASE_URL: url },
+    )
+  ).trim();
+  const exec = async (args: string[], dir = migrationsDir) => {
+    if (!dir.startsWith(dbRoot)) throw new Error(`${dir} is not under db/, so the dbmate container can't see it`);
+    try {
+      const { stdout } = await run('docker', ['exec', id, 'dbmate', '--migrations-dir', `/db/${dir.slice(dbRoot.length)}`, ...args], {
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      return stdout;
+    } catch (error) {
+      const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+      // eslint-disable-next-line preserve-caught-error -- the caught error may hold a password
+      throw new Error(redact(`dbmate ${args.join(' ')} failed:\n${stdout ?? ''}${stderr ?? ''}`));
+    }
+  };
+  try {
+    return await work(exec);
+  } finally {
+    await run('docker', ['rm', '--force', id]).catch(() => undefined);
+  }
+}
+
 /** The schema with owners and grants, which dbmate's own dump leaves out (ADR 0019). */
 export async function dumpSchema(database: string, user = 'postgres'): Promise<string> {
   return normalizeDump(await compose(['exec', '-T', 'postgres', 'pg_dump', '--schema-only', '-U', user, '-d', database]));
