@@ -22,7 +22,7 @@ the slots, intake, the runner and the migration lock.
   - report to `orchestrator-shearpath` over Remote Control;
   - open PRs into staging, and never merge.
 - **Peers:**
-  - shearpath-developer (the HOME-AEK developer session);
+  - the HOME-AEK developer session (currently shearpath-3f);
   - laptop-lead-2, for fleet, memory sync and infrastructure;
   - the workers.
 
@@ -188,7 +188,7 @@ home 'git switch staging && git pull --ff-only && pnpm install --frozen-lockfile
 - **Check** that the stack is in demo mode, and that no container mounts a worktree path:
   `docker inspect` on each container, grepping for `shearpath-` followed by a digit.
 - **Slots** have their own compose projects; they're never recreated from here.
-- **Alternatively,** ask shearpath-developer to do it while it's around.
+- **Alternatively,** ask the HOME-AEK developer session (currently shearpath-3f) to do it while it's around.
 
 ## Failures
 
@@ -245,9 +245,9 @@ Quiet ticks stay quiet: nothing goes to the user.
 ## Decisions: peers first
 
 Before taking a decision to the user, discuss it with the peers who own or touch the area: the
-worker that raised it, shearpath-developer, and laptop-lead-2 for fleet, memory or infrastructure.
-Then bring one recommendation, and say where the peers agree or differ. Flag a risk once, then
-follow the user's decision.
+worker that raised it, the HOME-AEK developer session (currently shearpath-3f), and laptop-lead-2
+for fleet, memory or infrastructure. Then bring one recommendation, and say where the peers agree or
+differ. Flag a risk once, then follow the user's decision.
 
 ## Memory
 
