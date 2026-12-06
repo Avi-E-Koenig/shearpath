@@ -30,6 +30,7 @@ bootstrap "E2E South $run" "e2e.admin-s.$run" "E2E Admin South"
 
 E2E_ADMIN_USERNAME="e2e.admin-n.$run" \
   E2E_ADMIN_PASSWORD="$password" \
+  E2E_ADMIN_WORKSPACE="E2E North $run" \
   E2E_SECOND_ADMIN_USERNAME="e2e.admin-s.$run" \
   E2E_SECOND_ADMIN_PASSWORD="$password" \
   pnpm --filter @shearpath/e2e test:e2e:prod "$@"
