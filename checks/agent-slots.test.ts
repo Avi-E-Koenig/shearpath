@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { MAIN_STACK, SLOTS, slotConfig, slotEnv } from '../scripts/agents/slots.ts';
 
 /**
- * Agent slots (#227): slot N is Compose project shearpath-sN on ports 8420 + 10·N, the one above, and 5420 + 10·N, so no
+ * Agent slots (#227): slot N is Compose project shearpath-sN on ports 8420 + 10·N and 5420 + 10·N, so no
  * slot shares a container, volume or port with another slot or with the user's demo stack.
  */
 const cli = fileURLToPath(new URL('../scripts/agents/slots.ts', import.meta.url));
@@ -12,11 +12,11 @@ const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], {
 
 describe('slotConfig', () => {
   it.each([
-    [1, 'shearpath-s1', 8430, 8431, 5430],
-    [2, 'shearpath-s2', 8440, 8441, 5440],
-    [3, 'shearpath-s3', 8450, 8451, 5450],
-  ])('slot %i is %s on %i, %i and %i', (slot, project, proxyPort, nextPort, postgresPort) => {
-    expect(slotConfig(slot)).toEqual({ slot, project, proxyPort, nextPort, postgresPort, worktree: project });
+    [1, 'shearpath-s1', 8430, 5430],
+    [2, 'shearpath-s2', 8440, 5440],
+    [3, 'shearpath-s3', 8450, 5450],
+  ])('slot %i is %s on %i and %i', (slot, project, proxyPort, postgresPort) => {
+    expect(slotConfig(slot)).toEqual({ slot, project, proxyPort, postgresPort, worktree: project });
     expect(slotConfig(String(slot))).toEqual(slotConfig(slot));
   });
 
@@ -26,7 +26,7 @@ describe('slotConfig', () => {
 
   it('keeps every slot apart from the others and from the demo stack', () => {
     const configs = SLOTS.map(slotConfig);
-    const ports = configs.flatMap((c) => [c.proxyPort, c.nextPort, c.postgresPort]);
+    const ports = configs.flatMap((c) => [c.proxyPort, c.postgresPort]);
     expect(new Set(ports).size).toBe(ports.length);
     for (const port of MAIN_STACK.ports) expect(ports).not.toContain(port);
     const projects = configs.map((c) => c.project);
@@ -37,7 +37,7 @@ describe('slotConfig', () => {
 
 describe('slotEnv', () => {
   it('sets the Compose project and the ports smoke and e2e read', () => {
-    expect(slotEnv(slotConfig(2))).toEqual({ COMPOSE_PROJECT_NAME: 'shearpath-s2', PROXY_PORT: '8440', PROXY_NEXT_PORT: '8441', POSTGRES_PORT: '5440' });
+    expect(slotEnv(slotConfig(2))).toEqual({ COMPOSE_PROJECT_NAME: 'shearpath-s2', PROXY_PORT: '8440', POSTGRES_PORT: '5440' });
   });
 });
 
@@ -45,7 +45,7 @@ describe('the CLI slot.sh uses', () => {
   it('prints a slot’s variables as KEY=value lines', () => {
     const result = run('env', '3');
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe('COMPOSE_PROJECT_NAME=shearpath-s3\nPROXY_PORT=8450\nPROXY_NEXT_PORT=8451\nPOSTGRES_PORT=5450\n');
+    expect(result.stdout).toBe('COMPOSE_PROJECT_NAME=shearpath-s3\nPROXY_PORT=8450\nPOSTGRES_PORT=5450\n');
   });
 
   it('lists the slots', () => {

@@ -9,8 +9,7 @@ Everything runs in Docker under one Compose file, on any Docker host. The hostin
 ```mermaid
 flowchart LR
   browser["Browser<br/>role views"] -- "HTTPS: /, /api, /socket.io" --> proxy["proxy<br/>(nginx)"]
-  proxy --> web["web<br/>Vue 3 static build"]
-  proxy -- "second port, until the cutover" --> webnext["web-next<br/>Next.js static export"]
+  proxy --> web["web<br/>Next.js static export"]
   proxy -- "REST /api/v1" --> api["api<br/>commands, queries,<br/>Socket.IO gateway"]
   proxy -- "WebSocket /socket.io" --> api
   api <--> db[("postgres<br/>data, ledger, outbox,<br/>solve queue")]
@@ -23,9 +22,8 @@ flowchart LR
 
 | Service | Image | Role | Scales |
 |---|---|---|---|
-| `proxy` | nginx | TLS and routing: `/` to `web`; `/api` and `/socket.io` to `api` (with WebSocket upgrade, no sticky sessions needed). Until the cutover, a second port (8421) serves `/` from `web-next` with the same `/api` and `/socket.io` | 1 |
-| `web` | `apps/web` | Static Vue 3 build; bug fixes only while `web-next` replaces it | 1 |
-| `web-next` | `apps/web-next` | Next.js + MUI static export, served by nginx: the port of `web` under way ([ADR 0023](adr/0023-nextjs-mui-static-frontend.md), [#208](https://github.com/Avi-E-Koenig/shearpath/issues/208)) | 1 |
+| `proxy` | nginx | TLS and routing: `/` to `web`; `/api` and `/socket.io` to `api` (with WebSocket upgrade, no sticky sessions needed) | 1 |
+| `web` | `apps/web-next` | Next.js + MUI static export, served by nginx, one route per view ([ADR 0023](adr/0023-nextjs-mui-static-frontend.md)) | 1 |
 | `api` | `apps/api` | NestJS on Express: REST commands and queries ([ADR 0012](adr/0012-rest-json-api-with-openapi.md)), plus the Socket.IO gateway, which accepts connections, joins rooms and replays missed events ([ADR 0013](adr/0013-websocket-live-updates.md)). Never runs the solver. | replicas, stateless |
 | `events` | `apps/api`, separate command (NestJS standalone) | Outbox publisher and consumers: numbers committed events in publication order, updates screen projections, creates tasks and notifications, and, through a separate live-delivery consumer with its own checkpoint, emits each event to its Socket.IO room; it is the only sender of live updates ([ADR 0006](adr/0006-transactional-outbox.md), [ADR 0013](adr/0013-websocket-live-updates.md)) | 1, enforced by an advisory lock (one checkpoint per consumer) |
 | `solver-worker` | `apps/solver-worker` | NestJS standalone. Claims solve jobs and runs each as a PackingSolver child process ([ADR 0010](adr/0010-solver-workers-with-postgres-queue.md)) | replicas; `SOLVER_CONCURRENCY` solves each |
@@ -51,8 +49,7 @@ One TypeScript monorepo, managed with pnpm workspaces and Turborepo ([ADR 0016](
 apps/
   api/              REST + Socket.IO gateway; also the `events` command
   solver-worker/    job claiming, child-process runner, limits, quiet-period stop
-  web/              Vue 3 role views (planner, warehouse, operator, supervisor); frozen to bug fixes
-  web-next/         Next.js + MUI static export replacing web, one route per view (ADR 0023)
+  web-next/         the web app: Next.js + MUI static export, one route per view (ADR 0023)
 packages/
   contracts/        REST, event and WebSocket schemas (zod): source of OpenAPI and the typed client
   platform/         workspace scoping, transactions with retry, idempotency, outbox, logging

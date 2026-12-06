@@ -15,7 +15,6 @@ const values: BriefValues = {
   worktree: '/w/shearpath-s1',
   branch: 'test/154-live-gateway-paths',
   proxyPort: 8430,
-  nextPort: 8431,
   postgresPort: 5430,
   tools: '/w/shearpath-229/scripts/agents',
   root: '/w/shearpath-229',
@@ -29,7 +28,7 @@ describe('the brief template', () => {
 
   it('names the worker, the issue, the slot, its ports and branch', () => {
     expect(brief).toContain('You are fl-s1-154, a Shearpath worker on HOME-AEK, working issue #154: test: live gateway paths.');
-    expect(brief).toContain('web on http://127.0.0.1:8430, web-next on http://127.0.0.1:8431, Postgres on 127.0.0.1:5430');
+    expect(brief).toContain('web on http://127.0.0.1:8430, Postgres on 127.0.0.1:5430');
     expect(brief).toContain('on branch `test/154-live-gateway-paths`');
   });
 
@@ -37,7 +36,7 @@ describe('the brief template', () => {
     expect(brief).toContain('`gh pr create --base staging`, with a Conventional Commits title');
     expect(brief).toContain('starts with "Closes #154"');
     expect(brief).toContain('Never merge. Never push to staging or main.');
-    expect(brief).toContain('Never touch another slot (shearpath-s*), the main checkout (/w/shearpath) or the main stack (8420/8421/5420).');
+    expect(brief).toContain('Never touch another slot (shearpath-s*), the main checkout (/w/shearpath) or the main stack (8420/5420).');
     expect(brief).toContain('defaults to 8420, the user');
   });
 

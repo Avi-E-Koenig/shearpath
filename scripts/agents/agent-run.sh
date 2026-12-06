@@ -100,7 +100,7 @@ prepare_run() {
     const read = (f) => (f ? require("fs").readFileSync(f, "utf8").trim() : undefined);
     console.log(JSON.stringify({
       worker: `fl-s${slot}-${issue}`, issue: Number(issue), title, ...(parent ? { parent: Number(parent) } : {}),
-      slot: Number(slot), worktree, branch, proxyPort: Number(env.PROXY_PORT), nextPort: Number(env.PROXY_NEXT_PORT),
+      slot: Number(slot), worktree, branch, proxyPort: Number(env.PROXY_PORT),
       postgresPort: Number(env.POSTGRES_PORT), tools, root, main, run, reportTo, migration: migration === "true",
       answer: read(answerFile), extra: read(extraFile),
     }));

@@ -17,12 +17,11 @@ touch another slot or the user's demo stack.
 |---|---|---|---|---|
 | Checkout | `shearpath/` | `shearpath-s1/` | `shearpath-s2/` | `shearpath-s3/` |
 | Compose project | `shearpath` | `shearpath-s1` | `shearpath-s2` | `shearpath-s3` |
-| Web (Vue) | 8420 | 8430 | 8440 | 8450 |
-| web-next | 8421 | 8431 | 8441 | 8451 |
+| Web (proxy) | 8420 | 8430 | 8440 | 8450 |
 | Postgres | 5420 | 5430 | 5440 | 5450 |
 
-The rule is in [`slots.ts`](slots.ts): proxy `8420 + 10·N`, web-next one above it, Postgres
-`5420 + 10·N`, slots 1–3 only. It's unit-tested in `checks/agent-slots.test.ts`. The Compose project
+The rule is in [`slots.ts`](slots.ts): proxy `8420 + 10·N`, Postgres `5420 + 10·N`,
+slots 1–3 only. It's unit-tested in `checks/agent-slots.test.ts`. The Compose project
 namespaces the slot's containers, network, images and Postgres volume (`shearpath-sN_postgres-data`).
 **The main stack is never a slot**, and no slot command acts on it.
 
@@ -45,8 +44,7 @@ Run them from any checkout of the repository (`pnpm agents:slot …` or `bash sc
 | `env <slot>` | Prints the slot's variables as `export` lines. |
 
 **Run smoke and e2e through `run`.** `scripts/stack-smoke.sh` and `e2e/playwright.config.ts` read
-`PROXY_PORT` and `PROXY_NEXT_PORT` from the environment, not from `.env`, and default to the main
-stack's 8420/8421. Inside a slot's worktree, always:
+`PROXY_PORT` from the environment, not from `.env`, and default to the main stack's 8420. Inside a slot's worktree, always:
 
 ```bash
 pnpm agents:slot run 1 -- pnpm test:e2e
@@ -272,11 +270,10 @@ The keyword hint from intake is only a warning on tickets without the `migration
 
 ```bash
 bash scripts/agents/slot.sh run <slot> -- node <checkout>/e2e/scripts/screenshots.ts --out <dir> /planner /operator@820 /warehouse@390
-bash scripts/agents/slot.sh run <slot> -- node <checkout>/e2e/scripts/screenshots.ts --out <dir> --vue /
 ```
 
-- One full-page PNG per route, at the given width (1280 by default), of web-next (or the Vue app
-  with `--vue`) in demo mode.
+- One full-page PNG per route, at the given width (1280 by default), of the web app in
+  demo mode.
 - Console errors are listed at the end.
 - It refuses to run outside `slot.sh run`, so it never shoots the user's demo stack.
 

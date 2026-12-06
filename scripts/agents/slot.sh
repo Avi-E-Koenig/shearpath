@@ -55,6 +55,7 @@ write_env() {
   [[ -f $source ]] || die "no .env in the main checkout ($main): run pnpm env:init there"
   (
     umask 077
+    # PROXY_NEXT_PORT too: web-next's second port from before the cutover (#216), in an older .env.
     grep -vE '^(COMPOSE_PROJECT_NAME|PROXY_PORT|PROXY_NEXT_PORT|POSTGRES_PORT)=' "$source" > "$dir/.env.slot"
     echo "# slot $slot (scripts/agents/slot.sh): its own Compose project and ports" >> "$dir/.env.slot"
     node "$here/slots.ts" env "$slot" >> "$dir/.env.slot"
@@ -125,7 +126,7 @@ status() {
     else
       health="$healthy/$total healthy, api not answering"
     fi
-    printf '%-5s %-6s %-36s %-17s %s\n' "$s" "$issue" "$branch" "$PROXY_PORT/$PROXY_NEXT_PORT/$POSTGRES_PORT" "$health"
+    printf '%-5s %-6s %-36s %-17s %s\n' "$s" "$issue" "$branch" "$PROXY_PORT/$POSTGRES_PORT" "$health"
   done
 }
 

@@ -58,8 +58,7 @@ jobs:
       - name: Compose stack smoke test
         run: pnpm stack:smoke
 
-      # Browser tests against the stack the smoke test left running (#84). Chromium only. The `next`
-      # project runs web-next's specs on its own port, 8421, until the cutover (ADR 0023).
+      # Browser tests against the stack the smoke test left running (#84). Chromium only.
       - name: Install Chromium for Playwright
         run: pnpm --filter @shearpath/e2e exec playwright install --with-deps chromium
 

@@ -1,8 +1,7 @@
 # The proxy (architecture.md §1): / to web; /api and /socket.io to api. Socket.IO runs over
 # WebSocket only, so no sticky sessions are needed (ADR 0013). TLS is the host's concern until
-# a host is chosen (ADR 0008). Until the cutover (#216), a second port serves web-next (ADR 0023)
-# the same way: only / differs, so each app is same-origin with the api, and the session cookie
-# and the api's origin check work alike.
+# a host is chosen (ADR 0008). The web app is web-next's Next.js static export (ADR 0023), on the
+# same origin as the api, so the session cookie and the api's origin check work.
 map $http_upgrade $connection_upgrade {
   default upgrade;
   ''      close;
@@ -15,16 +14,10 @@ map $http_upgrade $connection_upgrade {
 # request's path still passes through unchanged.
 resolver 127.0.0.11 valid=1s ipv6=off;
 
-# Port 80 (published as 8420) serves web; port 81 (8421) serves web-next.
-map $server_port $web_upstream {
-  81      http://web-next:80;
-  default http://web:80;
-}
-
 server {
   listen 80;
-  listen 81;
   set $api_upstream http://api:3000;
+  set $web_upstream http://web:80;
 
   location /socket.io/ {
     proxy_pass $api_upstream;
