@@ -125,7 +125,7 @@ status() {
     else
       health="$healthy/$total healthy, api not answering"
     fi
-    printf '%-5s %-6s %-36s %-17s %s\n' "$s" "$issue" "$branch" "$PROXY_PORT/$PROXY_NEXT_PORT/$POSTGRES_PORT" "$health"
+    printf '%-5s %-6s %-36s %-17s %s\n' "$s" "$issue" "$branch" "$PROXY_PORT/$POSTGRES_PORT" "$health"
   done
 }
 

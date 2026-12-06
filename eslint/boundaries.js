@@ -8,7 +8,8 @@
 //   so a new context gets these rules without editing this file.
 // - A context may depend on any other package's published API: the kernel, solver-adapter and
 //   the other contexts.
-// - web and web-next may depend only on the client-side packages.
+// - web and web-next may depend only on the client-side packages (web is gone since the cutover,
+//   #216, but keeps its rule in case web-next is renamed back to it).
 // - `@shearpath/db`, the migration tooling and database test harness, is for tests only: any
 //   package's test/ folder may import it, and nothing else may.
 import path from 'node:path';

@@ -16,7 +16,6 @@ export type BriefValues = {
   worktree: string;
   branch: string;
   proxyPort: number;
-  nextPort: number;
   postgresPort: number;
   /** The runner's own checkout's scripts/agents, absolute. */
   tools: string;

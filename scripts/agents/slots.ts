@@ -3,6 +3,10 @@
 // namespaces its containers, network and Postgres volume, and its ports: proxy 8420 + 10·N,
 // web-next one above it, Postgres 5420 + 10·N. The demo stack is the rule's N = 0, which is never
 // a slot: slot 1 is 8430/8431/5430, slot 2 8440/8441/5440, slot 3 8450/8451/5450.
+// Since the cutover (#216) web-next is the proxy's only app and Compose ignores PROXY_NEXT_PORT, but
+// the rule keeps emitting it, and keeps 8421 reserved for the main stack, until every branch from
+// before the cutover is rebased: such a branch in a slot still publishes web-next on it, and must
+// neither reach the user's 8421 nor collide with another slot.
 // A pure rule, unit-tested in checks/agent-slots.test.ts; scripts/agents/slot.sh asks it through
 // the CLI below:
 //   node scripts/agents/slots.ts env <slot>   → KEY=value lines for the slot's .env and environment
