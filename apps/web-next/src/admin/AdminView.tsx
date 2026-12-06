@@ -18,7 +18,6 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, data, type Role, type Schemas } from '../api/client';
@@ -28,6 +27,7 @@ import { VIEW_ROLES } from '../roles';
 import { isUnexpected, reportFailure } from '../shell/notices';
 import { Refusal, Scroll, Section } from '../shell/Section';
 import { EmptyState, ListSkeleton } from '../shell/states';
+import { ConfirmMemberAction, type MemberAction } from './ConfirmMemberAction';
 import { TemporaryPassword } from './TemporaryPassword';
 
 type Member = Schemas['Member'];
@@ -50,7 +50,9 @@ const status = (member: Member) => (member.disabled ? 'disabled' : member.mustCh
 const statusColor = { active: 'success', 'temporary password': 'warning', disabled: 'default' } as const;
 
 export function AdminView() {
-  const me = useSession().data?.account?.username;
+  const session = useSession().data;
+  const me = session?.account?.username;
+  const workspace = session?.workspaces.find((candidate) => candidate.id === session.workspaceId)?.name;
   const queryClient = useQueryClient();
   const members = useQuery(membersQuery);
   const [busy, setBusy] = useState(false);
@@ -107,6 +109,7 @@ export function AdminView() {
                       key={member.accountId}
                       member={member}
                       isMe={member.username === me}
+                      workspace={workspace}
                       busy={busy}
                       refusal={refusalAt(member.accountId)}
                       onStart={clearError}
@@ -187,6 +190,7 @@ function RolePicker({ legend, roles, onChange }: { legend: string; roles: Role[]
 function MemberRow({
   member,
   isMe,
+  workspace,
   busy,
   refusal,
   onStart,
@@ -196,6 +200,7 @@ function MemberRow({
 }: {
   member: Member;
   isMe: boolean;
+  workspace?: string;
   busy: boolean;
   refusal?: string;
   onStart: () => void;
@@ -205,8 +210,8 @@ function MemberRow({
 }) {
   /** The roles chosen so far, while they're being edited. */
   const [editing, setEditing] = useState<Role[]>();
-  /** Awaiting a second click to remove or reset. */
-  const [confirming, setConfirming] = useState<'remove' | 'reset'>();
+  /** The destructive change whose confirmation dialog is open. */
+  const [confirming, setConfirming] = useState<MemberAction>();
   const memberStatus = status(member);
   return (
     <TableRow data-member={member.username} sx={{ verticalAlign: 'top' }}>
@@ -220,12 +225,12 @@ function MemberRow({
         <Chip label={memberStatus} color={statusColor[memberStatus]} variant="outlined" />
       </TableCell>
       <TableCell>
-        {/* The three actions in a row on a desktop, stacked below md; a confirmation's question wraps above its buttons. */}
+        {/* The three actions in a row on a desktop, stacked below md. */}
         <Stack
-          direction={confirming || editing ? 'row' : { xs: 'column', md: 'row' }}
+          direction={editing ? 'row' : { xs: 'column', md: 'row' }}
           spacing={1}
           useFlexGap
-          sx={{ flexWrap: confirming ? 'wrap' : 'nowrap', alignItems: confirming || editing ? 'center' : { xs: 'stretch', md: 'center' }, justifyContent: 'flex-end', '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
+          sx={{ alignItems: editing ? 'center' : { xs: 'stretch', md: 'center' }, justifyContent: 'flex-end', '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
         >
           {editing ? (
             <>
@@ -240,38 +245,29 @@ function MemberRow({
               </Button>
               <Button onClick={() => setEditing(undefined)}>Cancel</Button>
             </>
-          ) : confirming ? (
-            <>
-              <Typography variant="body2" sx={{ flexBasis: '100%', textAlign: 'right', minWidth: { xs: 180, md: 260 } }}>
-                {confirming === 'remove' ? `Remove ${member.username} from this workspace?` : `Reset ${member.username}'s password? Every session of the account ends.`}
-              </Typography>
-              <Button
-                variant="contained"
-                color="error"
-                disabled={busy}
-                onClick={() => {
-                  setConfirming(undefined);
-                  void (confirming === 'remove' ? onRemove() : onReset());
-                }}
-              >
-                {confirming === 'remove' ? 'Yes, remove' : 'Yes, reset'}
-              </Button>
-              <Button onClick={() => setConfirming(undefined)}>Cancel</Button>
-            </>
           ) : (
             <>
-              <Button variant="outlined" disabled={busy} onClick={() => (setEditing([...member.roles]), setConfirming(undefined), onStart())}>
+              <Button variant="outlined" disabled={busy} onClick={() => (setEditing([...member.roles]), onStart())}>
                 Change roles
               </Button>
-              <Button variant="outlined" disabled={busy} onClick={() => (setConfirming('reset'), setEditing(undefined), onStart())}>
+              <Button variant="outlined" disabled={busy} onClick={() => (setConfirming('reset'), onStart())}>
                 Reset password
               </Button>
-              <Button variant="outlined" color="error" disabled={busy} onClick={() => (setConfirming('remove'), setEditing(undefined), onStart())}>
+              <Button variant="outlined" color="error" disabled={busy} onClick={() => (setConfirming('remove'), onStart())}>
                 Remove
               </Button>
             </>
           )}
         </Stack>
+        {confirming && (
+          <ConfirmMemberAction
+            action={confirming}
+            username={member.username}
+            workspace={workspace}
+            onConfirm={confirming === 'remove' ? onRemove : onReset}
+            onCancel={() => setConfirming(undefined)}
+          />
+        )}
         <Box sx={{ textAlign: 'right' }}>
           <Refusal message={refusal} />
         </Box>

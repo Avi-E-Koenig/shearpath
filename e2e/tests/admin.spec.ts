@@ -37,6 +37,13 @@ async function memberSignsIn(browser: Browser, username: string, password: strin
   return page;
 }
 
+/** A member's confirmation dialog (#252): it names the member and, when the run knows it, the workspace. */
+function confirmation(page: Page, action: 'remove' | 'reset', username: string) {
+  if (action === 'reset') return page.getByRole('dialog', { name: `Reset ${username}'s password?` });
+  const name = admin.workspace ? `Remove ${username} from ${admin.workspace}?` : new RegExp(`^Remove ${username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} from .+\\?$`);
+  return page.getByRole('dialog', { name });
+}
+
 /** The page's session ended: a reload shows the sign-in page. */
 async function expectSignedOut(page: Page) {
   await page.reload();
@@ -91,7 +98,10 @@ test.describe('the Admin view @prod', () => {
     // Reset: a new temporary password, once; every session of the account ends.
     const again = await memberSignsIn(browser, username, created);
     await row.getByRole('button', { name: 'Reset password' }).click();
-    await row.getByRole('button', { name: 'Yes, reset' }).click();
+    const confirmReset = confirmation(page, 'reset', username);
+    await expect(confirmReset).toContainText(`A temporary password is then shown to you once, to give to ${username}`);
+    await confirmReset.getByRole('button', { name: 'Reset' }).click();
+    await expect(confirmReset).toHaveCount(0);
     await expect(dialog).toBeVisible();
     const reset = await dialog.getByTestId('temporary-password').inputValue();
     expect(reset).not.toBe(created);
@@ -102,7 +112,11 @@ test.describe('the Admin view @prod', () => {
 
     // Remove: the row goes, and so does the member's session here.
     await row.getByRole('button', { name: 'Remove' }).click();
-    await row.getByRole('button', { name: 'Yes, remove' }).click();
+    const confirmRemove = confirmation(page, 'remove', username);
+    await expect(confirmRemove).toContainText('Their account stays');
+    await expect(confirmRemove.getByRole('button', { name: 'Cancel' }), 'the safe choice has the focus').toBeFocused();
+    await confirmRemove.getByRole('button', { name: 'Remove' }).click();
+    await expect(confirmRemove).toHaveCount(0);
     await expect(row).toHaveCount(0);
     await expectSignedOut(after);
 
@@ -130,7 +144,9 @@ test.describe('the Admin view @prod', () => {
 
     const me = page.locator(`[data-member="${admin.username}"]`);
     await me.getByRole('button', { name: 'Reset password' }).click();
-    await me.getByRole('button', { name: 'Yes, reset' }).click();
+    const confirmReset = confirmation(page, 'reset', admin.username);
+    await confirmReset.getByRole('button', { name: 'Reset' }).click();
+    await expect(confirmReset, 'a refusal closes the dialog and shows in the row').toHaveCount(0);
     await expect(me.getByRole('alert')).toHaveText("You can't reset your own password. Use Change password at the top instead.");
 
     // Only where the administrator is the workspace's one administrator: otherwise this would demote them.
