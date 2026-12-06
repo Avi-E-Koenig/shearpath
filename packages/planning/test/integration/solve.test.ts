@@ -90,7 +90,7 @@ describe('requesting a live solve (demo step 3, re-solve)', () => {
     const { db, draftJob, events } = await database();
     const { workspace, run, cuttingJobId, panels, blanks } = await draftJob();
 
-    const { solveJobId, settings } = await run((tx) => requestSolve(tx, { cuttingJobId }));
+    const { solveJobId, settings } = await run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId }));
     expect(settings).toEqual({ mode: 'interactive', stopMethod: 'auto' });
     expect((await run((tx) => getCuttingJob(tx, cuttingJobId))).solves).toEqual([
       { id: solveJobId, state: 'queued', attempts: 0, settings, createdAt: expect.any(String) },
@@ -112,41 +112,58 @@ describe('requesting a live solve (demo step 3, re-solve)', () => {
   it('refuses a second solve while one is open, a solve of a released job, and one of no job', async () => {
     const { draftJob } = await database();
     const draft = await draftJob();
-    const { settings } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId, settings: { mode: 'background', timeLimitSeconds: 600 } }));
+    const { settings } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId, settings: { mode: 'background', timeLimitSeconds: 600 } }));
     expect(settings).toEqual({ mode: 'background', stopMethod: 'auto', timeLimitSeconds: 600 });
-    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('solve-in-progress');
-    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: crypto.randomUUID() })))).toBe('cutting-job-not-found');
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId })))).toBe('solve-in-progress');
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: crypto.randomUUID() })))).toBe('cutting-job-not-found');
 
     // Two requests at once with different keys: one queues, the other is refused.
     const raced = await draftJob();
-    const race = () => refusalOf(raced.run((tx) => requestSolve(tx, { cuttingJobId: raced.cuttingJobId })));
+    const race = () => refusalOf(raced.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: raced.cuttingJobId })));
     expect((await Promise.all([race(), race()])).sort()).toEqual(['solve-in-progress', undefined].sort());
 
     const released = await draftJob();
     await released.run((tx) => releaseCuttingJob(tx, { cuttingJobId: released.cuttingJobId, candidateId: released.precomputed }));
-    expect(await refusalOf(released.run((tx) => requestSolve(tx, { cuttingJobId: released.cuttingJobId })))).toBe('cutting-job-already-released');
+    expect(await refusalOf(released.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: released.cuttingJobId })))).toBe('cutting-job-already-released');
   });
 });
 
 describe('what a solve may be asked of', () => {
+  it('stores a minimum run and memory the planner set, and refuses ones the settings or the workers can’t meet', async () => {
+    const { draftJob } = await database();
+    const contradicted = await draftJob();
+    const ask = (settings: Parameters<typeof requestSolve>[1]['settings']) => contradicted.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: contradicted.cuttingJobId, settings }));
+    expect(await refusalOf(ask({ stopMethod: 'fixed', minimumSeconds: 30 }))).toBe('solve-settings-conflict');
+    expect(await refusalOf(ask({ minimumSeconds: 61, timeLimitSeconds: 60 }))).toBe('solve-settings-conflict');
+    // The demo job is small: its size class caps it at 120 s unless the planner sets a time limit.
+    expect(await refusalOf(ask({ minimumSeconds: 121 }))).toBe('solve-settings-conflict');
+    const roomy = (settings: Parameters<typeof requestSolve>[1]['settings'], largestSolveMb: number) =>
+      contradicted.run((tx) => requestSolve(tx, { largestSolveMb, cuttingJobId: contradicted.cuttingJobId, settings }));
+    expect(await refusalOf(roomy({ memoryMb: 1025 }, 1024))).toBe('solve-memory-too-large');
+    const { settings, solveJobId } = await roomy({ minimumSeconds: 60, timeLimitSeconds: 60, memoryMb: 1024 }, 1024);
+    expect(settings).toEqual({ mode: 'interactive', stopMethod: 'auto', minimumSeconds: 60, timeLimitSeconds: 60, memoryMb: 1024 });
+    const { solves } = await contradicted.run((tx) => getCuttingJob(tx, contradicted.cuttingJobId));
+    expect(solves).toContainEqual(expect.objectContaining({ id: solveJobId, settings }));
+  });
+
   it('refuses a solve when every sheet of the lot is reserved', async () => {
     const { draftJob } = await database();
     const draft = await draftJob();
     const { lotId } = (await draft.run((tx) => getCuttingJob(tx, draft.cuttingJobId)));
     await draft.run((tx) => reserve(tx, { lotId, sheets: 10, cuttingJobId: crypto.randomUUID() }));
-    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('lot-has-no-free-sheets');
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId })))).toBe('lot-has-no-free-sheets');
   });
 
   it('solves for a profile with kerf and edge trim, and refuses one finer than the solver’s tenth of a millimetre', async () => {
     const { db, draftJob } = await database();
     const draft = await draftJob();
     await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = 3, edge_trim_mm = 10 WHERE workspace_id = '${draft.workspace}'`);
-    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     expect(JSON.parse(await psql(db, `SELECT instance FROM planning.solve_job WHERE id = '${solveJobId}'`))).toMatchObject({ kerfMm: 3, edgeTrimMm: 10 });
 
     const finer = await draftJob();
     await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = 3.25 WHERE workspace_id = '${finer.workspace}'`);
-    expect(await refusalOf(finer.run((tx) => requestSolve(tx, { cuttingJobId: finer.cuttingJobId })))).toBe('profile-not-supported');
+    expect(await refusalOf(finer.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: finer.cuttingJobId })))).toBe('profile-not-supported');
   });
 
   it('refuses a solve when the edge trim leaves no room: none of the sheet, or too little for an item either way', async () => {
@@ -155,7 +172,7 @@ describe('what a solve may be asked of', () => {
     const trimmed = async (edgeTrimMm: number) => {
       const draft = await draftJob();
       await psql(db, `UPDATE planning.cutting_profile_revision SET edge_trim_mm = ${edgeTrimMm} WHERE workspace_id = '${draft.workspace}'`);
-      return draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+      return draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     };
     expect(await refusalOf(trimmed(500))).toBe('profile-not-supported');
     expect(await refusalOf(trimmed(250.5))).toBe('profile-not-supported');
@@ -167,7 +184,7 @@ describe('what a solve may be asked of', () => {
     const draft = await draftJob();
     // Release A has no command that withdraws accepted demand yet, so the superuser stands in for one.
     await psql(db, `UPDATE ordering."order" SET status = 'rejected' WHERE workspace_id = '${draft.workspace}'`);
-    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('demand-changed');
+    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId })))).toBe('demand-changed');
   });
 });
 
@@ -175,7 +192,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it('discards a result for a job the planner released while it solved, and fails the solve', async () => {
     const { solver, draftJob, events } = await database();
     const draft = await draftJob();
-    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     const claimed = (await claimSolveJob(solver, lease))!;
     await draft.run((tx) => releaseCuttingJob(tx, { cuttingJobId: draft.cuttingJobId, candidateId: draft.precomputed }));
 
@@ -192,8 +209,8 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const { solver, draftJob, events } = await database();
     const first = await draftJob();
     const second = await draftJob();
-    const { solveJobId } = await first.run((tx) => requestSolve(tx, { cuttingJobId: first.cuttingJobId }));
-    await second.run((tx) => requestSolve(tx, { cuttingJobId: second.cuttingJobId }));
+    const { solveJobId } = await first.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: first.cuttingJobId }));
+    await second.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: second.cuttingJobId }));
 
     const claimed = (await claimSolveJob(solver, lease))!;
     expect(claimed).toMatchObject({ workspaceId: first.workspace, solveJobId, cuttingJobId: first.cuttingJobId, attempt: 1 });
@@ -225,7 +242,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const { solver, draftJob } = await database();
     for (let i = 0; i < 2; i++) {
       const draft = await draftJob();
-      await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+      await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     }
     const claims = await Promise.all([claimSolveJob(solver, lease), claimSolveJob(solver, lease)]);
     expect(new Set(claims.map((claim) => claim!.solveJobId)).size).toBe(2);
@@ -234,7 +251,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it('lets an expired attempt neither renew nor publish once another attempt has claimed the job', async () => {
     const { solver, draftJob } = await database();
     const draft = await draftJob();
-    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
 
     const expired = (await claimSolveJob(solver, { leaseSeconds: 0.2 }))!;
     expect(await claimSolveJob(solver, lease)).toBeUndefined(); // held while the lease runs
@@ -256,7 +273,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it(`requeues an attempt that ended with nothing, and fails the job after ${MAX_SOLVE_ATTEMPTS} attempts`, async () => {
     const { solver, draftJob, events } = await database();
     const draft = await draftJob();
-    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
 
     for (let attempt = 1; attempt < MAX_SOLVE_ATTEMPTS; attempt++) {
       const claimed = (await claimSolveJob(solver, lease))!;
@@ -272,13 +289,13 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     expect(await events(draft.workspace, 'SolveFailed')).toEqual([{ cuttingJobId: draft.cuttingJobId, solveJobId, failure }]);
     expect(await claimSolveJob(solver, lease)).toBeUndefined();
     // A failed solve no longer blocks a new one.
-    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
   });
 
   it('fails a job whose last attempt’s lease expired, when a worker next claims', async () => {
     const { solver, draftJob, events } = await database();
     const draft = await draftJob();
-    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     for (let attempt = 1; attempt < MAX_SOLVE_ATTEMPTS; attempt++) {
       await abandonSolveAttempt(solver, { ...(await claimSolveJob(solver, lease))!, reason: 'a crash' });
     }
@@ -293,7 +310,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it('takes back an attempt given up for a shutdown without counting it', async () => {
     const { solver, draftJob } = await database();
     const draft = await draftJob();
-    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     for (let restart = 0; restart < MAX_SOLVE_ATTEMPTS + 1; restart++) {
       const claimed = (await claimSolveJob(solver, lease))!;
       expect(claimed.attempt).toBe(1);
@@ -306,7 +323,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it('fails the job at once when the solver ran as asked and found no layout', async () => {
     const { solver, draftJob, events } = await database();
     const draft = await draftJob();
-    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     const claimed = (await claimSolveJob(solver, lease))!;
     const failure = 'the solver found no layout (time-limit)';
     expect(await failSolveJob(solver, { ...claimed, failure })).toBe('failed');
@@ -317,7 +334,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it('fails the job when the result is not a valid layout, and saves no candidate', async () => {
     const { solver, draftJob } = await database();
     const draft = await draftJob();
-    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     const claimed = (await claimSolveJob(solver, lease))!;
     // Only the first sheet: the 2 panels and 6 blanks on the second are missing.
     const oneSheet = demoCertificate
@@ -331,7 +348,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     expect(job.solves[0]).toMatchObject({ state: 'failed' });
 
     const other = await draftJob();
-    await other.run((tx) => requestSolve(tx, { cuttingJobId: other.cuttingJobId }));
+    await other.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: other.cuttingJobId }));
     const next = (await claimSolveJob(solver, lease))!;
     const unreadable = await completeSolveJob(solver, { ...next, certificateCsv: 'not a certificate', solverCommit, stopReason: 'finished' });
     expect(unreadable).toMatchObject({ outcome: 'no-valid-layout', failure: expect.stringContaining("the certificate can't be read") });
@@ -343,7 +360,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const solveWith = async (kerfMm: number, edgeTrimMm: number, certificateCsv: string) => {
       const draft = await draftJob();
       await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = ${kerfMm}, edge_trim_mm = ${edgeTrimMm} WHERE workspace_id = '${draft.workspace}'`);
-      await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+      await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
       const claimed = (await claimSolveJob(solver, lease))!;
       return completeSolveJob(solver, { ...claimed, certificateCsv, solverCommit, stopReason: 'finished' });
     };
@@ -359,7 +376,7 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
   it('keeps the worker’s role to the queue: it sees every workspace’s solve jobs and no other planning table', async () => {
     const { app, solver, draftJob } = await database();
     const draft = await draftJob();
-    await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    await draft.run((tx) => requestSolve(tx, { largestSolveMb: 2048, cuttingJobId: draft.cuttingJobId }));
     expect(await solver.query(sql`select count(*)::int as n from planning.solve_job`)).toEqual([{ n: 1 }]);
     await expect(solver.query(sql`select lot_id from planning.cutting_job`)).rejects.toThrow(/permission denied/);
     await expect(solver.query(sql`select id from planning.work_order_revision`)).rejects.toThrow(/permission denied/);

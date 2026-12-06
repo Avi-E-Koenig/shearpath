@@ -43,6 +43,14 @@ describe('the quiet-period stop (vault: Quiet-Period Stop)', () => {
     expect(stopPlan(2, { ...interactive, timeLimitSeconds: 600 })).toMatchObject({ capSeconds: 600 });
   });
 
+  it('runs for the minimum the planner set in place of the job size’s, still under the cap', () => {
+    expect(stopPlan(2, { ...interactive, minimumSeconds: 90 })).toMatchObject({ minimumSeconds: 90, capSeconds: 120 });
+    expect(stopPlan(200, { ...interactive, minimumSeconds: 0 })).toMatchObject({ minimumSeconds: 0, capSeconds: 900 });
+    expect(stopPlan(2, { ...interactive, minimumSeconds: 600 })).toMatchObject({ minimumSeconds: 120, capSeconds: 120 });
+    expect(quietLongEnough(stopPlan(2, { ...interactive, minimumSeconds: 90 }), 89, 1)).toBe(false);
+    expect(quietLongEnough(stopPlan(2, { ...interactive, minimumSeconds: 90 }), 90, 1)).toBe(true);
+  });
+
   it('stops after max(W, k × t_last) with nothing better, never before a first layout or the minimum', () => {
     const plan = stopPlan(2, interactive); // W = 30 s, k = 1
     expect(quietLongEnough(plan, 100, undefined)).toBe(false);

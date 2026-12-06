@@ -55,8 +55,8 @@ write_env() {
   [[ -f $source ]] || die "no .env in the main checkout ($main): run pnpm env:init there"
   (
     umask 077
-    grep -vE '^(COMPOSE_PROJECT_NAME|PROXY_PORT|PROXY_NEXT_PORT|POSTGRES_PORT)=' "$source" > "$dir/.env.slot"
-    echo "# slot $slot (scripts/agents/slot.sh): its own Compose project and ports" >> "$dir/.env.slot"
+    grep -vE '^(COMPOSE_PROJECT_NAME|PROXY_PORT|PROXY_NEXT_PORT|POSTGRES_PORT|SOLVER_WORKER_MEMORY)=' "$source" > "$dir/.env.slot"
+    echo "# slot $slot (scripts/agents/slot.sh): its own Compose project, ports and solver memory" >> "$dir/.env.slot"
     node "$here/slots.ts" env "$slot" >> "$dir/.env.slot"
   )
   rm -f "$dir/.env"

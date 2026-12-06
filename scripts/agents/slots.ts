@@ -54,6 +54,9 @@ export function slotEnv(config: SlotConfig): Record<string, string> {
     PROXY_PORT: String(config.proxyPort),
     PROXY_NEXT_PORT: String(config.nextPort),
     POSTGRES_PORT: String(config.postgresPort),
+    // Three slots share HOME-AEK beside the main stack: each slot's solver worker keeps the old
+    // 1536m cap, below Compose's 2560m default, so its solves get at most 1 GiB (#125).
+    SOLVER_WORKER_MEMORY: '1536m',
   };
 }
 

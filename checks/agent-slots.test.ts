@@ -37,7 +37,7 @@ describe('slotConfig', () => {
 
 describe('slotEnv', () => {
   it('sets the Compose project and the ports smoke and e2e read', () => {
-    expect(slotEnv(slotConfig(2))).toEqual({ COMPOSE_PROJECT_NAME: 'shearpath-s2', PROXY_PORT: '8440', PROXY_NEXT_PORT: '8441', POSTGRES_PORT: '5440' });
+    expect(slotEnv(slotConfig(2))).toEqual({ COMPOSE_PROJECT_NAME: 'shearpath-s2', PROXY_PORT: '8440', PROXY_NEXT_PORT: '8441', POSTGRES_PORT: '5440', SOLVER_WORKER_MEMORY: '1536m' });
   });
 });
 
@@ -45,7 +45,7 @@ describe('the CLI slot.sh uses', () => {
   it('prints a slot’s variables as KEY=value lines', () => {
     const result = run('env', '3');
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe('COMPOSE_PROJECT_NAME=shearpath-s3\nPROXY_PORT=8450\nPROXY_NEXT_PORT=8451\nPOSTGRES_PORT=5450\n');
+    expect(result.stdout).toBe('COMPOSE_PROJECT_NAME=shearpath-s3\nPROXY_PORT=8450\nPROXY_NEXT_PORT=8451\nPOSTGRES_PORT=5450\nSOLVER_WORKER_MEMORY=1536m\n');
   });
 
   it('lists the slots', () => {
