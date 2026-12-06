@@ -13,7 +13,7 @@ import { resolveRoute, roleOf } from '../../roles';
 import { AppHeader } from '../../shell/AppHeader';
 import { ContextBar } from '../../shell/ContextBar';
 import { useScreen } from '../../shell/screen';
-import { EmptyState, ViewSkeleton } from '../../shell/states';
+import { EmptyState, Unreachable, ViewSkeleton } from '../../shell/states';
 
 const BUSINESS: readonly Role[] = ['planner', 'warehouse', 'operator', 'supervisor'];
 const isBusiness = (role: Role): role is DemoRole => BUSINESS.includes(role);
@@ -21,7 +21,7 @@ const isBusiness = (role: Role): role is DemoRole => BUSINESS.includes(role);
 export default function ViewsLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
-  const { session, ready } = useScreen('app');
+  const { session, ready, unreachable, retry } = useScreen('app');
   const resolution = ready && session.data ? resolveRoute(session.data.roles, roleOf(path)) : undefined;
   const acting = resolution && 'act' in resolution ? resolution.act : undefined;
   const target = resolution && 'redirect' in resolution ? resolution.redirect : undefined;
@@ -45,6 +45,8 @@ export default function ViewsLayout({ children }: { children: ReactNode }) {
           children
         ) : resolution && 'none' in resolution ? (
           <EmptyState title="Your roles have no view here yet.">An administrator can give you a role in this workspace.</EmptyState>
+        ) : unreachable ? (
+          <Unreachable onRetry={retry} />
         ) : (
           <ViewSkeleton />
         )}
