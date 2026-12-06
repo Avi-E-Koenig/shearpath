@@ -186,7 +186,7 @@ sequenceDiagram
   - The cap is the request's `timeLimitSeconds` if the planner set one, otherwise the job's size class (120, 300 or 900 s, Quiet-Period Stop). The worker kills the solver 15 s past the cap, or when the quiet-period rule says the search went quiet.
   - A crash keeps the last certificate if it passes validation (stop reason `crashed`); after any stop but a quiet one or a clean exit, an invalid certificate may be half-written, so the attempt is retried instead of failing the job.
   - A worker shutting down gives its jobs back without counting the attempt. A solver binary that won't start stops the worker claiming and fails its health check.
-  - Live solves are refused for profiles with kerf or edge trim until validation checks them.
+  - Kerf goes to the solver as `--cut-thickness` and the edge trim, the same on every edge, in its bins' trim columns. Validation checks that slices lie a kerf apart and that no piece lies in the trim (how the solver writes both: `packages/solver-adapter/test/fixtures/README.md`). A profile whose kerf or trim is finer than the solver's 0.1 mm is refused (`profile-not-supported`).
   - The live solve runs in CI's separate, non-required Live solve job (`pnpm test:live`).
 
 ## 6. Cross-cutting concerns

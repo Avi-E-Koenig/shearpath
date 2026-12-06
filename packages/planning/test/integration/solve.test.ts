@@ -137,11 +137,16 @@ describe('what a solve may be asked of', () => {
     expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('lot-has-no-free-sheets');
   });
 
-  it('refuses a solve for a profile with kerf or edge trim, which validation can’t check yet', async () => {
+  it('solves for a profile with kerf and edge trim, and refuses one finer than the solver’s tenth of a millimetre', async () => {
     const { db, draftJob } = await database();
     const draft = await draftJob();
-    await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = 3 WHERE workspace_id = '${draft.workspace}'`);
-    expect(await refusalOf(draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId })))).toBe('profile-not-supported');
+    await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = 3, edge_trim_mm = 10 WHERE workspace_id = '${draft.workspace}'`);
+    const { solveJobId } = await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+    expect(JSON.parse(await psql(db, `SELECT instance FROM planning.solve_job WHERE id = '${solveJobId}'`))).toMatchObject({ kerfMm: 3, edgeTrimMm: 10 });
+
+    const finer = await draftJob();
+    await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = 3.25 WHERE workspace_id = '${finer.workspace}'`);
+    expect(await refusalOf(finer.run((tx) => requestSolve(tx, { cuttingJobId: finer.cuttingJobId })))).toBe('profile-not-supported');
   });
 
   it('refuses a solve once the demand it planned is no longer accepted', async () => {
@@ -317,6 +322,25 @@ describe('the solver worker’s side of the queue (ADR 0010)', () => {
     const next = (await claimSolveJob(solver, lease))!;
     const unreadable = await completeSolveJob(solver, { ...next, certificateCsv: 'not a certificate', solverCommit, stopReason: 'finished' });
     expect(unreadable).toMatchObject({ outcome: 'no-valid-layout', failure: expect.stringContaining("the certificate can't be read") });
+  });
+
+  it('checks a result against the profile’s kerf and edge trim', async () => {
+    const { db, solver, draftJob } = await database();
+    const certificateOf = (name: string) => readFileSync(new URL(`../../../solver-adapter/test/fixtures/${name}`, import.meta.url), 'utf8');
+    const solveWith = async (kerfMm: number, edgeTrimMm: number, certificateCsv: string) => {
+      const draft = await draftJob();
+      await psql(db, `UPDATE planning.cutting_profile_revision SET kerf_mm = ${kerfMm}, edge_trim_mm = ${edgeTrimMm} WHERE workspace_id = '${draft.workspace}'`);
+      await draft.run((tx) => requestSolve(tx, { cuttingJobId: draft.cuttingJobId }));
+      const claimed = (await claimSolveJob(solver, lease))!;
+      return completeSolveJob(solver, { ...claimed, certificateCsv, solverCommit, stopReason: 'finished' });
+    };
+    expect(await solveWith(3, 10, certificateOf('two-order-kerf-3-trim-10.csv'))).toMatchObject({ outcome: 'saved', sheets: 4 });
+    // The zero-kerf demo layout can't be cut with a 3 mm blade, nor trimmed: no slice leaves room for either.
+    expect(await solveWith(3, 0, demoCertificate)).toMatchObject({ outcome: 'no-valid-layout', failure: expect.stringContaining('but the kerf is 3 mm') });
+    expect(await solveWith(0, 10, demoCertificate)).toMatchObject({
+      outcome: 'no-valid-layout',
+      failure: expect.stringContaining("the solver didn't trim the sheet's edges, but the cutting profile trims 10 mm"),
+    });
   });
 
   it('keeps the worker’s role to the queue: it sees every workspace’s solve jobs and no other planning table', async () => {

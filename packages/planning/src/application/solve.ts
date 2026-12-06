@@ -3,7 +3,7 @@ import { event } from '@shearpath/contracts';
 import { getLot } from '@shearpath/inventory';
 import { itemsForPlanning } from '@shearpath/ordering';
 import { type Database, refuse, inUnitOfWork, recordEvent, scopeToWorkspace, WorkspaceId, type WorkspaceTx } from '@shearpath/platform';
-import { type Certificate, CertificateFormatError, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
+import { type Certificate, CertificateFormatError, inSolverUnits, parseCertificate, validateLayout } from '@shearpath/solver-adapter';
 import { failureText, MAX_SOLVE_ATTEMPTS, type SolveInstance, type SolveRequest, type SolveSettings, solveSettings, type StopReason } from '../domain/solve.ts';
 import { insertCandidate, selectCuttingJob, selectCuttingProfile, selectWorkOrders } from '../infrastructure/planning-sql.ts';
 import {
@@ -40,10 +40,11 @@ export async function requestSolve(
   if (await selectOpenSolveJob(tx, job.id)) refuse(409, 'solve-in-progress', 'the cutting job already has a solve queued or running');
 
   const profile = (await selectCuttingProfile(tx, job.cuttingProfileRevisionId))!;
-  // Independent validation doesn't check kerf gaps or trimmed edges yet (ADR 0005), so a solver
-  // layout for such a profile couldn't be trusted.
-  if (profile.kerfMm !== 0 || profile.edgeTrimMm !== 0) {
-    refuse(422, 'profile-not-supported', 'live solves need a profile with no kerf and no edge trim until validation checks them');
+  // A profile may hold hundredths of a millimetre; the solver cuts in tenths, so it couldn't be asked.
+  const finer = (['kerfMm', 'edgeTrimMm'] as const).filter((cut) => !inSolverUnits(profile[cut]));
+  if (finer.length > 0) {
+    const named = finer.map((cut) => `${cut === 'kerfMm' ? 'kerf' : 'edge trim'} ${profile[cut]} mm`).join(' and ');
+    refuse(422, 'profile-not-supported', `the solver works in tenths of a millimetre, and the profile's ${named} is finer`);
   }
   const lot = (await getLot(tx, job.lotId)) ?? refuse(404, 'lot-not-found', 'the cutting job’s lot no longer exists');
   const workOrders = await selectWorkOrders(tx, job.id);

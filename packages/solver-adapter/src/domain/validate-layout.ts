@@ -12,11 +12,15 @@ export interface LayoutItem {
   readonly rotationAllowed: boolean;
 }
 
-/** What was asked of the solver: the sheets, the demand, and the cutting profile's stage count. */
+/** What was asked of the solver: the sheets, the demand, and the cutting profile's stages and cuts. */
 export interface LayoutInstance {
   readonly sheet: { readonly widthMm: number; readonly lengthMm: number; readonly count: number };
   readonly items: readonly LayoutItem[];
   readonly stages: number;
+  /** The material each cut takes: the gap between the slices it separates. */
+  readonly kerfMm: number;
+  /** Trimmed off every edge of the sheet: no piece lies within it. It includes the trim cut's kerf. */
+  readonly edgeTrimMm: number;
 }
 
 export interface Rectangle {
@@ -60,15 +64,55 @@ const disjoint = (a: CertificateNode, b: CertificateNode) =>
   a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 
 /**
- * The guillotine rule on one sheet's cut tree: one sheet node of the size ordered; unique node ids;
- * every node hangs under a parent one level up and lies inside it; each node's children are the
- * disjoint slices of straight cuts right across it, all in one direction, covering it whole, so no
- * material goes unaccounted for; no branch is left uncut; and no branch is deeper than the profile's
- * stages.
+ * The edge trim on one sheet's cut tree, as PackingSolver writes it: the sheet node's children are
+ * the left and bottom trim strips (waste at depth -1) and one trimmed sheet node at depth 0, from
+ * the trim to the sheet's far edges, where the right and top trims fall to the cuts inside it. They
+ * tile the sheet. Returns the node the cuts start from: the trimmed sheet, or the sheet untrimmed.
+ */
+function trimProblems(instance: LayoutInstance, root: CertificateNode, nodes: readonly CertificateNode[]) {
+  const problems: string[] = [];
+  const trim = Math.round(instance.edgeTrimMm * SOLVER_UNITS_PER_MM);
+  const trimmed = nodes.filter((node) => node.depth === 0 && node !== root);
+  const strips = nodes.filter((node) => node.depth < 0);
+  if (trim === 0) {
+    if (trimmed.length > 0 || strips.length > 0) problems.push("the solver trimmed the sheet's edges, but the cutting profile trims none");
+    return { problems, top: root };
+  }
+  if (trimmed.length === 0) return { problems: [`the solver didn't trim the sheet's edges, but the cutting profile trims ${instance.edgeTrimMm} mm`], top: root };
+  if (trimmed.length > 1) return { problems: [`the certificate has ${trimmed.length} trimmed sheet nodes for one sheet`], top: root };
+  const top = trimmed[0]!;
+  if (top.parent !== root.id || top.x !== root.x + trim || top.y !== root.y + trim || top.x + top.width !== root.x + root.width || top.y + top.height !== root.y + root.height) {
+    problems.push(`node ${top.id} is not the sheet trimmed by ${instance.edgeTrimMm} mm`);
+  }
+  for (const strip of strips) {
+    if (strip.parent !== root.id || strip.depth !== -1 || strip.type !== -1) problems.push(`node ${strip.id} is not a trim strip of node ${root.id}`);
+    else if (!within(strip, root)) problems.push(`node ${strip.id} lies outside node ${root.id} it was cut from`);
+  }
+  const pieces = [top, ...strips];
+  for (const [i, a] of pieces.entries()) {
+    for (const b of pieces.slice(i + 1)) {
+      if (!disjoint(a, b)) problems.push(`node ${a.id} and node ${b.id}, cut from node ${root.id}, overlap`);
+    }
+  }
+  // Disjoint pieces inside the sheet tile it exactly when their areas add up.
+  const area = pieces.reduce((sum, piece) => sum + piece.width * piece.height, 0);
+  if (problems.length === 0 && area !== root.width * root.height) {
+    problems.push(`the trim of node ${root.id} leaves ${mm(mm(root.width * root.height - area))} mm² of it unaccounted for`);
+  }
+  return { problems, top };
+}
+
+/**
+ * The guillotine rule on one sheet's cut tree: one sheet node of the size ordered, trimmed as the
+ * profile says; unique node ids; every node hangs under a parent one level up and lies inside it;
+ * each node's children are the disjoint slices of straight cuts right across it, all in one
+ * direction, each a kerf apart, from one side of it to the other, so no material goes unaccounted
+ * for (only a sliver no wider than the kerf may follow the last slice: the last cut takes it); no
+ * branch is left uncut; and no branch is deeper than the profile's stages.
  */
 function cutTreeProblems(instance: LayoutInstance, nodes: readonly CertificateNode[]): string[] {
   const problems: string[] = [];
-  const roots = nodes.filter((node) => node.depth === 0);
+  const roots = nodes.filter((node) => node.depth === 0 && node.parent === undefined);
   if (roots.length !== 1) return [`the certificate has ${roots.length} sheet nodes for one sheet`];
   const root = roots[0]!;
   const { widthMm, lengthMm } = instance.sheet;
@@ -84,12 +128,20 @@ function cutTreeProblems(instance: LayoutInstance, nodes: readonly CertificateNo
   }
   if (problems.length > 0) return problems;
 
+  const trim = trimProblems(instance, root, nodes);
+  if (trim.problems.length > 0) return [...problems, ...trim.problems];
+  const { top } = trim;
+
   const children = new Map<number, CertificateNode[]>();
   for (const node of nodes) {
-    if (node.depth === 0) continue;
+    if (node.depth <= 0) continue;
     const parent = node.parent === undefined ? undefined : byId.get(node.parent);
     if (!parent) {
       problems.push(`node ${node.id} names parent ${node.parent}, which is not on its sheet`);
+      continue;
+    }
+    if (parent.depth === 0 && parent !== top) {
+      problems.push(`node ${node.id} is cut from node ${parent.id}, the sheet before its edges are trimmed`);
       continue;
     }
     if (node.depth !== parent.depth + 1) {
@@ -105,11 +157,16 @@ function cutTreeProblems(instance: LayoutInstance, nodes: readonly CertificateNo
     if (node.type === -2 && !children.has(node.id)) problems.push(`node ${node.id} is a branch that is never cut`);
   }
 
+  const kerf = Math.round(instance.kerfMm * SOLVER_UNITS_PER_MM);
   for (const [parentId, slices] of children) {
     const parent = byId.get(parentId)!;
+    let overlapping = false;
     for (const [i, a] of slices.entries()) {
       for (const b of slices.slice(i + 1)) {
-        if (!disjoint(a, b)) problems.push(`node ${a.id} and node ${b.id}, cut from node ${parent.id}, overlap`);
+        if (!disjoint(a, b)) {
+          problems.push(`node ${a.id} and node ${b.id}, cut from node ${parent.id}, overlap`);
+          overlapping = true;
+        }
       }
     }
     const vertical = slices.every((child) => spansHeight(child, parent));
@@ -121,10 +178,25 @@ function cutTreeProblems(instance: LayoutInstance, nodes: readonly CertificateNo
       problems.push(`node ${parent.id} is not split by straight cuts: node ${offender.id} does not span it`);
       continue;
     }
-    // Disjoint slices right across the parent cover it whole exactly when their widths add up.
-    const covered = slices.reduce((sum, child) => sum + (vertical ? child.width : child.height), 0);
-    const whole = vertical ? parent.width : parent.height;
-    if (covered !== whole) problems.push(`the slices of node ${parent.id} cover ${mm(covered)} of its ${mm(whole)} mm`);
+    if (overlapping) continue;
+    // Across the cuts: each slice starts where the cut before it ended, a kerf after the slice before.
+    const start = (node: CertificateNode) => (vertical ? node.x : node.y);
+    const extent = (node: CertificateNode) => (vertical ? node.width : node.height);
+    const ordered = [...slices].sort((a, b) => start(a) - start(b));
+    if (start(ordered[0]!) !== start(parent)) {
+      problems.push(`the slices of node ${parent.id} start ${mm(start(ordered[0]!) - start(parent))} mm into it`);
+    }
+    for (const [i, b] of ordered.slice(1).entries()) {
+      const a = ordered[i]!;
+      const gap = start(b) - (start(a) + extent(a));
+      if (gap !== kerf) {
+        problems.push(`node ${a.id} and node ${b.id}, cut from node ${parent.id}, are ${mm(gap)} mm apart, but the kerf is ${instance.kerfMm} mm`);
+      }
+    }
+    const last = ordered.at(-1)!;
+    const covered = start(last) + extent(last) - start(parent);
+    const whole = extent(parent);
+    if (whole - covered > kerf) problems.push(`the slices of node ${parent.id} cover ${mm(covered)} of its ${mm(whole)} mm`);
   }
 
   const depth = Math.max(...nodes.map((node) => node.depth));
@@ -187,8 +259,11 @@ export function validateLayout(instance: LayoutInstance, certificate: Certificat
       } else if (rotated && !item.rotationAllowed) {
         problems.push(`${where}: ${item.id} at ${at(rect)} is rotated, but its orientation is fixed`);
       }
+      const trim = instance.edgeTrimMm;
       if (rect.xMm < 0 || rect.yMm < 0 || rect.xMm + rect.widthMm > sheet.widthMm || rect.yMm + rect.lengthMm > sheet.lengthMm) {
         problems.push(`${where}: ${item.id} at ${at(rect)} leaves the ${size(sheet.widthMm, sheet.lengthMm)} sheet`);
+      } else if (rect.xMm < trim || rect.yMm < trim || rect.xMm + rect.widthMm > sheet.widthMm - trim || rect.yMm + rect.lengthMm > sheet.lengthMm - trim) {
+        problems.push(`${where}: ${item.id} at ${at(rect)} lies in the sheet's ${trim} mm edge trim`);
       }
       placements.push({ itemId: item.id, ...rect, rotated });
     }

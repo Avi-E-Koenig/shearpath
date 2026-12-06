@@ -18,16 +18,21 @@ describe("the solver's input", () => {
   it('writes the items and sheets in tenths of a millimetre, in the instance’s item order, with rotation', () => {
     const { items, bins } = solverInput(demo);
     expect(items).toBe('ID,WIDTH,HEIGHT,COPIES,ORIENTED\n0,5000,5000,8,0\n1,3000,5000,6,1\n');
-    expect(bins).toBe('ID,WIDTH,HEIGHT,COPIES\n0,10000,15000,10\n');
+    expect(bins).toBe('ID,WIDTH,HEIGHT,COPIES,BOTTOM_TRIM,TOP_TRIM,LEFT_TRIM,RIGHT_TRIM\n0,10000,15000,10,0,0,0,0\n');
     expect(() => solverInput({ ...demo, sheet: { ...demo.sheet, widthMm: 1000.05 } })).toThrow(/finer than/);
   });
 
-  it('passes the profile’s stages and first cut, and refuses kerf or trim validation can’t check', () => {
-    const { args } = solverInput({ ...demo, firstCut: 'vertical' });
+  it('passes the profile’s stages, first cut and kerf', () => {
+    const { args } = solverInput({ ...demo, firstCut: 'vertical', kerfMm: 3.2 });
     const value = (flag: string) => args[args.indexOf(flag) + 1];
     expect([value('--objective'), value('--number-of-stages'), value('--first-stage-orientation')]).toEqual(['bin-packing', '3', 'vertical']);
-    expect(() => solverInput({ ...demo, kerfMm: 3 })).toThrow(/not supported/);
-    expect(() => solverInput({ ...demo, edgeTrimMm: 10 })).toThrow(/not supported/);
+    expect(value('--cut-thickness')).toBe('32');
+    expect(() => solverInput({ ...demo, kerfMm: 3.25 })).toThrow(/finer than/);
+  });
+
+  it('trims every edge of the sheet by the profile’s edge trim, in the solver’s trim columns', () => {
+    expect(solverInput({ ...demo, edgeTrimMm: 10 }).bins).toBe('ID,WIDTH,HEIGHT,COPIES,BOTTOM_TRIM,TOP_TRIM,LEFT_TRIM,RIGHT_TRIM\n0,10000,15000,10,100,100,100,100\n');
+    expect(() => solverInput({ ...demo, edgeTrimMm: 0.05 })).toThrow(/finer than/);
   });
 
   it('expects sheets from the part area: the demo needs 1.93', () => {
