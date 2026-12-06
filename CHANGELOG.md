@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.2](https://github.com/Avi-E-Koenig/shearpath/compare/v0.3.1...v0.3.2) (2026-12-06)
+
+
+### Features
+
+* card layouts on phones for open tasks, balances and transfers ([#254](https://github.com/Avi-E-Koenig/shearpath/issues/254)) ([#259](https://github.com/Avi-E-Koenig/shearpath/issues/259)) ([63fb1d7](https://github.com/Avi-E-Koenig/shearpath/commit/63fb1d7627bc489ec7c3abbbf6c81513e522d558))
+* confirm removing a member and resetting a password in a dialog ([#252](https://github.com/Avi-E-Koenig/shearpath/issues/252)) ([#255](https://github.com/Avi-E-Koenig/shearpath/issues/255)) ([b854c3d](https://github.com/Avi-E-Koenig/shearpath/commit/b854c3d59e8b59f2d77601a780276aa5be8cb6f6))
+* sortable and filterable balances and transfers grids ([#253](https://github.com/Avi-E-Koenig/shearpath/issues/253)) ([#257](https://github.com/Avi-E-Koenig/shearpath/issues/257)) ([5a44742](https://github.com/Avi-E-Koenig/shearpath/commit/5a44742940f156d91e5ca109cb099009e5aef39d))
+
 ## [0.3.1](https://github.com/Avi-E-Koenig/shearpath/compare/v0.3.0...v0.3.1) (2026-12-06)
 
 
