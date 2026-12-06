@@ -17,3 +17,15 @@ export function gridRows(scope: Locator, ...cells: string[]): Locator {
 export async function searchGrid(scope: Locator, text: string): Promise<void> {
   await scope.getByRole('searchbox').fill(text);
 }
+
+const exactly = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+
+/**
+ * On a phone (#254), the cards of the list in `scope` with a field reading exactly each of
+ * `fields`: the list's rows as cards, each field a definition.
+ */
+export function cards(scope: Locator, ...fields: string[]): Locator {
+  let found = scope.getByRole('listitem');
+  for (const field of fields) found = found.filter({ has: scope.page().locator('dd', { hasText: exactly(field) }) });
+  return found;
+}
