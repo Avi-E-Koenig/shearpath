@@ -17,7 +17,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 main=$(git -C "$here" worktree list --porcelain | sed -n '1s/^worktree //p')
 workspace=$(dirname "$main")
-state_dir=${SHEARPATH_AGENTS_STATE:-$HOME/.local/state/shearpath-agents}
 
 die() { echo "slot: $*" >&2; exit 1; }
 usage() { sed -n '8,14s/^#   /usage: /p' "$0" >&2; exit 2; }
@@ -98,8 +97,7 @@ assign() {
   git -C "$main" fetch --quiet origin staging
   [[ -d $dir ]] || git -C "$main" worktree add --quiet --detach "$dir" origin/staging
   git -C "$dir" switch --quiet --force-create "$branch" --no-track origin/staging
-  mkdir -p "$state_dir"
-  printf '{"slot":%d,"issue":%d,"branch":"%s","assignedAt":"%s"}\n' "$slot" "$issue" "$branch" "$(date -u +%FT%TZ)" > "$state_dir/slot-$slot.json"
+  node "$here/state.ts" assign "$slot" "$issue" "$branch"
   echo "slot $slot: #$issue on $branch, from origin/staging $(git -C "$dir" rev-parse --short HEAD)"
   reset
 }
@@ -109,8 +107,8 @@ status() {
   printf '%-5s %-6s %-36s %-17s %s\n' SLOT ISSUE BRANCH PORTS STACK
   for s in $(node "$here/slots.ts" list); do
     load "$s"
-    state="$state_dir/slot-$s.json"
-    issue=$([[ -f $state ]] && node -p "'#' + JSON.parse(require('fs').readFileSync('$state', 'utf8')).issue" || echo -)
+    state=$(node "$here/state.ts" get "$s")
+    issue=$([[ -n $state ]] && node -p "'#' + JSON.parse(process.argv[1]).issue" "$state" || echo -)
     if [[ -d $dir ]]; then
       branch=$(git -C "$dir" branch --show-current)
       [[ -n $branch ]] || branch="(detached $(git -C "$dir" rev-parse --short HEAD))"

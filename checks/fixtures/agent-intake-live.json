@@ -1,0 +1,223 @@
+{
+  "recordedAt": "2026-12-06T02:56:11.901Z",
+  "repo": "Avi-E-Koenig/shearpath",
+  "issues": [
+    {
+      "number": 230,
+      "title": "Agents 4: orchestrator playbook, handover and #225 trial run",
+      "body": "## Parent\n\n#226\n\n## What to build\n\nThe single orchestrator takes over.\n\n**The playbook:** the orchestrator's operating guide, in the repo next to the toolkit. It covers:\n- intake: startable tickets only;\n- concurrency: at most 3 workers, and migration tickets one at a time;\n- starting workers as background commands, so they notify on exit;\n- watching each PR's own CI run;\n- review: inline on every PR, and `/code-review high` for auth, migrations, RLS, grants and security;\n- merging only within named approval batches, on the existing terms: exact-head-SHA CI, squash, no bypass, issues closed by hand;\n- releases and destructive actions always asked;\n- rebase runs after merges;\n- the failure policy: one retry, then `agent:failed`; one rerun of a flaky check, and an issue filed;\n- push notifications only for decisions, failures and approvals;\n- \"pause\" and usage-limit behavior;\n- pulling the main checkout and recreating the demo stack after merges;\n- the ~20 min heartbeat;\n- reading the project memory.\n\n**Handover:**\n1. The user starts `shearpath-orchestrator` in tmux on HOME-AEK under Remote Control.\n2. The current laptop orchestrator hands over with a handoff file.\n3. The new orchestrator runs the trial.\n4. shearpath-developer and the laptop session retire.\n\n## Acceptance criteria\n\n- [ ] The playbook is in the repo and linked from the README.\n- [ ] `shearpath-orchestrator` is running on HOME-AEK, reachable by Remote Control, and has acknowledged the handoff.\n- [ ] Trial: #225 runs through one slot as a headless worker, and its PR is reviewed and merged by the new orchestrator within an approval the user gives for it.\n- [ ] The user has confirmed the retirement of the laptop orchestrator and shearpath-developer.\n\n## Blocked by\n\n- #229\n",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/Avi-E-Koenig/shearpath/issues/226",
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 229,
+      "title": "Agents 3: headless worker runner with brief, decision exit and resume",
+      "body": "## Parent\n\n#226\n\n## What to build\n\nRun one ticket end to end with no one at the keyboard. A runner takes an issue and a free slot, then:\n1. assigns the slot;\n2. labels the issue `agent:running`;\n3. records it in the state file;\n4. starts a headless Claude Code run (print mode, auto permission mode, Opus by default, with a model override), in the slot's worktree, with the brief template filled in;\n5. keeps the run's log in a per-run file outside the repo;\n6. updates labels and state when the run ends.\n\nThe brief template carries the repo rules:\n- branch naming, a PR into staging with a conventional title and \"Part of #P, closes #N\";\n- high-stakes tests;\n- test only in your slot, with its ports;\n- never merge, never push to staging or main, never touch another slot or the main stack;\n- UI evidence through the screenshots command.\n\n**Decision exit:** on an open behavior or architecture question, the worker pushes its branch, comments the question on the issue with options and a recommendation, adds `needs-decision`, and exits. **Resume** starts a new run on the same branch with the answer added to the brief.\n\nThe screenshots command takes PNGs of given routes on the slot's ports (Playwright) for a PR's Evidence section.\n\nCheck whether project MCP servers (Playwright) load in headless runs, and record the answer in the README.\n\n## Acceptance criteria\n\n- [ ] One worker on one real small ticket in slot 1 ends in an open PR into staging with CI green, and the main stack and other slots are untouched.\n- [ ] The labels and the state file reflect running, then finished (PR) or failed.\n- [ ] A simulated decision exit leaves the branch pushed, the question commented, `needs-decision` set and the slot free. Resume continues on the same branch.\n- [ ] The screenshots command produces PNGs for routes on a slot.\n- [ ] The README covers the runner, the brief, decision and resume, logs, and the MCP finding.\n\n## Blocked by\n\n- #227\n- #228\n",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/Avi-E-Koenig/shearpath/issues/226",
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 228,
+      "title": "Agents 2: startable-ticket filter, agent state labels and state file",
+      "body": "## Parent\n\n#226\n\n## What to build\n\nThe orchestrator can ask \"what can start now?\" and get a deterministic answer, and ticket state shows on GitHub.\n\n- **Labels:** create the repo labels `agent:running`, `needs-decision` and `agent:failed`, with descriptions.\n- **Startable tickets:** a command lists them:\n  - open issues labelled `ready-for-agent` whose blocking issues (native blocked-by) are all closed;\n  - excluding `needs-decision`, `agent:running`, `agent:failed`, `needs-triage` and `ready-for-human`;\n  - output in a stable order with each ticket's parent and a migration hint (whether its spec or title mentions a schema or migration change, for the one-at-a-time rule).\n\n  The filter is a pure function over `gh` JSON.\n- **State file:** define the local state file on HOME-AEK, outside the repo, mapping slot → issue, pid, log, branch and start time. Provide read and write helpers that tolerate a missing or corrupt file.\n\n## Acceptance criteria\n\n- [ ] The three labels exist in the repo.\n- [ ] Unit tests cover the filter, against recorded `gh` JSON fixtures: blockers open or closed, each excluding label, closed issues, and ordering.\n- [ ] Run against the live repo, the command lists exactly the startable tickets (checked by hand against the issue list in the PR).\n- [ ] State-file helpers have unit tests, including a missing and a corrupt file.\n- [ ] The README has an intake section.\n\n## Blocked by\n\nNone (can start immediately).\n",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/Avi-E-Koenig/shearpath/issues/226",
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 226,
+      "title": "Parallel agents on HOME-AEK: one orchestrator, isolated slots, headless workers",
+      "body": "## Problem Statement\n\nShearpath's development runs through one worker at a time. The orchestrator session briefs a single developer session, waits for its PR, reviews and merges it, then briefs the next. Tickets that don't depend on each other (for example #212–#215) still ran one after another. The user has moved to a larger plan specifically to move faster. Two things stop parallel work today:\n\n- **One shared stack:** one Postgres, ports 8420/8421 and one demo workspace. Two sessions testing at once corrupt each other's e2e runs, which has happened.\n- **No tooling:** nothing starts, tracks or recovers several workers.\n\nThe user also wants a single orchestrator that splits, runs and oversees the work, so they don't juggle sessions themselves.\n\n## Solution\n\nHOME-AEK carries everything. One long-running orchestrator session there, driven by the user from any device, works the ticket frontier:\n- It runs up to three headless workers at once, each in its own isolated slot: a worktree plus a full stack on its own ports with its own database.\n- Workers build and test in their slot and open PRs; they never merge.\n- The orchestrator reviews and merges within the user's named approval batches, brings decisions and failures to the user, and keeps the user's demo stack (8420/8421) current.\n- GitHub labels show every ticket's state from anywhere.\n\n## User Stories\n\n1. As the user, I want one orchestrator session to drive all development, so that I talk to one place instead of juggling sessions.\n2. As the user, I want independent tickets worked in parallel, so that a batch of tickets finishes in a fraction of the time.\n3. As the user, I want to drive the orchestrator from any device through Remote Control, so that the laptop doesn't need to be on.\n4. As the user, I want my demo stack on 8420/8421 left alone by workers, so that I can always look at the current staging build.\n5. As the user, I want a ping only when something blocks on me (a decision, a failure, an approval), so that my phone stays quiet otherwise.\n6. As the user, I want to say \"pause\" and have no new workers start, while running ones finish, so that I control usage.\n7. As the user, I want new work started only from triaged, ready tickets whose blockers are closed, so that triage and specs stay mine.\n8. As the user, I want merges only within approval batches I've named, and releases always asked, so that my control over what ships is unchanged.\n9. As the user, I want each ticket's state visible on GitHub (running, needs decision, failed), so that I can check progress without opening a session.\n10. As the user, I want a worker's open question posted on its issue with options and a recommendation, so that I can answer it like any other decision.\n11. As the user, I want work to resume with my answer, without me re-explaining the ticket.\n12. As the orchestrator, I want to list the startable tickets with one command, so that picking work is deterministic.\n13. As the orchestrator, I want to assign a ticket to a free slot with one command that resets the slot to a fresh branch from staging with a fresh, seeded database, so that every worker starts clean.\n14. As the orchestrator, I want to start a headless worker on an assigned slot with the standard brief, in the background, with its log kept, so that I'm notified when it exits.\n15. As the orchestrator, I want a slot-to-issue/process/log record that survives my own restart, so that I can recover state after a crash or a new session.\n16. As the orchestrator, I want to know when a worker exits without a PR, so that I can retry it once with the failure attached.\n17. As the orchestrator, I want tickets with database migrations to run one at a time, so that schema files never conflict between parallel PRs.\n18. As the orchestrator, I want to tell a worker to rebase its branch after another merge, so that parallel PRs stay mergeable.\n19. As the orchestrator, I want to stop starting new work on a usage-limit warning, so that running work isn't starved.\n20. As the orchestrator, I want to pull the main checkout and recreate the demo stack after each merge, so that the user's demo reflects staging.\n21. As a worker, I want a slot whose stack, ports and database are mine alone, so that my e2e runs can't be broken by another worker.\n22. As a worker, I want the brief to carry the repo rules: branch naming, PR into staging, conventional title, \"closes #N\", high-stakes tests, no merging, and no pushing to staging or main.\n23. As a worker, I want a way to take screenshots of my slot's UI without the browser MCP tools, so that UI PRs still carry visual evidence.\n24. As a worker, I want to stop cleanly on an open decision (push the branch, comment the question, add the label, exit), so that I never guess on behavior or architecture.\n25. As a worker resumed with an answer, I want to continue on my existing branch, so that no work is redone.\n26. As the reviewer (the orchestrator), I want every PR reviewed inline, and `/code-review high` run on auth, migration, RLS, grant and security changes.\n27. As the user, I want a single trial run (one ticket, one slot) before three slots run at once, so that setup problems show up cheaply.\n28. As the user, I want the tooling documented in the repo, so that any future session can operate it.\n29. As the user, I want the current sessions (the laptop orchestrator and shearpath-developer) retired after the handover, so that exactly one orchestrator remains.\n\n## Implementation Decisions\n\n- **Placement:** everything runs on HOME-AEK, inside WSL, from the main checkout's sibling worktrees. The laptop takes no part once the handover is done.\n- **Tooling in the repo:** a project-specific agents toolkit beside the existing scripts. It has a slot command, a worker runner, a startable-tickets command, a screenshots command, the worker brief template, and a README for operators. It changes through PRs like any code.\n- **Slots:** three persistent slots, numbered 1–3. Slot N has:\n  - its own worktree;\n  - compose project `shearpath-sN` (the project name overrides the compose file's fixed name);\n  - ports proxy 84N0, web-next 84N1 and Postgres 54N0;\n  - its own `.env`: a copy of the main checkout's, plus the slot's ports and project;\n  - its own Postgres volume and demo workspace, set up with the existing db setup and seed commands.\n\n  The main stack (8420/8421/5420) is never assigned.\n- **Slot operations:** up, down, reset, assign and status. Assign points the worktree at a fresh branch from origin/staging, rebuilds the stack, and resets and seeds the database. Status reports each slot's issue, branch, process and stack health.\n- **Pure mapping:** the slot number decides the ports and project name. It's a pure rule with unit tests, used by both the shell tooling and the e2e/smoke configuration, which already read their ports from the environment.\n- **Startable tickets:**\n  - open issues labelled `ready-for-agent` whose blocking issues are all closed;\n  - excluding any labelled `needs-decision`, `agent:running` or `agent:failed`;\n  - excluding `needs-triage` and `ready-for-human`.\n\n  It's computed from `gh` JSON by a pure function with unit tests.\n- **Workers:** headless Claude Code runs (print mode), in auto permission mode, on Opus by default with a per-run model override. Each gets the brief template filled with the issue, slot, ports, branch and the repo rules. Logs go to a per-run file outside the repo.\n  - **Output:** a PR into staging, with \"Closes #N\" (or \"Part of #P, closes #N\").\n  - **Never:** merge, push to staging or main, or touch another slot or the main stack.\n- **Decisions in a worker:** on an open behavior or architecture question, the worker:\n  1. pushes its branch;\n  2. comments the question on the issue, with options and a recommendation;\n  3. adds `needs-decision`;\n  4. exits.\n\n  To resume, the orchestrator starts a new worker on the same branch with the user's answer added to the brief.\n- **Labels as state:** `agent:running` while a worker runs; `needs-decision` and `agent:failed` as above; `agent:running` is removed when the PR opens or the run ends. A local state file on HOME-AEK, outside the repo, maps slot → issue, pid, log, branch and start time, for recovery.\n- **Orchestrator:** a long-running interactive session named `shearpath-orchestrator` in tmux on HOME-AEK, in auto mode, under Remote Control.\n  - **How it runs:** it starts workers as background commands, so their exits notify it. It watches CI on each PR's own run (not an older run on the same SHA), and keeps a self-paced heartbeat of about 20 minutes.\n  - **Merging:** it's the only session that merges, and only within named approval batches, on the existing terms: exact-head-SHA CI, squash, no admin bypass, issues closed by hand. Releases and destructive actions are always asked.\n  - **After a merge:** it pulls the main checkout and recreates the user's demo stack.\n  - **Its memory:** it reads the project memory (approvals, resume point, decisions) as this orchestrator does.\n- **Concurrency rules:**\n  - at most three workers;\n  - tickets adding database migrations run one at a time;\n  - other overlaps are handled by a rebase run after a merge.\n- **Failure policy:**\n  - a worker that exits without a PR, or with CI red for its own reasons, gets one retry with the failure attached; a second failure gets `agent:failed` and a ping, and the slot is freed;\n  - a flaky check gets one rerun and a filed issue.\n- **Notifications:** push notifications only for `needs-decision`, `agent:failed`, and approvals (releases, user-gated tickets such as #216). Otherwise a summary when the user checks in.\n- **Usage:** no per-worker cap. A usage-limit warning or the user's \"pause\" stops new starts; running workers finish.\n- **UI evidence in headless runs:** a screenshots command drives Playwright against the slot's ports and saves PNGs for the PR. The tooling ticket checks whether project MCP servers work in headless runs; if they do, workers may use them too.\n- **Rollout:**\n  1. The current developer session builds the tooling interactively, as tickets reviewed and merged by the current orchestrator.\n  2. The user starts `shearpath-orchestrator`, and the current orchestrator hands over with a handoff file.\n  3. Trial: #225 through one slot.\n  4. Then three slots, starting with #216 (user-gated merge) and #223 once triaged.\n  5. The laptop orchestrator and shearpath-developer retire.\n\n## Testing Decisions\n\n- **A good test proves the behavior that matters:** isolation (a slot never disturbs another slot or the demo stack) and the worker loop (ticket → PR). It doesn't test the shell scripts' internals.\n- **Main seam: a live acceptance run on HOME-AEK.**\n  1. Bring slot 1 up while the main stack runs, and run stack smoke and the full e2e suite (demo and @prod) on slot 1's ports. The main stack's smoke stays green during and after.\n  2. Do the same with two slots at once.\n  3. Assign #225 to a slot, start a worker, and see it end in a PR with CI green, with no change to the main stack or other slots.\n  4. Simulate a decision exit and resume it.\n- **Unit tests (Vitest, the repo's checks style), for the pure rules only:**\n  - slot number → ports and project name;\n  - the startable-ticket filter, against recorded `gh` JSON fixtures covering blockers open or closed and each excluding label.\n- **Prior art:** the root `checks/` tests (for example the session-cookie-secure check), the stack smoke script, and the e2e configuration's environment-driven base URLs.\n\n## Out of Scope\n\n- Cloud or remote agents, and scheduled cloud tasks.\n- Workers on the laptop or any other machine.\n- Raising WSL's memory limit (a HOME-AEK setup change the user would approve separately).\n- Running slot stacks in GitHub Actions.\n- Changing merge-approval rules, release flow or triage ownership.\n- Auto-generating specs or tickets: grilling, specs and triage stay with the user.\n\n## Further Notes\n\n- **HOME-AEK capacity (measured 2026-12-06):** 20 CPUs, 16 GB RAM in WSL with about 12 GB free, 947 GB disk free. The stack idles at about 0.6 GB; builds and Playwright are the peaks.\n- **Claude Code on HOME-AEK:** 2.1.337, whose print mode supports permission mode, allowed tools, model, appended system prompt, output format and session id.\n- **Grilled with the user on 2026-12-06.** The user is on the Max plan. Parallel workers use the plan's allowance roughly N times faster.\n- **Related:** #208 (Next.js rewrite, whose cutover #216 is the first parallel candidate), #225 (the trial ticket), #223 (the UX polish pass).\n",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 4
+      }
+    },
+    {
+      "number": 225,
+      "title": "e2e: prod-mode runs trip the sign-in address throttle when repeated",
+      "body": "Reported by the peer on #224. Each `pnpm test:e2e:prod` run adds about 15 sign-in failures from the browser's address, and the limit is 30 per 15 minutes (#181). So a second run within 15 minutes fails on 429, Vue specs included. This isn't a product bug.\n\nFix: `scripts/e2e-prod.sh` already recreates the api with `DEMO_MODE=false`. Have it also set `SIGN_IN_ADDRESS_FAILURES` high for that test api only (and restore it with the rest), so test runs don't count against each other. The throttle spec still needs its account limit (5), which stays as it is. Product defaults don't change.",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 216,
+      "title": "Web 8: cutover — serve web-next on 8420, delete the Vue app",
+      "body": "## Parent\n\n#208\n\n## What to build\n\nSwitch the product over to the new frontend:\n- the stack serves `web-next` on 8420 (the web image builds the static export);\n- the second proxy port is removed;\n- `apps/web` (Vue) is deleted;\n- every reference in the README, docs and scripts points to the new app;\n- the ADR is marked as fully implemented.\n\n## Acceptance criteria\n\n- [ ] The full existing Playwright suite passes unchanged against 8420, including the demo story across every role, demo reset, shell, live solve, and the `@prod` sign-in, throttle and admin specs. Changes are allowed only in shared helpers, never in assertions. This gate blocks the merge.\n- [ ] No Vue dependency is left in the workspace, and `pnpm check` and CI are green.\n- [ ] The stack runs with a single web service on 8420, and `stack:smoke` passes.\n- [ ] A Playwright MCP walk through every role on 8420, with screenshots in the PR.\n\n## Blocked by\n\n- #212\n- #213\n- #214\n- #215\n",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/Avi-E-Koenig/shearpath/issues/208",
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 208,
+      "title": "Web: rewrite the frontend in Next.js + MUI (static export, parallel build, cutover)",
+      "body": "## Problem Statement\n\nShearpath's web app works, but it looks like a prototype. It's a hand-styled Vue 3 page that switches views by role, with no shared component library, no responsive layout, and plain loading and empty states. Before the demo can be shown widely (Release C), the screens should look and feel like a credible product: consistent, dense where planners need it, touch-friendly where operators and warehouse staff stand. Every view should also have a link someone can share.\n\n## Solution\n\nRewrite the web app in Next.js with MUI, as a static export served by the existing nginx image, so the stack's shape, the cookie-based sessions (ADR 0022) and the api stay as they are. The new app is built alongside the Vue app (`web-next`, served on a second port with the same `/api` and `/socket.io` routes) and replaces it in a final cutover, once the full existing browser test suite passes against it. Each view gets its own URL, and the URL picks the acting role. The UI gets a custom MUI theme, responsive layouts, skeleton loading, empty states and consistent error handling. Features stay exactly as they are today.\n\n## User Stories\n\n1. As a visitor, I want the app to look like a finished product, so that I take the demo seriously.\n2. As a visitor, I want a consistent look across every role's screen, so that switching roles doesn't feel like switching apps.\n3. As a visitor in demo mode, I want to land in the demo straight away with a role I can switch, as today, so that the demo stays zero-friction.\n4. As a visitor, I want each view to have its own URL (planner, warehouse, operator, supervisor, admin), so that I can share or bookmark the exact screen.\n5. As a member, I want opening a view's URL to act in that role when my session holds it, so that the link and the role always agree.\n6. As a member, I want a URL for a role I don't hold to take me to my first held role's view, so that I never see a screen I can't use.\n7. As a member, I want the header's role switch to move me to that role's view, so that the role and the URL never disagree.\n8. As a member of several workspaces, I want the header's workspace switch and the workspace picker to work as today, with a clear message if a switch is refused.\n9. As a person signing in, I want a clean sign-in screen with the shared-device choice, the throttling message in plain words, and inline errors.\n10. As a person with a temporary password, I want a focused screen to choose my own password before anything else.\n11. As a member, I want to change my password from the app and land back in the same workspace.\n12. As a member on a shared device, I want signing out to be obvious and immediate.\n13. As a planner, I want order import, approval and the accepted items with their routes in a dense, scannable table, so that I can plan quickly on a desktop.\n14. As a planner, I want cutting jobs, reservations and the live re-solve presented clearly, so that I understand the layout and what it consumes.\n15. As a planner, I want work-order revisions (the mid-production change) to stand out with the proposal and its effect, so that I can act before production moves on.\n16. As a warehouse worker, I want receipts, stock on hand, reservations and stock moves with large touch targets, so that I can use a tablet in the store.\n17. As a warehouse worker, I want the move-stock form to make the source, the destination and the quantity unmistakable, so that I don't move the wrong sheet.\n18. As an operator, I want my station's jobs, part groups and routes on a tablet-first layout, so that I can report from the machine.\n19. As an operator, I want cut reports, handoffs and acknowledgments as big, clear actions with immediate feedback.\n20. As a supervisor, I want orders, their status and the order timeline in a readable layout, so that I can follow an order's history at a glance.\n21. As a supervisor, I want the task inbox and the open tasks with owners and states clearly marked, so that I can see who owns an exception.\n22. As a supervisor, I want surplus decisions presented with their options and consequences.\n23. As an administrator, I want the members list, creating members, changing roles, resetting passwords and removing members in a clean admin screen with confirmations for destructive actions.\n24. As an administrator, I want the one-time temporary password shown clearly, with a copy action, after creating or resetting a member.\n25. As any user, I want live updates to arrive without a reload and the live status visible, as today.\n26. As any user, I want loading to show skeletons rather than blank panels, so that the screen doesn't jump.\n27. As any user, I want every empty list to say what would appear there and how it gets there.\n28. As any user, I want a refused action's reason shown next to the action, in plain words.\n29. As any user, I want an unexpected failure shown as a notice that doesn't wipe my screen.\n30. As a planner, supervisor or administrator on a tablet or phone, I want the screen to stay usable (tables scroll, nothing overlaps), even though it's built desktop-first.\n31. As a keyboard or screen-reader user, I want every control labelled and reachable, so that the app stays accessible (the browser tests rely on accessible roles and labels).\n32. As a developer, I want the API's request and response types generated from the OpenAPI document, so that the frontend never drifts from the api (ADR 0012).\n33. As a developer, I want a dev server with hot reload against the running stack, so that UI work is fast.\n34. As a developer, I want the new app's typecheck, lint, unit tests and build in `pnpm check` and CI from the first ticket.\n35. As a maintainer, I want the old and new apps side by side during the port, so that staging stays demo-able throughout.\n36. As a maintainer, I want the cutover gated on the full existing browser suite passing unchanged against the new app, so that the rewrite provably keeps every behavior.\n37. As a maintainer, I want the decision recorded in an ADR that supersedes the Vue 3 choice.\n\n## Implementation Decisions\n\n- **Framework and rendering:** Next.js (latest stable, App Router, TypeScript) with `output: 'export'`. The build is static files served by nginx, as the Vue build is today. No Next.js server, no SSR, no server components that fetch data. Sessions, cookies, the Acting-Role header and the same-origin guard work unchanged.\n- **UI libraries:** MUI v7 (core and icons, Emotion), MUI X DataGrid community edition for the dense tables (balances, jobs, members), and TanStack Query v5 for REST data.\n- **Parallel build:** a new workspace app, `web-next`, beside `apps/web`. The proxy gets a second server block (port 8421) that serves `web-next` with the same `/api` and `/socket.io` routes (same-origin). The local stack runs both apps. `apps/web` is frozen to bug fixes; a fix in a view that is already ported is carried into `web-next` in the same PR.\n- **Routes:** one route per view (`/planner`, `/warehouse`, `/operator`, `/supervisor`, `/admin`), plus the sign-in, temporary-password, picker and change-password screens. Nginx gets a `try_files` fallback so deep links load the export.\n- **Route = acting role:** a pure rule maps the session's held roles and the requested route to the acting role or a redirect. `/<role>` acts as that role if the session holds it; otherwise it redirects to the first held role's route. The role switch navigates. In demo mode, the demo session's roles apply as today.\n- **API layer:** request and response types are generated from `openapi.json` (folds in #129), and the problem-details error type carries over. Requests that replace or end the session keep the in-flight guard from #204, so a live-driven reload can't abort them.\n- **Live updates:** the framework-free live client is carried over unchanged. A `useLive` hook subscribes topics, exposes the live status, and invalidates the affected TanStack Query keys where the Vue app's `requery` reloaded data. Rejoin and reload behavior (workspace retired, session ended) is kept.\n- **Theme and look:** a custom MUI theme with a compact, industrial-dashboard look, light mode first (dark mode later, not in scope). The user reviews it from screenshots of the Planner view before the remaining views are ported.\n- **Responsive targets:** Operator and Warehouse are tablet-first with touch-sized targets. Planner, Supervisor and Admin are desktop-first, usable on a tablet, and readable on a phone.\n- **UX conventions:** refusals (problem details) show inline beside the action; unexpected failures show in a global Snackbar; loading uses skeletons; every list has an empty state with guidance; destructive admin actions ask for confirmation.\n- **Selects:** use MUI `NativeSelect` wherever a native select works, so the browser tests' `selectOption` calls keep working. Only where a non-native select is needed does a shared test helper change.\n- **Dev loop:** the Next dev server uses dev-only rewrites of `/api` and `/socket.io` to the stack's proxy. Production builds use the static export only.\n- **ADR:** a new ADR, \"Next.js + MUI static frontend\", supersedes the Vue 3 choice in the design and architecture docs. It's added in the first ticket.\n- **Ticket order:**\n  1. Scaffold, theme, app shell (header with workspace switch, role switch and live status), auth screens (sign-in, picker, temporary password, change password), generated client, live hook, ADR, CI.\n  2. Planner (theme review).\n  3. Warehouse.\n  4. Operator.\n  5. Supervisor.\n  6. Admin.\n  7. Cutover: compose and proxy serve `web-next` on 8420, `apps/web` is deleted, the second port is removed, and the docs are updated.\n\n## Testing Decisions\n\n- **A good test checks behavior a user sees, through accessible roles and labels,** never MUI internals or component structure.\n- **The main seam is the existing Playwright suite through the proxy.** The specs are the contract: they may change only in shared helpers, never in their assertions. The cutover is blocked until the full suite passes unchanged against `web-next`: the demo story across every role, demo reset, shell, live solve, and the `@prod` sign-in, throttle and admin specs.\n- **During the port,** each view PR adds or reuses a spec for that view's main actions, run against port 8421. It also gets a Playwright MCP check with screenshots and a console read, with the screenshots in the PR's Evidence section.\n- **Vitest units, for pure logic only:** the live client (its existing tests carry over), operator-station (carried over), and the new route-to-acting-role rule. No component-level tests.\n- **Prior art:** the e2e specs (demo-story, sign-in, admin, sign-in-throttle, demo-reset, shell, live-solve), the `reloadingAfter` helper from #203, and the live-client unit tests.\n\n## Out of Scope\n\n- The guided walkthrough (Release C) and the missing Release B features (help requests, report corrections, output history): each gets its own spec.\n- Dark mode.\n- Any api, contract or database change beyond what generated types need.\n- SSR, a Next.js server container, and server components that fetch data.\n- New features or changed behavior in any view.\n- Hosting and per-visitor sandboxes (Release C).\n\n## Further Notes\n\n- The Vue app is about 3.2k lines: 5 role views, the Admin view and 9 components. Its API client and live client are framework-free and carry over.\n- Decided with the user in a /grilling session on 2026-12-05. The user chose a full Next.js rewrite over a Vue + Vuetify restyle.\n- Work is built by the peer `shearpath-developer` on HOME-AEK, one ticket per PR into staging.\n",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 8
+      }
+    },
+    {
+      "number": 154,
+      "title": "test: live gateway paths with no direct test (failed replay, loss during admit)",
+      "body": "Moved here from #127. Two paths from the #34 PR 5b fixes in [live.gateway.ts](https://github.com/Avi-E-Koenig/shearpath/blob/staging/apps/api/src/live/live.gateway.ts) have no direct test:\n\n- a subscribe whose replay read fails, which should answer `unavailable`;\n- a lost listener connection while a socket is being admitted, which `admit` refuses with `live-unavailable` through its generation check.",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 129,
+      "title": "Web: generate the REST client from openapi.json (ADR 0012)",
+      "body": "ADR 0012 says \"The frontend uses the generated client, and never hand-writes request types\", and [architecture.md](https://github.com/Avi-E-Koenig/shearpath/blob/staging/docs/architecture.md) lists a CI check that the generated client compiles against `web`. #34 PR 5c shipped the role views on small hand-written `get`/`post` helpers ([api.ts](https://github.com/Avi-E-Koenig/shearpath/blob/staging/apps/web/src/api.ts)). Their responses are typed with `@shearpath/contracts`, but request bodies are not typed and nothing is parsed. The user chose to defer this.\n\n## Scope\n- Generate a typed client from [apps/api/openapi.json](https://github.com/Avi-E-Koenig/shearpath/blob/staging/apps/api/openapi.json) as part of the build (for example with openapi-typescript and openapi-fetch).\n- Switch the views and `api.ts` over to it, keeping the workspace-refusal rejoin and the problem-details errors.\n- Add the CI check that the generated client compiles against `web`.",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 125,
+      "title": "Per-request solve options: memory, minimum run, search extras",
+      "body": "Architecture's solve options promise memory per request (\"1 GiB by default, 2 GiB for unlimited stages\"), a minimum runtime and search extras. Since #122 the worker uses one worker-wide `SOLVER_MEMORY_MB` and only `mode`, `stopMethod` and `timeLimitSeconds` are accepted.\n\n- Add `memoryMb` (default by stages), `minimumSeconds` and the extras to `SolveSettings`.\n- Size the worker container's `mem_limit` to the largest allowed solve times `SOLVER_CONCURRENCY`.\n- Consider a NOTIFY wake-up instead of the 1 s poll.\n\nPart of #34's follow-ups.",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 124,
+      "title": "Record solve timings and peak memory on solve jobs",
+      "body": "Architecture §6: \"Solve jobs record timings, stop reason and peak memory.\" Since #122 the stop reason and commit are stored, but run seconds only reach the log and peak memory isn't measured.\n\n- Store per-attempt run time and time to first layout on `planning.solve_job` (or an attempts table).\n- Measure the solver's peak RSS (e.g. `/usr/bin/time -v` or cgroup stats) and store it.\n- Show them on the cutting job's solves.\n\nPart of #34's follow-ups.",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 0
+      }
+    },
+    {
+      "number": 123,
+      "title": "Validate kerf and edge trim, then allow live solves for those profiles",
+      "body": "Live solves are refused with 422 `profile-not-supported` when a cutting profile has kerf or edge trim (#122), because [validate-layout.ts](https://github.com/Avi-E-Koenig/shearpath/blob/staging/packages/solver-adapter/src/domain/validate-layout.ts) doesn't check kerf gaps or trimmed edges, and [solver-input.ts](https://github.com/Avi-E-Koenig/shearpath/blob/staging/packages/solver-adapter/src/domain/solver-input.ts) doesn't pass `--cut-thickness` or trim.\n\n- Teach validation kerf gaps between cuts and the trimmed sheet edge.\n- Pass kerf (`--cut-thickness`, solver units) and trim (shrunk bins or the solver's trim columns) to the solver.\n- Lift the refusal in `requestSolve` and the guard in `solverInput`.\n\nPart of #34's follow-ups.",
+      "state": "open",
+      "labels": [
+        {
+          "name": "ready-for-agent"
+        }
+      ],
+      "sub_issues_summary": {
+        "total": 0
+      }
+    }
+  ],
+  "blockedBy": {
+    "123": [],
+    "124": [],
+    "125": [],
+    "129": [],
+    "154": [],
+    "208": [],
+    "216": [
+      {
+        "number": 212,
+        "state": "closed"
+      },
+      {
+        "number": 213,
+        "state": "closed"
+      },
+      {
+        "number": 214,
+        "state": "closed"
+      },
+      {
+        "number": 215,
+        "state": "closed"
+      }
+    ],
+    "225": [],
+    "226": [],
+    "228": [],
+    "229": [
+      {
+        "number": 227,
+        "state": "closed"
+      },
+      {
+        "number": 228,
+        "state": "open"
+      }
+    ],
+    "230": [
+      {
+        "number": 229,
+        "state": "open"
+      }
+    ]
+  }
+}
