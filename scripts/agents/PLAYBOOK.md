@@ -283,7 +283,7 @@ running workers have `orchestrator-shearpath` baked into their system prompt:
 3. Start the successor under the same names:
 
    ```bash
-   ~/.claude/fleet/skills/session-handoff/scripts/spawn-successor.sh shearpath-cd <laptop checkout> <handoff> --rc-name orchestrator-shearpath
+   ~/.claude/fleet/skills/session-handoff/scripts/spawn-successor.sh shearpath-cd /home/darkm/workspace/shearpath <handoff> --rc-name orchestrator-shearpath
    ```
 
 4. Wait for the successor to confirm the handoff. The predecessor then stops, and the workers' reports
