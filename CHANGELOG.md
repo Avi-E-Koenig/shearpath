@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/Avi-E-Koenig/shearpath/compare/v0.3.2...v0.3.3) (2026-12-07)
+
+
+### Features
+
+* show an error with Retry, not an endless skeleton, when the session call fails ([#263](https://github.com/Avi-E-Koenig/shearpath/issues/263)) ([#264](https://github.com/Avi-E-Koenig/shearpath/issues/264)) ([0f133dd](https://github.com/Avi-E-Koenig/shearpath/commit/0f133dd8fa04222cb69c691f26155000773dc1c2))
+
 ## [0.3.2](https://github.com/Avi-E-Koenig/shearpath/compare/v0.3.1...v0.3.2) (2026-12-06)
 
 
