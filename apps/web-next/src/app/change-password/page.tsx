@@ -8,11 +8,11 @@ import { AppHeader } from '../../shell/AppHeader';
 import { Centered } from '../../shell/Centered';
 import { PasswordForm } from '../../shell/PasswordForm';
 import { useScreen } from '../../shell/screen';
-import { ViewSkeleton } from '../../shell/states';
+import { Unreachable, ViewSkeleton } from '../../shell/states';
 
 function ChangePassword() {
   const router = useRouter();
-  const { session, ready } = useScreen('app');
+  const { session, ready, unreachable, retry } = useScreen('app');
   const from = useSearchParams().get('from') ?? '/';
   // Back only to a view: never to an address someone else put in the link.
   const back = roleOf(from) ? from : '/';
@@ -22,6 +22,8 @@ function ChangePassword() {
       <Centered>
         {ready && session.data?.account ? (
           <PasswordForm required={false} username={session.data.account.username} back={back} onCancel={() => router.push(back)} />
+        ) : unreachable ? (
+          <Unreachable onRetry={retry} />
         ) : (
           <ViewSkeleton />
         )}
